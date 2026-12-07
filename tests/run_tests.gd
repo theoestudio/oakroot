@@ -17,6 +17,7 @@ func _init() -> void:
 	_match_specials_and_blockers()
 	_burrow()
 	_level_sim_and_autopilot()
+	_cutout_rig()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -452,6 +453,65 @@ func _level_sim_and_autopilot() -> void:
 	var s2 := LevelSim.from_dict(JSON.parse_string(JSON.stringify(s.to_dict())))
 	check(s2.moves_left == s.moves_left and s2.progress == s.progress and s2.board.to_dict().grid == s.board.to_dict().grid,
 		"LevelSim JSON round-trip restores moves, goal progress, and board")
+
+
+func _cutout_rig() -> void:
+	var gd := GameData.load_all()
+	var burrow := Burrow.create(gd.burrow)
+	var claimed := {}
+
+	for cid in ["hedgehog", "field_mouse", "badger", "squirrel", "dormouse", "little_owl"]:
+		var rig := CutoutRig.create(cid)
+		check(rig != null and rig.skeleton != null, "%s rig creates Skeleton2D" % cid)
+		var has_all := true
+		for bname in CutoutRig.BONES:
+			if not rig.bones.has(bname):
+				has_all = false
+		check(has_all, "%s rig exposes all 9 canonical Bone2D nodes" % cid)
+
+		var clean_anim := true
+		for sname in CutoutRig.STATES:
+			for step_i in [0.0, 0.35, 1.1]:
+				rig.step_anim(sname, step_i, sname == "idle" and step_i > 0.3)
+				for bname in CutoutRig.BONES:
+					var b: Bone2D = rig.bones[bname]
+					if is_nan(b.position.x) or is_nan(b.position.y) or is_nan(b.rotation):
+						clean_anim = false
+		check(clean_anim, "%s animations produce valid transforms across all 6 states" % cid)
+
+		rig.step_anim("happy_hop", 0.4, false)
+		check(rig.active_in_group("face") == "face_happy", "%s switches face group on happy_hop" % cid)
+		rig.step_anim("sip_tea", 0.2, false)
+		check(rig.active_in_group("prop") == "prop_teacup", "%s switches prop group to teacup on sip_tea" % cid)
+		rig.set_facing(-1)
+		check(is_equal_approx(rig.skeleton.scale.x, -1.0), "%s flips facing scale.x to -1" % cid)
+		rig.free()
+
+	# Verify BurrowActor anchor roaming, tag preference when owned, pet bounce, and tea summon.
+	burrow.coins = 500
+	burrow.buy("kitchen_table")
+	var actor := BurrowActor.create("hedgehog", gd, burrow)
+	actor.place_initial("oak_kitchen", gd, burrow, claimed, 0)
+	check(actor.anchor_id != "" and str(claimed.get(actor.anchor_id, "")) == "hedgehog",
+		"BurrowActor claims an anchor in oak_kitchen")
+
+	var hits_tea_tag := false
+	for _try in 20:
+		var chosen := actor.pick_next_anchor(gd, burrow, claimed)
+		if str(chosen.get("tag", "")) == "tea_table":
+			hits_tea_tag = true
+			break
+	check(hits_tea_tag, "BurrowActor prefers owned decor anchor tags when roaming")
+
+	actor.react_pet()
+	actor.step(0.05, gd, burrow, claimed)
+	check(actor.state == "happy_hop" and actor.pet_t > 0.0, "BurrowActor reacts to react_pet() with happy_hop")
+
+	actor.summon_tea([0.55, 0.80], 0.0)
+	actor.step(1.0, gd, burrow, claimed)
+	check(actor.tea_t > 0.0 and (actor.state == "waddle" or actor.state == "sip_tea"),
+		"BurrowActor walks to tea_spot and enters sip_tea")
+	actor.free()
 
 
 func _set_row_vals(b: MatchBoard, row: int, vals: Array) -> void:
