@@ -15,9 +15,13 @@ var levels_cleared := 0
 var active_room := "oak_kitchen"
 var owned_decor: Array[String] = []
 var unlocked_rooms: Array[String] = []
-var pet_last_sec: Dictionary = {}  # critter_id -> float
-var tea_last_sec := -9999.0
+var pet_last_sec: Dictionary = {}  # critter_id -> float (UTC unix sec)
+var tea_last_sec := 0.0
 var upkeep_pending: Dictionary = {}  # room_id -> bool
+
+
+static func now_unix() -> float:
+	return Time.get_unix_time_from_system()
 
 
 static func create(burrow_data: Dictionary) -> Burrow:
@@ -57,6 +61,51 @@ func _load_catalog(d: Dictionary) -> void:
 			var cid := str(c.get("id", ""))
 			if cid != "":
 				_critter_by_id[cid] = c
+
+
+func room_name(room_id: String) -> String:
+	return str(_room_by_id.get(room_id, {}).get("name", room_id))
+
+
+func room_unlock_requirement(room_id: String) -> Dictionary:
+	var idx := _room_order.find(room_id)
+	if idx <= 0 or is_room_unlocked(room_id):
+		return {
+			unlocked = true,
+			room_id = room_id,
+			room_name = room_name(room_id),
+			req_stars = 0,
+			prev_room_id = "",
+			prev_room_name = "",
+			prev_stars = 0,
+			prev_unlocked = true,
+		}
+	var req := int(_room_by_id[room_id].get("unlock_prev_stars", 2))
+	var prev_id := _room_order[idx - 1]
+	return {
+		unlocked = false,
+		room_id = room_id,
+		room_name = room_name(room_id),
+		req_stars = req,
+		prev_room_id = prev_id,
+		prev_room_name = room_name(prev_id),
+		prev_stars = int(room_meters(prev_id).stars),
+		prev_unlocked = is_room_unlocked(prev_id),
+	}
+
+
+func next_room_after(room_id: String) -> Dictionary:
+	var idx := _room_order.find(room_id)
+	if idx >= 0 and idx + 1 < _room_order.size():
+		return room_unlock_requirement(_room_order[idx + 1])
+	return {}
+
+
+func next_locked_room() -> Dictionary:
+	for rid in _room_order:
+		if not is_room_unlocked(rid):
+			return room_unlock_requirement(rid)
+	return {}
 
 
 func rooms_unlocked() -> Array[String]:
@@ -206,30 +255,58 @@ func record_level_win(level_num: int, moves_left: int, coin_reward := -1) -> Dic
 	}
 
 
-func pet_critter(critter_id: String, now_sec: float) -> Dictionary:
+func _cooldown_remaining(last_sec: float, now_sec: float, cd: float) -> float:
+	if last_sec <= 0.0:
+		return 0.0
+	var elapsed := now_sec - last_sec
+	if elapsed < 0.0:
+		return 0.0
+	return maxf(0.0, cd - elapsed)
+
+
+func tea_cooldown_left(now_sec := -1.0) -> float:
+	var t := now_sec if now_sec >= 0.0 else now_unix()
+	var econ: Dictionary = catalog.get("economy", {})
+	var cd := float(econ.get("tea_cooldown_sec", 120.0))
+	return _cooldown_remaining(tea_last_sec, t, cd)
+
+
+func pet_cooldown_left(critter_id: String, now_sec := -1.0) -> float:
+	if not _critter_by_id.has(critter_id):
+		return 0.0
+	var t := now_sec if now_sec >= 0.0 else now_unix()
+	var cdef: Dictionary = _critter_by_id[critter_id]
+	var cd := float(cdef.get("pet_cooldown_sec", 45.0))
+	var last := float(pet_last_sec.get(critter_id, 0.0))
+	return _cooldown_remaining(last, t, cd)
+
+
+func pet_critter(critter_id: String, now_sec := -1.0) -> Dictionary:
 	if not _critter_by_id.has(critter_id):
 		return {ok = false, reason = "unknown critter", coins = 0, cooldown_left = 0.0}
 	if not critter_id in unlocked_critters():
 		return {ok = false, reason = "critter locked", coins = 0, cooldown_left = 0.0}
+	var t := now_sec if now_sec >= 0.0 else now_unix()
 	var cdef: Dictionary = _critter_by_id[critter_id]
 	var cd := float(cdef.get("pet_cooldown_sec", 45.0))
-	var last := float(pet_last_sec.get(critter_id, -9999.0))
-	var elapsed := now_sec - last
-	if elapsed < cd:
-		return {ok = false, reason = "cooling down", coins = 0, cooldown_left = cd - elapsed}
-	pet_last_sec[critter_id] = now_sec
+	var last := float(pet_last_sec.get(critter_id, 0.0))
+	var rem := _cooldown_remaining(last, t, cd)
+	if rem > 0.0:
+		return {ok = false, reason = "cooling down", coins = 0, cooldown_left = rem}
+	pet_last_sec[critter_id] = t
 	var tip := int(cdef.get("pet_coins", 10))
 	coins += tip
 	return {ok = true, reason = "", coins = tip, cooldown_left = cd}
 
 
-func serve_tea(now_sec: float) -> Dictionary:
+func serve_tea(now_sec := -1.0) -> Dictionary:
+	var t := now_sec if now_sec >= 0.0 else now_unix()
 	var econ: Dictionary = catalog.get("economy", {})
 	var cd := float(econ.get("tea_cooldown_sec", 120.0))
-	var elapsed := now_sec - tea_last_sec
-	if elapsed < cd:
-		return {ok = false, reason = "cooling down", coins = 0, cooldown_left = cd - elapsed}
-	tea_last_sec = now_sec
+	var rem := _cooldown_remaining(tea_last_sec, t, cd)
+	if rem > 0.0:
+		return {ok = false, reason = "cooling down", coins = 0, cooldown_left = rem}
+	tea_last_sec = t
 	var tip := int(econ.get("tea_coins", 25))
 	coins += tip
 	return {ok = true, reason = "", coins = tip, cooldown_left = cd}
@@ -272,7 +349,7 @@ func _sync_room_unlocks() -> void:
 
 func to_dict() -> Dictionary:
 	return {
-		version = 1,
+		version = 2,
 		coins = coins,
 		current_level = current_level,
 		levels_cleared = levels_cleared,
@@ -285,7 +362,7 @@ func to_dict() -> Dictionary:
 	}
 
 
-static func from_dict(burrow_data: Dictionary, d: Dictionary) -> Burrow:
+static func from_dict(burrow_data: Dictionary, d: Dictionary, now_sec := -1.0) -> Burrow:
 	var b := Burrow.create(burrow_data)
 	if d.is_empty():
 		return b
@@ -305,11 +382,17 @@ static func from_dict(burrow_data: Dictionary, d: Dictionary) -> Burrow:
 	b._sync_room_unlocks()
 	var req_room := str(d.get("active_room", b.active_room))
 	b.active_room = req_room if b.is_room_unlocked(req_room) else b._room_order[0]
-	var pets: Variant = d.get("pet_last_sec", {})
-	if pets is Dictionary:
-		for k: Variant in pets.keys():
-			b.pet_last_sec[str(k)] = float(pets[k])
-	b.tea_last_sec = float(d.get("tea_last_sec", -9999.0))
+	var ver := int(d.get("version", 1))
+	var ref_now := now_sec if now_sec >= 0.0 else now_unix()
+	if ver >= 2:
+		var pets: Variant = d.get("pet_last_sec", {})
+		if pets is Dictionary:
+			for k: Variant in pets.keys():
+				var pval := float(pets[k])
+				if pval > 0.0 and pval <= ref_now:
+					b.pet_last_sec[str(k)] = pval
+		var tval := float(d.get("tea_last_sec", 0.0))
+		b.tea_last_sec = tval if (tval > 0.0 and tval <= ref_now) else 0.0
 	var up: Variant = d.get("upkeep_pending", {})
 	if up is Dictionary:
 		for k: Variant in up.keys():

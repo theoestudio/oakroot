@@ -470,6 +470,59 @@ func _burrow() -> void:
 		"load_from restores exact burrow state")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 
+	# Unix cooldown persistence: v1 legacy reset, v2 preservation, and future-timestamp clamping.
+	var now_u := Burrow.now_unix()
+	check(now_u > 1_700_000_000.0, "Burrow.now_unix returns real UTC unix seconds")
+
+	var v1_legacy := Burrow.from_dict(data, {
+		version = 1,
+		coins = 250,
+		tea_last_sec = 800.0,
+		pet_last_sec = {"hedgehog": 700.0},
+	}, now_u)
+	check(is_zero_approx(v1_legacy.tea_cooldown_left(10.0)) and is_zero_approx(v1_legacy.pet_cooldown_left("hedgehog", 10.0)),
+		"v1 legacy session-uptime cooldowns are cleared on load")
+	check(v1_legacy.serve_tea(10.0).ok and v1_legacy.pet_critter("hedgehog", 10.0).ok,
+		"legacy reload does not lock out Serve Tea or critter petting")
+
+	var b_unix := Burrow.create(data)
+	check(b_unix.serve_tea(now_u).ok and b_unix.pet_critter("hedgehog", now_u).ok, "serve_tea and pet_critter succeed at unix time")
+	var v2_dict: Dictionary = JSON.parse_string(JSON.stringify(b_unix.to_dict()))
+	check(int(v2_dict.get("version", 0)) == 2, "to_dict bumps burrow save version to 2")
+	var v2_restored := Burrow.from_dict(data, v2_dict, now_u + 30.0)
+	var rem_tea := v2_restored.tea_cooldown_left(now_u + 30.0)
+	check(absf(rem_tea - 90.0) < 0.01 and not v2_restored.serve_tea(now_u + 30.0).ok,
+		"v2 save preserves remaining tea cooldown after elapsed wall-clock seconds")
+	check(v2_restored.serve_tea(now_u + 125.0).ok, "v2 tea becomes ready once real cooldown expires")
+
+	var v2_future := Burrow.from_dict(data, {
+		version = 2,
+		tea_last_sec = now_u + 5000.0,
+		pet_last_sec = {"hedgehog": now_u + 5000.0},
+	}, now_u)
+	check(is_zero_approx(v2_future.tea_cooldown_left(now_u)) and is_zero_approx(v2_future.pet_cooldown_left("hedgehog", now_u)),
+		"v2 future/clock-skewed cooldown timestamps clamp to ready on load")
+
+	# Room unlock progression metadata.
+	var b_meta := Burrow.create(data)
+	var lib_req := b_meta.room_unlock_requirement("trunk_library")
+	var pan_req := b_meta.room_unlock_requirement("cellar_pantry")
+	check(not bool(lib_req.unlocked) and bool(lib_req.prev_unlocked) and int(lib_req.req_stars) == 2 and str(lib_req.prev_room_id) == "oak_kitchen",
+		"trunk_library reports 2-star requirement in oak_kitchen")
+	check(not bool(pan_req.unlocked) and not bool(pan_req.prev_unlocked) and str(pan_req.prev_room_id) == "trunk_library",
+		"cellar_pantry reports trunk_library prerequisite while library is locked")
+	check(str(b_meta.next_locked_room().get("room_id", "")) == "trunk_library", "next_locked_room returns trunk_library initially")
+	b_meta.coins = 5000
+	for iid in ["kitchen_hearth", "kitchen_rug", "kitchen_shelf", "kitchen_table"]:
+		b_meta.buy(iid)
+	var pan_req2 := b_meta.room_unlock_requirement("cellar_pantry")
+	check(bool(pan_req2.prev_unlocked) and str(b_meta.next_locked_room().get("room_id", "")) == "cellar_pantry",
+		"next_locked_room advances to cellar_pantry once trunk_library unlocks")
+	for rid in ["trunk_library", "cellar_pantry", "winter_parlor"]:
+		for item in b_meta.room_items(rid):
+			b_meta.buy(str(item.id))
+	check(b_meta.next_locked_room().is_empty(), "next_locked_room is empty once all 4 rooms are unlocked")
+
 
 func _level_sim_and_autopilot() -> void:
 	var gd := GameData.load_all()

@@ -352,7 +352,7 @@ func _gui_input(event: InputEvent) -> void:
 			var cpos := _critter_screen_pos(cid, br)
 			var hit_r := maxf(32.0, br.size.y * 0.11)
 			if mb.position.distance_to(cpos) <= hit_r:
-				var pres := burrow.pet_critter(cid, _clock_t + 100.0)
+				var pres := burrow.pet_critter(cid, Burrow.now_unix())
 				if _actor_nodes.has(cid) and _actor_nodes[cid].has_method("react_pet"):
 					_actor_nodes[cid].react_pet()
 				elif _critter_pos.has(cid):
@@ -387,6 +387,17 @@ func trigger_tea_celebration() -> void:
 			_critter_pos[cid].hop_t = 0.55
 	if _front_layer:
 		_front_layer.queue_redraw()
+
+
+func celebrate_decor(iid: String, item_name := "") -> void:
+	if not burrow or not data:
+		return
+	var br := Look.burrow_rect
+	var rinfo: Dictionary = data.room_slots.get("rooms", {}).get(burrow.active_room, {})
+	var slot: Dictionary = rinfo.get("slots", {}).get(iid, {})
+	var pt := br.position + Vector2(float(slot.get("x", 0.5)) * br.size.x, float(slot.get("y", 0.5)) * br.size.y)
+	add_hearts(pt + Vector2(0.0, -18.0), 4)
+	add_popup(pt + Vector2(0.0, -34.0), item_name if item_name != "" else "Placed!", Look.HEARTH)
 
 
 func add_popup(pos: Vector2, text: String, col := Look.HEARTH) -> void:
@@ -485,7 +496,9 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 		var pos: Vector2 = pop.pos + Vector2(0.0, -32.0 * t)
 		var col: Color = pop.color
 		col.a = 1.0 - t
-		ci.draw_string(pop_font, pos + Vector2(-24, 0), str(pop.text), HORIZONTAL_ALIGNMENT_CENTER, 80, 18, col)
+		var ptxt := str(pop.text)
+		var pw := maxf(96.0, pop_font.get_string_size(ptxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 16.0)
+		ci.draw_string(pop_font, pos + Vector2(-pw * 0.5, 0.0), ptxt, HORIZONTAL_ALIGNMENT_CENTER, pw, 18, col)
 
 
 func _draw_decor_piece(iid: String, slot_type: String, _label_name: String, slot: Dictionary, br: Rect2) -> void:

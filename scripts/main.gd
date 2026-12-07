@@ -22,6 +22,7 @@ var shop_drawer: ShopDrawer
 var match3_view: Match3View
 var match3_hud: Match3Hud
 var more_games_panel: MoreGamesPanel
+var toast_banner: ToastBanner
 
 
 func _ready() -> void:
@@ -90,6 +91,16 @@ func _mount_screens() -> void:
 			save_all()
 			burrow_view.refresh()
 			burrow_hud.refresh()
+		else:
+			var info := burrow.room_unlock_requirement(rid)
+			Sfx.play("invalid")
+			if toast_banner:
+				if bool(info.prev_unlocked):
+					toast_banner.show_toast("%s unlocks at %d stars in %s (%d/%d)" % [
+						info.room_name, int(info.req_stars), info.prev_room_name, int(info.prev_stars), int(info.req_stars)
+					])
+				else:
+					toast_banner.show_toast("Unlock %s first to reach %s" % [info.prev_room_name, info.room_name])
 	)
 	burrow_hud.shop_pressed.connect(open_shop)
 	burrow_hud.tea_pressed.connect(_on_tea_pressed)
@@ -116,31 +127,45 @@ func _mount_screens() -> void:
 	more_games_panel = MoreGamesPanel.new()
 	_overlay_root.add_child(more_games_panel)
 
+	toast_banner = ToastBanner.new()
+	toast_banner.z_index = 50
+	_overlay_root.add_child(toast_banner)
+	toast_banner.action_pressed.connect(func(action_id: String) -> void:
+		if burrow.is_room_unlocked(action_id):
+			if shop_drawer and shop_drawer.visible:
+				shop_drawer.close()
+			burrow.active_room = action_id
+			save_all()
+			burrow_view.refresh()
+			burrow_hud.refresh()
+	)
+
 
 func _on_tea_pressed() -> void:
-	var now_sec := burrow_view._clock_t + 200.0
-	var res := burrow.serve_tea(now_sec)
+	var res := burrow.serve_tea(Burrow.now_unix())
 	if res.ok:
+		Sfx.play("tea")
 		burrow_view.trigger_tea_celebration()
 		save_all()
 		burrow_hud.refresh()
-	else:
-		burrow_hud.show_toast("Kettle warming up (%ds)" % ceili(float(res.cooldown_left)))
+	elif toast_banner:
+		toast_banner.show_toast("Kettle warming up (%ds)" % ceili(float(res.cooldown_left)))
 
 
 func _on_item_purchased(res: Dictionary) -> void:
+	if shop_drawer and shop_drawer.visible:
+		shop_drawer.close()
 	save_all()
 	burrow_view.refresh()
 	burrow_hud.refresh()
+	burrow_view.celebrate_decor(str(res.item.get("id", "")), str(res.item.get("name", "")))
 	var new_rooms: Array = res.get("newly_unlocked_rooms", [])
-	if not new_rooms.is_empty():
+	if not new_rooms.is_empty() and toast_banner:
 		var rid := str(new_rooms[0])
-		var rname := rid
-		for r: Dictionary in data.burrow.get("rooms", []):
-			if str(r.id) == rid:
-				rname = str(r.name)
-				break
-		burrow_hud.show_toast("New burrow room unlocked: %s!" % rname)
+		var rname := burrow.room_name(rid)
+		var short_name := str(BurrowHud.ROOM_SHORT.get(rid, rname))
+		Sfx.play("win")
+		toast_banner.show_unlock("New burrow room unlocked: %s!" % rname, "Visit %s" % short_name, rid)
 
 
 func _on_screen_changed() -> void:
@@ -164,6 +189,8 @@ func _on_screen_changed() -> void:
 		match3_hud.relayout()
 	if more_games_panel:
 		more_games_panel.relayout()
+	if toast_banner:
+		toast_banner.relayout()
 
 
 func show_burrow() -> void:
@@ -199,6 +226,8 @@ func _enter_match3(sim: LevelSim) -> void:
 	_match3_root.visible = true
 	if shop_drawer and shop_drawer.visible:
 		shop_drawer.close()
+	if toast_banner:
+		toast_banner.hide_banner()
 	if match3_view:
 		match3_view.bind_sim(level_sim)
 	if match3_hud:

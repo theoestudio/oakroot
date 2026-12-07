@@ -16,6 +16,13 @@ const ROOM_META := {
 	"winter_parlor": "Winter Hearth Parlor",
 }
 
+const ROOM_SHORT := {
+	"oak_kitchen": "Kitchen",
+	"trunk_library": "Library",
+	"cellar_pantry": "Pantry",
+	"winter_parlor": "Parlor",
+}
+
 var data: GameData
 var burrow: Burrow
 
@@ -51,11 +58,6 @@ var _portrait_companions_lbl: Label
 var _portrait_hint_lbl: Label
 var _portrait_stat_lbls: Dictionary = {}
 var _portrait_stat_icons: Dictionary = {}
-
-var _clock_t := 0.0
-var _toast_panel: PanelContainer
-var _toast_lbl: Label
-var _toast_t := 0.0
 
 
 func _ready() -> void:
@@ -332,39 +334,11 @@ func _build_ui() -> void:
 	_more_btn.pressed.connect(func() -> void: more_pressed.emit())
 	_bottom_hbox.add_child(_more_btn)
 
-	# Unlock toast banner.
-	_toast_panel = PanelContainer.new()
-	_toast_panel.add_theme_stylebox_override("panel", Look.make_wood_plaque(Look.BARK, Look.HEARTH, 12, 2))
-	_toast_panel.visible = false
-	add_child(_toast_panel)
-
-	_toast_lbl = Label.new()
-	_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_toast_lbl.add_theme_font_override("font", Look.font_bold())
-	_toast_lbl.add_theme_color_override("font_color", Look.HEARTH)
-	_toast_lbl.add_theme_font_size_override("font_size", 16)
-	_toast_panel.add_child(_toast_lbl)
-
 
 func bind(p_data: GameData, p_burrow: Burrow) -> void:
 	data = p_data
 	burrow = p_burrow
 	refresh()
-
-
-func show_toast(msg: String) -> void:
-	_toast_lbl.text = msg
-	_toast_panel.visible = true
-	_toast_t = 3.2
-	relayout()
-
-
-func _process(delta: float) -> void:
-	_clock_t += delta
-	if _toast_t > 0.0:
-		_toast_t = maxf(0.0, _toast_t - delta)
-		if _toast_t <= 0.0 and _toast_panel:
-			_toast_panel.visible = false
 
 
 func refresh() -> void:
@@ -413,10 +387,35 @@ func refresh() -> void:
 		var unlocked := burrow.is_room_unlocked(rid)
 		var base_txt := str(btn.get_meta("label"))
 		btn.text = base_txt
-		btn.disabled = not unlocked
-		btn.icon = lock_tex if (not unlocked and lock_tex != null) else null
-		Look.apply_button_style(btn, rid == burrow.active_room)
-		btn.add_theme_color_override("icon_disabled_color", Color(1.0, 0.92, 0.72, 0.90))
+		btn.disabled = false
+		if unlocked:
+			btn.icon = null
+			Look.apply_button_style(btn, rid == burrow.active_room)
+			btn.tooltip_text = str(ROOM_META.get(rid, base_txt))
+		else:
+			btn.icon = lock_tex
+			var norm_sb := Look.make_wood_plaque(Color(Color("342117"), 0.78), Color(Color("6e4a2d"), 0.72), 10, 1)
+			var hov_sb := Look.make_wood_plaque(Color(Color("452d1f"), 0.88), Color(Color("9a6a3d"), 0.85), 10, 1)
+			var press_sb := Look.make_wood_plaque(Color(Color("2b1b12"), 0.90), Look.HEARTH, 10, 1)
+			for sb_name in ["normal", "disabled"]:
+				btn.add_theme_stylebox_override(sb_name, norm_sb)
+			btn.add_theme_stylebox_override("hover", hov_sb)
+			btn.add_theme_stylebox_override("pressed", press_sb)
+			btn.add_theme_font_override("font", Look.font_bold())
+			btn.add_theme_font_size_override("font_size", Look.label_font_size(15))
+			btn.add_theme_color_override("font_color", Color(Look.MUTED, 0.78))
+			btn.add_theme_color_override("font_hover_color", Look.INK)
+			btn.add_theme_color_override("font_pressed_color", Look.INK)
+			btn.add_theme_color_override("icon_normal_color", Color(1.0, 0.92, 0.72, 0.85))
+			btn.add_theme_color_override("icon_hover_color", Look.HEARTH)
+			btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			var uinfo := burrow.room_unlock_requirement(rid)
+			if bool(uinfo.prev_unlocked):
+				btn.tooltip_text = "%s unlocks at %d stars in %s (%d/%d)" % [
+					uinfo.room_name, int(uinfo.req_stars), uinfo.prev_room_name, int(uinfo.prev_stars), int(uinfo.req_stars)
+				]
+			else:
+				btn.tooltip_text = "Unlock %s first to reach %s" % [uinfo.prev_room_name, uinfo.room_name]
 		btn.custom_minimum_size.y = 32.0 if (Look.is_portrait or compact_h) else 34.0
 		if Look.is_portrait or compact_h:
 			for sb_name in ["normal", "hover", "pressed", "disabled"]:
@@ -469,12 +468,22 @@ func _refresh_portrait_cards(m: Dictionary) -> void:
 	if _portrait_hint_lbl:
 		var stars := int(m.stars)
 		var pct := int(m.pct)
-		if stars < 2:
-			_portrait_hint_lbl.text = "Coziness %d%% - Reach 65%% for Star 2 to unlock next room" % pct
+		var next_here := burrow.next_room_after(rid)
+		var locked := burrow.next_locked_room()
+		if not next_here.is_empty() and not bool(next_here.unlocked):
+			var targ_here := str(ROOM_SHORT.get(str(next_here.room_id), next_here.room_name))
+			_portrait_hint_lbl.text = "Coziness %d%% - Star %d unlocks %s" % [pct, int(next_here.req_stars), targ_here]
+		elif not locked.is_empty():
+			var prev_s := str(ROOM_SHORT.get(str(locked.prev_room_id), locked.prev_room_name))
+			var targ_s := str(ROOM_SHORT.get(str(locked.room_id), locked.room_name))
+			if stars < 3:
+				_portrait_hint_lbl.text = "Star %d/3 here - Earn %d stars in %s for %s" % [stars, int(locked.req_stars), prev_s, targ_s]
+			else:
+				_portrait_hint_lbl.text = "Room complete! Earn %d stars in %s for %s" % [int(locked.req_stars), prev_s, targ_s]
 		elif stars < 3:
 			_portrait_hint_lbl.text = "Coziness %d%% - Reach 100%% for Star 3" % pct
 		else:
-			_portrait_hint_lbl.text = "Room complete! Tap critters or Serve Tea"
+			_portrait_hint_lbl.text = "All rooms complete! Tap critters or Serve Tea"
 
 
 func relayout() -> void:
@@ -535,11 +544,6 @@ func relayout() -> void:
 			var ch := minf(114.0, avail_below)
 			_portrait_card.position = Vector2(card_x, Look.burrow_rect.end.y + 12.0)
 			_portrait_card.size = Vector2(card_w, ch)
-
-	if _toast_panel:
-		var tw := minf(420.0, sz.x - 32.0)
-		_toast_panel.size = Vector2(tw, 46.0)
-		_toast_panel.position = Vector2((sz.x - tw) * 0.5, Look.hud_rect.end.y + 10.0)
 
 	var fs := Look.label_font_size(14)
 	if _coins_lbl:
