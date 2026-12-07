@@ -101,8 +101,16 @@ func _total_dirt_layers() -> int:
 func swap(a: Vector2i, b: Vector2i) -> Dictionary:
 	if won or lost:
 		return {ok = false, won = won, lost = lost, moves_left = moves_left, goal_states = goal_status()}
+	return _apply_board_result(board.swap(a, b))
 
-	var res := board.swap(a, b)
+
+func activate_special(pos: Vector2i) -> Dictionary:
+	if won or lost:
+		return {ok = false, won = won, lost = lost, moves_left = moves_left, goal_states = goal_status()}
+	return _apply_board_result(board.activate_special(pos))
+
+
+func _apply_board_result(res: Dictionary) -> Dictionary:
 	if not res.ok:
 		res["won"] = won
 		res["lost"] = lost

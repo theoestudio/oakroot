@@ -167,7 +167,7 @@ func refresh() -> void:
 	if Look.is_portrait:
 		_bottom_lbl.text = "Level %d: %s" % [sim.level_num, lname]
 	else:
-		_bottom_lbl.text = "Level %d: %s - Match 4 for line, L/T for ember bomb, 5 for golden acorn" % [sim.level_num, lname]
+		_bottom_lbl.text = "Level %d: %s - Match 4+ for powerups; swap with any tile or tap twice to fire" % [sim.level_num, lname]
 
 	for ch in _goals_box.get_children():
 		ch.queue_free()

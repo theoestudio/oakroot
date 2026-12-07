@@ -304,6 +304,48 @@ func _match_specials_and_blockers() -> void:
 			blast_count += 1
 	check(ras.ok and blast_count >= 2, "golden_acorn + special detonates converted specials (%d blasts)" % blast_count)
 
+	# Colorless powerups: line_h/line_v/ember_bomb never auto-match by hidden base color,
+	# swap freely with any adjacent non-matching tile, and fire in place via activate_special.
+	var bup := _blank_board(5, 5, 110, "lavender")
+	bup.set_tile(Vector2i(1, 2), "blackberry")
+	bup.set_special(Vector2i(1, 2), MatchBoard.SPECIAL_LINE_H)
+	bup.set_tile(Vector2i(0, 2), "blackberry")
+	bup.set_tile(Vector2i(2, 2), "blackberry")
+	check(bup.find_matches().is_empty(), "special powerup does not auto-match by underlying tile color")
+
+	# Swap line_h at (1, 2) with adjacent non-matching teacup at (1, 3) -> blasts row 3 at destination.
+	bup.set_tile(Vector2i(1, 3), "teacup")
+	bup.set_tile(Vector2i(3, 3), "acorn")
+	check(bup.can_swap(Vector2i(1, 2), Vector2i(1, 3)), "line_h can swap with adjacent non-matching tile")
+	var rup := bup.swap(Vector2i(1, 2), Vector2i(1, 3))
+	check(rup.ok and rup.events.any(func(e: Dictionary) -> bool:
+		return e.type == "blasted" and e.origin == Vector2i(1, 3) and e.special == MatchBoard.SPECIAL_LINE_H),
+		"line_h swap slides to destination and fires horizontal blast there")
+
+	# Swap ember_bomb with adjacent non-matching tile -> blasts at destination.
+	var bub := _blank_board(5, 5, 111, "acorn")
+	bub.set_tile(Vector2i(2, 2), "blackberry")
+	bub.set_special(Vector2i(2, 2), MatchBoard.SPECIAL_BOMB)
+	bub.set_tile(Vector2i(3, 2), "button")
+	check(bub.can_swap(Vector2i(2, 2), Vector2i(3, 2)), "ember_bomb can swap with adjacent non-matching tile")
+	var rub := bub.swap(Vector2i(2, 2), Vector2i(3, 2))
+	check(rub.ok and rub.events.any(func(e: Dictionary) -> bool:
+		return e.type == "blasted" and e.origin == Vector2i(3, 2) and e.special == MatchBoard.SPECIAL_BOMB),
+		"ember_bomb swap fires 3x3 blast at destination")
+
+	# LevelSim.activate_special fires a booster in place, spends 1 move, and rejects plain tiles.
+	var gd_act := GameData.load_all()
+	var act_sim := LevelSim.create(gd_act.get_level(1), 112)
+	act_sim.board = _blank_board(5, 5, 112, "acorn")
+	act_sim.board.set_special(Vector2i(2, 2), MatchBoard.SPECIAL_LINE_V)
+	var pre_moves := act_sim.moves_left
+	var r_bad := act_sim.activate_special(Vector2i(0, 0))
+	check(not r_bad.ok and act_sim.moves_left == pre_moves, "activate_special rejects non-booster tile without spending a move")
+	var r_act := act_sim.activate_special(Vector2i(2, 2))
+	check(r_act.ok and act_sim.moves_left == pre_moves - 1 and r_act.events.any(func(e: Dictionary) -> bool:
+		return e.type == "blasted" and e.origin == Vector2i(2, 2) and e.special == MatchBoard.SPECIAL_LINE_V),
+		"activate_special detonates booster in place and consumes 1 move")
+
 	# 4. Blockers: 2-layer dirt, roots lock + survival, jam_jar break + diagonal slide.
 	var bb := _blank_board(5, 5, 107, "honeycomb")
 	# Keep one valid move elsewhere on bb so _reshuffle doesn't move (1,4) after the match.

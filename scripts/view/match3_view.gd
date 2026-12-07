@@ -338,7 +338,10 @@ func _handle_tap(cell: Vector2i) -> void:
 		return
 	if _selected == cell:
 		_selected = Vector2i(-1, -1)
-		queue_redraw()
+		if sim.board.can_activate(cell):
+			_try_activate(cell)
+		else:
+			queue_redraw()
 		return
 	if absi(_selected.x - cell.x) + absi(_selected.y - cell.y) == 1:
 		var a := _selected
@@ -346,6 +349,53 @@ func _handle_tap(cell: Vector2i) -> void:
 		_try_swap(a, cell, 0.0)
 		return
 	_selected = cell
+	queue_redraw()
+
+
+func _enqueue_resolution_events(res: Dictionary) -> void:
+	for ev: Dictionary in res.get("events", []):
+		var etype := str(ev.get("type", ""))
+		if etype in ["matched", "combo", "blasted"]:
+			_anim_queue.append({
+				type = "pop",
+				wave_type = etype,
+				cascade = int(ev.get("cascade", 1)),
+				cells = ev.get("cleared_tiles", []),
+				origin = ev.get("origin", Vector2i(-1, -1)),
+				special = str(ev.get("special", "")),
+				jars_broken = ev.get("jars_broken", []),
+				post_state = ev.get("post_state", {}),
+				popped = false,
+				age = 0.0,
+				duration = 0.21,
+			})
+		elif etype == "settled":
+			var moves: Array = ev.get("moves", [])
+			var max_drop := 1
+			for mv: Dictionary in moves:
+				max_drop = maxi(max_drop, (mv.to as Vector2i).y - (mv.from as Vector2i).y)
+			var fall_dur := clampf(0.14 + float(max_drop) * 0.032, 0.16, 0.30)
+			_anim_queue.append({
+				type = "fall",
+				moves = moves,
+				state = ev.get("state", {}),
+				applied_state = false,
+				age = 0.0,
+				duration = fall_dur,
+			})
+
+
+func _try_activate(cell: Vector2i) -> void:
+	var pre_snapshot := sim.board._visual_snapshot() if not instant_mode else {}
+	var res := sim.activate_special(cell)
+	if instant_mode:
+		queue_redraw()
+		move_resolved.emit(res)
+		return
+	if res.get("ok", false):
+		_display_state = pre_snapshot
+		_pending_res = res
+		_enqueue_resolution_events(res)
 	queue_redraw()
 
 
@@ -370,37 +420,7 @@ func _try_swap(a: Vector2i, b: Vector2i, drag_frac := 0.0) -> void:
 			age = 0.0,
 			duration = swap_dur,
 		})
-
-		for ev: Dictionary in res.get("events", []):
-			var etype := str(ev.get("type", ""))
-			if etype in ["matched", "combo", "blasted"]:
-				_anim_queue.append({
-					type = "pop",
-					wave_type = etype,
-					cascade = int(ev.get("cascade", 1)),
-					cells = ev.get("cleared_tiles", []),
-					origin = ev.get("origin", Vector2i(-1, -1)),
-					special = str(ev.get("special", "")),
-					jars_broken = ev.get("jars_broken", []),
-					post_state = ev.get("post_state", {}),
-					popped = false,
-					age = 0.0,
-					duration = 0.21,
-				})
-			elif etype == "settled":
-				var moves: Array = ev.get("moves", [])
-				var max_drop := 1
-				for mv: Dictionary in moves:
-					max_drop = maxi(max_drop, (mv.to as Vector2i).y - (mv.from as Vector2i).y)
-				var fall_dur := clampf(0.14 + float(max_drop) * 0.032, 0.16, 0.30)
-				_anim_queue.append({
-					type = "fall",
-					moves = moves,
-					state = ev.get("state", {}),
-					applied_state = false,
-					age = 0.0,
-					duration = fall_dur,
-				})
+		_enqueue_resolution_events(res)
 	else:
 		_display_state = pre_snapshot
 		Sfx.play("invalid")
@@ -693,10 +713,9 @@ func _draw_piece_direct(rect: Rect2, ts: float, kind: String, sp: String, extra_
 	elif sp != MatchBoard.SPECIAL_NONE:
 		var pulse := 1.0 + 0.04 * sin(_pulse_t * 5.0 + rect.position.y * 0.05)
 		var pr := _scaled_rect(icon_rect, pulse)
-		var ring_col: Color = TILE_COLORS.get(kind, Look.HEARTH)
-		Shapes.disc(self, pr.get_center(), ts * 0.36, Color(ring_col, 0.32))
+		Shapes.disc(self, pr.get_center(), ts * 0.36, Color(Look.HEARTH, 0.28))
 		_draw_icon(sp, pr)
-		Shapes.ring(self, pr.get_center(), ts * 0.38, 3.0, ring_col)
+		Shapes.ring(self, pr.get_center(), ts * 0.38, 2.5, Color(Look.HEARTH, 0.90))
 	else:
 		_draw_icon(kind, icon_rect)
 

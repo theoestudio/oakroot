@@ -198,12 +198,18 @@ func can_swap(a: Vector2i, b: Vector2i) -> bool:
 		return tb != TILE_PINECONE
 	if sb == SPECIAL_ACORN:
 		return ta != TILE_PINECONE
+	if sa != SPECIAL_NONE or sb != SPECIAL_NONE:
+		return true
 	if ta == tb:
 		return false
 	_swap_cells(a, b)
 	var valid := _has_match_at(a) or _has_match_at(b)
 	_swap_cells(a, b)
 	return valid
+
+
+func can_activate(pos: Vector2i) -> bool:
+	return is_swappable(pos) and special_at(pos) != SPECIAL_NONE
 
 
 func find_valid_moves() -> Array[Array]:
@@ -229,11 +235,11 @@ func find_matches() -> Array[Dictionary]:
 		var c := 0
 		while c < cols:
 			var kind: String = grid[r][c]
-			if not _is_matchable_tile(kind):
+			if special[r][c] != SPECIAL_NONE or not _is_matchable_tile(kind):
 				c += 1
 				continue
 			var end_c := c + 1
-			while end_c < cols and grid[r][end_c] == kind:
+			while end_c < cols and grid[r][end_c] == kind and special[r][end_c] == SPECIAL_NONE:
 				end_c += 1
 			if end_c - c >= 3:
 				var cells: Array[Vector2i] = []
@@ -246,11 +252,11 @@ func find_matches() -> Array[Dictionary]:
 		var r := 0
 		while r < rows:
 			var kind: String = grid[r][c]
-			if not _is_matchable_tile(kind):
+			if special[r][c] != SPECIAL_NONE or not _is_matchable_tile(kind):
 				r += 1
 				continue
 			var end_r := r + 1
-			while end_r < rows and grid[end_r][c] == kind:
+			while end_r < rows and grid[end_r][c] == kind and special[end_r][c] == SPECIAL_NONE:
 				end_r += 1
 			if end_r - r >= 3:
 				var cells: Array[Vector2i] = []
@@ -316,34 +322,14 @@ func find_matches() -> Array[Dictionary]:
 
 func swap(a: Vector2i, b: Vector2i) -> Dictionary:
 	if not can_swap(a, b):
-		return {
-			ok = false,
-			cascades = 0,
-			cleared = 0,
-			cleared_by_kind = {},
-			dirt_cleared = 0,
-			roots_cleared = 0,
-			jars_broken = 0,
-			pinecones_dropped = 0,
-			specials_created = 0,
-			moves_used = 0,
-			events = [{type = "reverted", a = a, b = b}],
-		}
+		return _empty_move_result([{type = "reverted", a = a, b = b}])
 
 	var pre_sa := special_at(a)
 	var pre_sb := special_at(b)
 	_swap_cells(a, b)
 	var events: Array[Dictionary] = [{type = "swapped", a = a, b = b}]
 
-	var stats := {
-		cleared = 0,
-		cleared_by_kind = {},
-		dirt_cleared = 0,
-		roots_cleared = 0,
-		jars_broken = 0,
-		pinecones_dropped = 0,
-		specials_created = 0,
-	}
+	var stats := _new_move_stats()
 	var cascades := 0
 
 	var is_combo := (pre_sa != SPECIAL_NONE and pre_sb != SPECIAL_NONE) \
@@ -353,7 +339,58 @@ func swap(a: Vector2i, b: Vector2i) -> Dictionary:
 		cascades = 1
 		_resolve_combo_swap(a, b, cascades, events, stats)
 		_settle_and_refill(cascades, events, stats)
+	elif pre_sa != SPECIAL_NONE or pre_sb != SPECIAL_NONE:
+		cascades = 1
+		var sp_pos := b if pre_sa != SPECIAL_NONE else a
+		var sp_type := special_at(sp_pos)
+		_resolve_blast_queue(cascades, [{pos = sp_pos, sp = sp_type, tile = tile_at(sp_pos)}], {sp_pos: true}, {}, events, stats)
+		_settle_and_refill(cascades, events, stats)
 
+	return _finish_move(a, b, cascades, events, stats)
+
+
+func activate_special(pos: Vector2i) -> Dictionary:
+	if not can_activate(pos):
+		return _empty_move_result()
+
+	var events: Array[Dictionary] = []
+	var stats := _new_move_stats()
+	var cascades := 1
+	var sp_type := special_at(pos)
+	_resolve_blast_queue(cascades, [{pos = pos, sp = sp_type, tile = tile_at(pos)}], {pos: true}, {}, events, stats)
+	_settle_and_refill(cascades, events, stats)
+	return _finish_move(pos, pos, cascades, events, stats)
+
+
+func _empty_move_result(events: Array[Dictionary] = []) -> Dictionary:
+	return {
+		ok = false,
+		cascades = 0,
+		cleared = 0,
+		cleared_by_kind = {},
+		dirt_cleared = 0,
+		roots_cleared = 0,
+		jars_broken = 0,
+		pinecones_dropped = 0,
+		specials_created = 0,
+		moves_used = 0,
+		events = events,
+	}
+
+
+func _new_move_stats() -> Dictionary:
+	return {
+		cleared = 0,
+		cleared_by_kind = {},
+		dirt_cleared = 0,
+		roots_cleared = 0,
+		jars_broken = 0,
+		pinecones_dropped = 0,
+		specials_created = 0,
+	}
+
+
+func _finish_move(a: Vector2i, b: Vector2i, cascades: int, events: Array[Dictionary], stats: Dictionary) -> Dictionary:
 	while true:
 		var groups := find_matches()
 		if groups.is_empty():
@@ -408,7 +445,7 @@ func _resolve_combo_swap(a: Vector2i, b: Vector2i, cascade: int, events: Array[D
 			initial_cells.append(other_pos)
 			for r in rows:
 				for c in cols:
-					if grid[r][c] == target_kind:
+					if grid[r][c] == target_kind and special[r][c] == SPECIAL_NONE:
 						var cp := Vector2i(c, r)
 						if cp != acorn_pos and cp != other_pos:
 							special[r][c] = other_sp
@@ -423,7 +460,7 @@ func _resolve_combo_swap(a: Vector2i, b: Vector2i, cascade: int, events: Array[D
 			var adj_jars := {}
 			for r in rows:
 				for c in cols:
-					if grid[r][c] == target_kind:
+					if grid[r][c] == target_kind and special[r][c] == SPECIAL_NONE:
 						var cp := Vector2i(c, r)
 						initial_cells.append(cp)
 						for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
@@ -576,7 +613,7 @@ func _resolve_blast_queue(cascade: int, blast_queue: Array[Dictionary], detonate
 				if target_kind != "":
 					for r in rows:
 						for c in cols:
-							if grid[r][c] == target_kind:
+							if grid[r][c] == target_kind and special[r][c] == SPECIAL_NONE:
 								targets.append(Vector2i(c, r))
 				targets.append(origin)
 		var pre_targets: Array[Vector2i] = []
@@ -584,6 +621,8 @@ func _resolve_blast_queue(cascade: int, blast_queue: Array[Dictionary], detonate
 			if in_bounds(tp) and not protected.has(tp):
 				pre_targets.append(tp)
 		var pre_cleared := _capture_cells_visual(pre_targets)
+		if in_bounds(origin) and not protected.has(origin):
+			special[origin.y][origin.x] = SPECIAL_NONE
 		var hit := _apply_blast_cells(targets, detonated, protected, blast_queue, stats)
 		events.append({
 			type = "blasted",
@@ -892,7 +931,7 @@ func _most_common_tile() -> String:
 	for r in rows:
 		for c in cols:
 			var k: String = grid[r][c]
-			if _is_matchable_tile(k):
+			if special[r][c] == SPECIAL_NONE and _is_matchable_tile(k):
 				counts[k] = int(counts.get(k, 0)) + 1
 	var best_k := ""
 	var best_n := -1
@@ -960,16 +999,18 @@ func _swap_cells(a: Vector2i, b: Vector2i) -> void:
 
 
 func _has_match_at(pos: Vector2i) -> bool:
+	if special_at(pos) != SPECIAL_NONE:
+		return false
 	var kind := tile_at(pos)
 	if not _is_matchable_tile(kind):
 		return false
 	var h := 1
 	var x := pos.x - 1
-	while x >= 0 and grid[pos.y][x] == kind:
+	while x >= 0 and grid[pos.y][x] == kind and special[pos.y][x] == SPECIAL_NONE:
 		h += 1
 		x -= 1
 	x = pos.x + 1
-	while x < cols and grid[pos.y][x] == kind:
+	while x < cols and grid[pos.y][x] == kind and special[pos.y][x] == SPECIAL_NONE:
 		h += 1
 		x += 1
 	if h >= 3:
@@ -977,11 +1018,11 @@ func _has_match_at(pos: Vector2i) -> bool:
 
 	var v := 1
 	var y := pos.y - 1
-	while y >= 0 and grid[y][pos.x] == kind:
+	while y >= 0 and grid[y][pos.x] == kind and special[y][pos.x] == SPECIAL_NONE:
 		v += 1
 		y -= 1
 	y = pos.y + 1
-	while y < rows and grid[y][pos.x] == kind:
+	while y < rows and grid[y][pos.x] == kind and special[y][pos.x] == SPECIAL_NONE:
 		v += 1
 		y += 1
 	return v >= 3
