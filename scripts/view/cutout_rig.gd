@@ -108,6 +108,8 @@ var _part_group: Dictionary = {}
 var _active_group: Dictionary = {}
 var _hop_lift := 0.0
 var _phase := 0.0
+var _shadow_rx := 20.0
+var _shadow_ry := 6.0
 var _shadow: _PartDraw
 
 
@@ -174,6 +176,10 @@ func _add_bone(bname: String, parent_name: String, pos: Vector2, length := 22.0,
 func _build_from_spec(id: String, spec: Dictionary) -> void:
 	is_greybox = false
 	_init_common(id)
+	if spec.has("default_prop"):
+		default_prop = str(spec.get("default_prop", "none"))
+	_shadow_rx = float(spec.get("shadow_rx", 22.0))
+	_shadow_ry = float(spec.get("shadow_ry", 6.5))
 	var base_scale := float(spec.get("base_scale", 0.5))
 	for b: Dictionary in spec.get("bones", []):
 		var bname := str(b.get("name", ""))
@@ -195,9 +201,17 @@ func _build_from_spec(id: String, spec: Dictionary) -> void:
 		var pname := str(p.get("name", ""))
 		if pname == "":
 			continue
+		var target: Node = bones.get(str(p.get("bone", "torso")), skeleton)
+		var raw_tex := str(p.get("tex", ""))
+		if raw_tex == "":
+			var holder := Node2D.new()
+			holder.name = pname
+			target.add_child(holder)
+			parts[pname] = holder
+			continue
 		var sp := Sprite2D.new()
 		sp.name = pname
-		var tex_path := part_dir + str(p.get("tex", ""))
+		var tex_path := raw_tex if raw_tex.begins_with("res://") else part_dir + raw_tex
 		if ResourceLoader.exists(tex_path):
 			sp.texture = load(tex_path)
 		sp.centered = true
@@ -216,11 +230,10 @@ func _build_from_spec(id: String, spec: Dictionary) -> void:
 			var mat := ShaderMaterial.new()
 			mat.shader = WOBBLE_SHADER
 			mat.set_shader_parameter("anchor_y", float(p.get("anchor_y", 0.88)))
-			mat.set_shader_parameter("wobble_amp", float(p.get("wobble_amp", 0.018)))
+			mat.set_shader_parameter("wobble_amp", float(p.get("wobble_amp", 0.016)))
 			mat.set_shader_parameter("wobble_speed", float(p.get("wobble_speed", 3.0)))
 			sp.material = mat
 			wobble_mats.append(mat)
-		var target: Node = bones.get(str(p.get("bone", "torso")), skeleton)
 		target.add_child(sp)
 		parts[pname] = sp
 
@@ -350,38 +363,38 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 			var step_bob := absf(sin(p_t * 7.8))
 			_hop_lift = step_bob * 3.5
 			_pose_bone("root", Vector2(0.0, -_hop_lift), 0.0)
-			_pose_bone("torso", Vector2(0.0, step_bob * 1.4), stride * 5.0, Vector2(1.0 + step_bob * 0.03, 1.0 - step_bob * 0.03))
-			_pose_bone("head", Vector2(1.5, step_bob * 1.0), -stride * 3.5 + 2.5)
-			_pose_bone("tail", Vector2.ZERO, sin(p_t * 7.8 - 0.8) * 14.0)
-			_pose_bone("arm_back", Vector2.ZERO, stride * 26.0)
-			_pose_bone("arm_front", Vector2.ZERO, -stride * 24.0)
-			_pose_bone("foot_l", Vector2(stride * 5.0, -maxf(0.0, -stride) * 4.5), stride * 14.0)
-			_pose_bone("foot_r", Vector2(-stride * 5.0, -maxf(0.0, stride) * 4.5), -stride * 14.0)
-			squash = -step_bob * 0.05
-			lean = 0.06
+			_pose_bone("torso", Vector2(0.0, step_bob * 1.1), stride * 4.5, Vector2(1.0 + step_bob * 0.025, 1.0 - step_bob * 0.025))
+			_pose_bone("head", Vector2(1.0, step_bob * 0.8), -stride * 3.0 + 2.0)
+			_pose_bone("tail", Vector2.ZERO, sin(p_t * 7.8 - 0.8) * 12.0)
+			_pose_bone("arm_back", Vector2.ZERO, stride * 20.0)
+			_pose_bone("arm_front", Vector2.ZERO, -stride * 18.0)
+			_pose_bone("foot_l", Vector2(stride * 4.5, -maxf(0.0, -stride) * 4.0), stride * 12.0)
+			_pose_bone("foot_r", Vector2(-stride * 4.5, -maxf(0.0, stride) * 4.0), -stride * 12.0)
+			squash = -step_bob * 0.04
+			lean = 0.05
 		"sit_read":
 			var sway := sin(p_t * 2.1)
-			_pose_bone("root", Vector2(0.0, 5.0), 0.0)
-			_pose_bone("torso", Vector2(-1.0, 1.0 + sway * 0.7), -5.0 + sway * 1.5, Vector2(1.03, 0.96))
-			_pose_bone("head", Vector2(2.0, 1.5 + sway * 0.6), 11.0 + sin(p_t * 1.3) * 3.0)
-			_pose_bone("tail", Vector2.ZERO, 10.0 + sway * 7.0)
-			_pose_bone("arm_back", Vector2(2.0, 1.0), -14.0)
-			_pose_bone("arm_front", Vector2(3.0, 2.0), -18.0 + sway * 3.0)
-			_pose_bone("prop", Vector2(4.0, 2.0), 10.0)
-			_pose_bone("foot_l", Vector2(4.0, 1.0), -18.0)
-			_pose_bone("foot_r", Vector2(6.0, 1.0), -14.0)
-			squash = 0.04
-			lean = 0.04
+			_pose_bone("root", Vector2(0.0, 2.0), 0.0)
+			_pose_bone("torso", Vector2(-1.0, 1.0 + sway * 0.6), -4.0 + sway * 1.4, Vector2(1.02, 0.97))
+			_pose_bone("head", Vector2(1.5, 1.2 + sway * 0.5), 9.0 + sin(p_t * 1.3) * 2.5)
+			_pose_bone("tail", Vector2.ZERO, 8.0 + sway * 6.0)
+			_pose_bone("arm_back", Vector2(1.5, 1.0), -10.0)
+			_pose_bone("arm_front", Vector2(2.0, 2.0), -11.0 + sway * 2.0)
+			_pose_bone("prop", Vector2(3.0, 4.0), 8.0)
+			_pose_bone("foot_l", Vector2(2.0, 0.0), -10.0)
+			_pose_bone("foot_r", Vector2(3.0, 0.0), -8.0)
+			squash = 0.03
+			lean = 0.03
 		"sip_tea":
 			var lift := 0.5 - 0.5 * cos(p_t * 2.4)
-			_pose_bone("root", Vector2(0.0, 2.0), 0.0)
-			_pose_bone("torso", Vector2(0.0, lift * 1.2), -2.5 * lift, Vector2(1.02, 0.98))
-			_pose_bone("head", Vector2(1.0, lift * 1.5), 7.0 * lift)
-			_pose_bone("tail", Vector2.ZERO, sin(p_t * 2.6) * 8.0)
-			_pose_bone("arm_back", Vector2.ZERO, 8.0)
-			_pose_bone("arm_front", Vector2(2.0 * lift, -1.0 * lift), -24.0 * lift - 8.0)
-			_pose_bone("prop", Vector2(3.0, -1.0 * lift), 12.0 * lift)
-			_pose_bone("foot_l", Vector2(0.0, 0.0), 0.0)
+			_pose_bone("root", Vector2(0.0, 1.0), 0.0)
+			_pose_bone("torso", Vector2(0.0, lift * 1.0), -2.0 * lift, Vector2(1.02, 0.98))
+			_pose_bone("head", Vector2(1.0, lift * 1.2), 6.0 * lift)
+			_pose_bone("tail", Vector2.ZERO, sin(p_t * 2.6) * 7.0)
+			_pose_bone("arm_back", Vector2.ZERO, 6.0)
+			_pose_bone("arm_front", Vector2(2.0 * lift, -1.5 * lift), -22.0 * lift - 6.0)
+			_pose_bone("prop", Vector2(2.0, -1.0 * lift), 10.0 * lift)
+			_pose_bone("foot_l", Vector2.ZERO, 0.0)
 			_pose_bone("foot_r", Vector2(1.0, 0.0), 0.0)
 			squash = 0.02 * lift
 		"happy_hop":
@@ -389,27 +402,27 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 			var bounce := sin(p_t * 6.5)
 			_hop_lift = arc * 15.0
 			_pose_bone("root", Vector2(0.0, -_hop_lift), 0.0)
-			_pose_bone("torso", Vector2(0.0, (1.0 - arc) * 3.0), bounce * 4.5, Vector2(0.95 + (1.0 - arc) * 0.1, 1.06 - (1.0 - arc) * 0.1))
-			_pose_bone("head", Vector2(0.0, -arc * 2.0), -bounce * 6.0)
-			_pose_bone("tail", Vector2.ZERO, sin(p_t * 11.0) * 20.0)
-			_pose_bone("arm_back", Vector2(2.0, -4.0), -118.0 + arc * 18.0)
-			_pose_bone("arm_front", Vector2(2.0, 1.0), -14.0 + arc * 10.0)
-			_pose_bone("prop", Vector2(2.0, 2.0), bounce * 8.0)
-			_pose_bone("foot_l", Vector2(-1.0, -arc * 3.0), 14.0 * arc)
-			_pose_bone("foot_r", Vector2(1.0, -arc * 3.0), -14.0 * arc)
-			squash = (1.0 - arc) * 0.10 - arc * 0.08
-			jiggle = 0.25
+			_pose_bone("torso", Vector2(0.0, (1.0 - arc) * 2.5), bounce * 4.0, Vector2(0.96 + (1.0 - arc) * 0.08, 1.05 - (1.0 - arc) * 0.08))
+			_pose_bone("head", Vector2(0.0, -arc * 1.6), -bounce * 5.0)
+			_pose_bone("tail", Vector2.ZERO, sin(p_t * 11.0) * 16.0)
+			_pose_bone("arm_back", Vector2(1.5, -3.0), -105.0 + arc * 16.0)
+			_pose_bone("arm_front", Vector2(1.5, 1.0), -22.0 + arc * 10.0)
+			_pose_bone("prop", Vector2(2.0, 2.0), bounce * 7.0)
+			_pose_bone("foot_l", Vector2(-1.0, -arc * 2.5), 11.0 * arc)
+			_pose_bone("foot_r", Vector2(1.0, -arc * 2.5), -11.0 * arc)
+			squash = (1.0 - arc) * 0.08 - arc * 0.07
+			jiggle = 0.22
 		"sleep":
 			var breath := sin(p_t * 1.6)
-			_pose_bone("root", Vector2(0.0, 7.0), 0.0)
-			_pose_bone("torso", Vector2(0.0, 2.0 + breath * 1.4), 6.0, Vector2(1.06 + breath * 0.025, 0.92 - breath * 0.025))
-			_pose_bone("head", Vector2(2.0, 4.0 + breath * 1.1), 16.0 + breath * 2.0)
-			_pose_bone("tail", Vector2(-2.0, 3.0), 22.0 + breath * 4.0)
-			_pose_bone("arm_back", Vector2(-1.0, 2.0), 14.0)
-			_pose_bone("arm_front", Vector2(2.0, 2.0), 18.0)
-			_pose_bone("foot_l", Vector2(3.0, 1.0), -12.0)
-			_pose_bone("foot_r", Vector2(5.0, 1.0), -10.0)
-			squash = 0.05 + breath * 0.02
+			_pose_bone("root", Vector2(0.0, 4.0), 0.0)
+			_pose_bone("torso", Vector2(0.0, 1.5 + breath * 1.2), 5.0, Vector2(1.04 + breath * 0.02, 0.94 - breath * 0.02))
+			_pose_bone("head", Vector2(2.0, 3.0 + breath * 0.9), 13.0 + breath * 1.8)
+			_pose_bone("tail", Vector2(-1.5, 2.0), 18.0 + breath * 3.5)
+			_pose_bone("arm_back", Vector2(-1.0, 1.5), 11.0)
+			_pose_bone("arm_front", Vector2(1.5, 1.5), 14.0)
+			_pose_bone("foot_l", Vector2(2.0, 0.5), -10.0)
+			_pose_bone("foot_r", Vector2(3.5, 0.5), -8.0)
+			squash = 0.04 + breath * 0.02
 			amp = 0.010
 		_:
 			var breath := sin(p_t * 2.6)
@@ -473,7 +486,7 @@ func _pose_bone(bname: String, dpos: Vector2, drot_deg := 0.0, scl := Vector2.ON
 
 func _draw_contact_shadow(ci: CanvasItem) -> void:
 	var k := clampf(1.0 - _hop_lift / 26.0, 0.45, 1.0)
-	Shapes.ellipse(ci, Vector2(0.0, 1.5), 18.0 * k, 5.5 * k, Color(0.11, 0.07, 0.04, 0.34 * k))
+	Shapes.ellipse(ci, Vector2(0.0, 1.5), _shadow_rx * k, _shadow_ry * k, Color(0.11, 0.07, 0.04, 0.36 * k))
 
 
 func _draw_tail(ci: CanvasItem, theme: Dictionary) -> void:

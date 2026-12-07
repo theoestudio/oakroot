@@ -1,0 +1,24 @@
+{
+  "source": "sheet.png",
+  "output_dir": "art/characters/field_mouse",
+  "tolerance": 22.0,
+  "scale": 0.5,
+  "parts": {
+    "face_neutral": {"rect": [68, 36, 257, 210], "mode": "flood", "margin": 4},
+    "face_blink": {"rect": [409, 36, 257, 210], "mode": "flood", "margin": 4},
+    "face_happy": {"rect": [743, 36, 256, 210], "mode": "flood", "margin": 4},
+    "face_sip": {"rect": [1080, 36, 257, 210], "mode": "flood", "margin": 4},
+    "torso": {"rect": [247, 278, 195, 267], "mode": "flood", "margin": 4, "pad_pct": 0.22},
+    "tail": {"rect": [653, 286, 95, 227], "mode": "flood", "margin": 4, "pad_pct": 0.22},
+    "prop_teacup": {
+      "rect": [987, 372, 123, 84],
+      "mode": "flood",
+      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 14},
+      "margin": 4
+    },
+    "arm_back": {"rect": [205, 574, 81, 162], "mode": "flood", "margin": 4},
+    "arm_front": {"rect": [497, 575, 97, 155], "mode": "flood", "margin": 4},
+    "foot_l": {"rect": [795, 630, 90, 67], "mode": "flood", "margin": 4},
+    "foot_r": {"rect": [1067, 630, 92, 61], "mode": "flood", "margin": 4}
+  }
+}

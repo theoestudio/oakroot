@@ -1,0 +1,24 @@
+{
+  "source": "sheet.png",
+  "output_dir": "art/characters/hedgehog",
+  "tolerance": 22.0,
+  "scale": 0.5,
+  "parts": {
+    "face_neutral": {"rect": [51, 105, 237, 211], "mode": "flood", "margin": 4},
+    "face_blink": {"rect": [307, 105, 236, 211], "mode": "flood", "margin": 4},
+    "face_happy": {"rect": [559, 105, 235, 211], "mode": "flood", "margin": 4},
+    "face_sip": {"rect": [809, 105, 233, 211], "mode": "flood", "margin": 4},
+    "back_dome": {"rect": [1067, 106, 269, 318], "mode": "flood", "margin": 4, "pad_pct": 0.22},
+    "torso": {"rect": [51, 403, 224, 271], "mode": "flood", "margin": 4, "pad_pct": 0.22},
+    "arm_back": {"rect": [381, 476, 131, 118], "mode": "flood", "margin": 4},
+    "arm_front": {"rect": [597, 472, 134, 120], "mode": "flood", "margin": 4},
+    "foot_l": {"rect": [840, 499, 63, 107], "mode": "flood", "margin": 4},
+    "foot_r": {"rect": [984, 509, 81, 96], "mode": "flood", "margin": 4},
+    "prop_basket": {
+      "rect": [1156, 469, 152, 156],
+      "mode": "flood",
+      "clear_holes": {"tol": 22.0, "max_chroma": 18.0, "min_area": 20},
+      "margin": 4
+    }
+  }
+}

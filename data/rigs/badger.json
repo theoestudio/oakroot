@@ -1,0 +1,37 @@
+{
+  "id": "badger",
+  "base_scale": 0.38,
+  "default_prop": "book",
+  "shadow_rx": 24.0,
+  "shadow_ry": 7.0,
+  "bones": [
+    {"name": "root", "parent": "", "pos": [0.0, 0.0], "length": 16.0},
+    {"name": "torso", "parent": "root", "pos": [0.0, -40.0], "length": 36.0},
+    {"name": "tail", "parent": "torso", "pos": [-15.0, 15.0], "length": 16.0},
+    {"name": "head", "parent": "torso", "pos": [3.0, -22.0], "length": 28.0},
+    {"name": "arm_back", "parent": "torso", "pos": [10.0, -16.0], "length": 22.0},
+    {"name": "arm_front", "parent": "torso", "pos": [-9.0, -18.0], "length": 22.0},
+    {"name": "prop", "parent": "arm_front", "pos": [21.0, 19.0], "length": 18.0},
+    {"name": "foot_l", "parent": "root", "pos": [6.0, -17.0], "length": 16.0},
+    {"name": "foot_r", "parent": "root", "pos": [-4.0, -17.0], "length": 16.0}
+  ],
+  "parts": [
+    {"name": "tail", "bone": "tail", "tex": "tail.png", "offset": [-6.0, 1.0], "z": -4, "wobble": true, "anchor_y": 0.5, "wobble_amp": 0.012},
+    {"name": "arm_back", "bone": "arm_back", "tex": "arm_back.png", "offset": [2.0, 12.0], "z": -3},
+    {"name": "foot_l", "bone": "foot_l", "tex": "foot_l.png", "offset": [2.0, 3.0], "z": -2},
+    {"name": "foot_r", "bone": "foot_r", "tex": "foot_r.png", "offset": [3.0, 3.0], "z": 0},
+    {"name": "torso", "bone": "torso", "tex": "torso.png", "offset": [0.0, -2.0], "z": 1, "wobble": true, "anchor_y": 0.86, "wobble_amp": 0.013},
+    {"name": "face_neutral", "bone": "head", "tex": "face_neutral.png", "offset": [7.0, -10.0], "scale": 1.08, "z": 3},
+    {"name": "face_blink", "bone": "head", "tex": "face_blink.png", "offset": [7.0, -10.0], "scale": 1.08, "z": 3},
+    {"name": "face_happy", "bone": "head", "tex": "face_happy.png", "offset": [7.0, -10.0], "scale": 1.08, "z": 3},
+    {"name": "face_sip", "bone": "head", "tex": "face_sip.png", "offset": [7.0, -10.0], "scale": 1.08, "z": 3},
+    {"name": "arm_front", "bone": "arm_front", "tex": "arm_front.png", "offset": [9.0, 12.0], "scale": 1.05, "z": 5},
+    {"name": "prop_none", "bone": "prop", "tex": ""},
+    {"name": "prop_book", "bone": "prop", "tex": "prop_book.png", "offset": [6.0, 2.0], "scale": 0.78, "z": 6},
+    {"name": "prop_teacup", "bone": "prop", "tex": "res://art/characters/field_mouse/prop_teacup.png", "offset": [3.0, -3.0], "scale": 0.96, "z": 6}
+  ],
+  "groups": {
+    "face": ["face_neutral", "face_blink", "face_happy", "face_sip"],
+    "prop": ["prop_book", "prop_teacup", "prop_none"]
+  }
+}

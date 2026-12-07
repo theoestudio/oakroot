@@ -1,0 +1,19 @@
+{
+  "source": "sheet.png",
+  "output_dir": "art/characters/badger",
+  "tolerance": 22.0,
+  "scale": 0.5,
+  "parts": {
+    "face_neutral": {"rect": [109, 41, 201, 175], "mode": "flood", "margin": 4},
+    "face_blink": {"rect": [434, 41, 201, 176], "mode": "flood", "margin": 4},
+    "face_happy": {"rect": [756, 42, 201, 174], "mode": "flood", "margin": 4},
+    "face_sip": {"rect": [1075, 42, 202, 174], "mode": "flood", "margin": 4},
+    "torso": {"rect": [96, 251, 216, 278], "mode": "flood", "margin": 4, "pad_pct": 0.22},
+    "arm_back": {"rect": [485, 286, 94, 215], "mode": "flood", "margin": 4},
+    "arm_front": {"rect": [790, 298, 152, 167], "mode": "flood", "margin": 4},
+    "tail": {"rect": [1133, 344, 92, 83], "mode": "flood", "margin": 4, "pad_pct": 0.22},
+    "foot_l": {"rect": [151, 563, 109, 166], "mode": "flood", "margin": 4},
+    "foot_r": {"rect": [498, 563, 128, 160], "mode": "flood", "margin": 4},
+    "prop_book": {"rect": [827, 561, 241, 159], "mode": "flood", "margin": 4}
+  }
+}

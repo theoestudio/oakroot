@@ -1,0 +1,24 @@
+{
+  "source": "sheet.png",
+  "output_dir": "art/characters/little_owl",
+  "tolerance": 22.0,
+  "scale": 0.5,
+  "parts": {
+    "torso": {"rect": [49, 76, 242, 273], "mode": "flood", "margin": 4, "pad_pct": 0.22},
+    "tail": {"rect": [347, 162, 103, 94], "mode": "flood", "margin": 4, "pad_pct": 0.22},
+    "face_neutral": {"rect": [507, 109, 182, 181], "mode": "flood", "margin": 4},
+    "face_blink": {"rect": [727, 106, 182, 184], "mode": "flood", "margin": 4},
+    "face_happy": {"rect": [943, 105, 182, 185], "mode": "flood", "margin": 4},
+    "face_sip": {"rect": [1159, 101, 182, 187], "mode": "flood", "margin": 4},
+    "arm_back": {"rect": [124, 426, 154, 239], "mode": "flood", "margin": 4},
+    "arm_front": {"rect": [356, 425, 193, 277], "mode": "flood", "margin": 4},
+    "foot_l": {"rect": [666, 537, 83, 62], "mode": "flood", "margin": 4},
+    "foot_r": {"rect": [863, 537, 83, 60], "mode": "flood", "margin": 4},
+    "prop_lantern": {
+      "rect": [1101, 470, 70, 149],
+      "mode": "flood",
+      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 14},
+      "margin": 4
+    }
+  }
+}

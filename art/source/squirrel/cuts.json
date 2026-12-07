@@ -1,0 +1,19 @@
+{
+  "source": "sheet.png",
+  "output_dir": "art/characters/squirrel",
+  "tolerance": 22.0,
+  "scale": 0.5,
+  "parts": {
+    "torso": {"rect": [53, 117, 196, 320], "mode": "flood", "margin": 4, "pad_pct": 0.22},
+    "tail": {"rect": [337, 81, 201, 353], "mode": "flood", "margin": 4, "pad_pct": 0.22},
+    "face_neutral": {"rect": [637, 103, 167, 234], "mode": "flood", "margin": 4},
+    "face_blink": {"rect": [905, 104, 164, 233], "mode": "flood", "margin": 4},
+    "face_happy": {"rect": [1158, 104, 164, 233], "mode": "flood", "margin": 4},
+    "face_sip": {"rect": [75, 478, 166, 239], "mode": "flood", "margin": 4},
+    "arm_back": {"rect": [352, 544, 81, 172], "mode": "flood", "margin": 4},
+    "arm_front": {"rect": [542, 550, 87, 160], "mode": "flood", "margin": 4},
+    "foot_l": {"rect": [760, 558, 85, 152], "mode": "flood", "margin": 4},
+    "foot_r": {"rect": [952, 549, 99, 164], "mode": "flood", "margin": 4},
+    "prop_jam_jar": {"rect": [1161, 550, 151, 162], "mode": "flood", "margin": 4}
+  }
+}

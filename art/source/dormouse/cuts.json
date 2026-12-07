@@ -1,0 +1,24 @@
+{
+  "source": "sheet.png",
+  "output_dir": "art/characters/dormouse",
+  "tolerance": 22.0,
+  "scale": 0.5,
+  "parts": {
+    "torso": {"rect": [56, 66, 304, 422], "mode": "flood", "margin": 4, "pad_pct": 0.22},
+    "tail": {"rect": [445, 98, 260, 148], "mode": "flood", "margin": 4, "pad_pct": 0.22},
+    "face_neutral": {"rect": [807, 54, 234, 205], "mode": "flood", "margin": 4},
+    "face_blink": {"rect": [1096, 54, 234, 205], "mode": "flood", "margin": 4},
+    "face_happy": {"rect": [421, 313, 217, 196], "mode": "flood", "margin": 4},
+    "face_sip": {"rect": [664, 314, 217, 195], "mode": "flood", "margin": 4},
+    "arm_back": {"rect": [944, 326, 121, 169], "mode": "flood", "margin": 4},
+    "arm_front": {"rect": [1158, 331, 108, 161], "mode": "flood", "margin": 4},
+    "foot_l": {"rect": [474, 561, 119, 155], "mode": "flood", "margin": 4},
+    "foot_r": {"rect": [684, 565, 119, 148], "mode": "flood", "margin": 4},
+    "prop_mug": {
+      "rect": [925, 595, 119, 103],
+      "mode": "flood",
+      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 14},
+      "margin": 4
+    }
+  }
+}
