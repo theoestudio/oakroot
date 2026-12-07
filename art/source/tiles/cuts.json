@@ -1,0 +1,94 @@
+{
+  "source": "base_sheet.png",
+  "output_dir": "art/tiles",
+  "tolerance": 24.0,
+  "scale": 0.5,
+  "parts": {
+    "acorn": {
+      "rect": [74, 80, 237, 251],
+      "mode": "flood",
+      "margin": 4
+    },
+    "blackberry": {
+      "rect": [407, 74, 242, 267],
+      "mode": "flood",
+      "margin": 4
+    },
+    "honeycomb": {
+      "rect": [737, 77, 237, 264],
+      "mode": "flood",
+      "margin": 4
+    },
+    "button": {
+      "rect": [1066, 81, 251, 251],
+      "mode": "flood",
+      "clear_holes": {"tol": 18.0, "max_chroma": 18.0, "min_area": 24},
+      "margin": 4
+    },
+    "teacup": {
+      "rect": [183, 442, 302, 237],
+      "mode": "flood",
+      "clear_holes": {"tol": 16.0, "max_chroma": 16.0, "min_area": 20},
+      "margin": 4
+    },
+    "lavender": {
+      "rect": [560, 408, 260, 293],
+      "mode": "flood",
+      "margin": 4
+    },
+    "pinecone": {
+      "rect": [917, 417, 234, 279],
+      "mode": "flood",
+      "margin": 4
+    },
+    "line_h": {
+      "source": "specials_sheet.png",
+      "rect": [39, 57, 298, 300],
+      "mode": "flood",
+      "margin": 4
+    },
+    "line_v": {
+      "source": "specials_sheet.png",
+      "rect": [389, 57, 298, 300],
+      "mode": "flood",
+      "margin": 4
+    },
+    "ember_bomb": {
+      "source": "specials_sheet.png",
+      "rect": [740, 61, 297, 295],
+      "mode": "flood",
+      "margin": 4
+    },
+    "golden_acorn": {
+      "source": "specials_sheet.png",
+      "rect": [1101, 51, 234, 311],
+      "mode": "flood",
+      "margin": 4
+    },
+    "dirt_1": {
+      "source": "specials_sheet.png",
+      "rect": [39, 413, 299, 305],
+      "mode": "flood",
+      "margin": 4
+    },
+    "dirt_2": {
+      "source": "specials_sheet.png",
+      "rect": [388, 412, 299, 307],
+      "mode": "flood",
+      "margin": 4
+    },
+    "roots": {
+      "source": "specials_sheet.png",
+      "rect": [732, 408, 316, 316],
+      "mode": "flood",
+      "clear_holes": {"tol": 20.0, "max_chroma": 20.0, "min_area": 18},
+      "margin": 4
+    },
+    "jam_jar": {
+      "source": "specials_sheet.png",
+      "rect": [1092, 415, 246, 301],
+      "mode": "flood",
+      "margin": 4
+    }
+  }
+}
