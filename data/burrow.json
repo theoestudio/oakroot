@@ -142,7 +142,7 @@
       "warmth": 10,
       "pantry": 20,
       "anchor_tags": ["tea_table"],
-      "split_layers": true
+      "split_layers": false
     },
     {
       "id": "kitchen_herbs",
@@ -286,7 +286,7 @@
       "warmth": 15,
       "pantry": 5,
       "anchor_tags": ["tea_table"],
-      "split_layers": true
+      "split_layers": false
     },
     {
       "id": "cellar_lantern",

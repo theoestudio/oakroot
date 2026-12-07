@@ -328,6 +328,19 @@ def keep_above_polyline(img: Image.Image, pts: list[list[float]]) -> Image.Image
     return Image.fromarray(arr, mode="RGBA")
 
 
+def keep_below_polyline(img: Image.Image, pts: list[list[float]]) -> Image.Image:
+    """Keep only pixels below the piecewise-linear curve pts, preserving full canvas dimensions."""
+    arr = np.asarray(img).copy()
+    h, w, _ = arr.shape
+    ys, xs = np.mgrid[0:h, 0:w]
+    px = np.array([float(p[0]) for p in pts], dtype=np.float32)
+    py = np.array([float(p[1]) for p in pts], dtype=np.float32)
+    y_line = np.interp(xs, px, py)
+    m = np.clip(ys - y_line + 0.5, 0.0, 1.0)
+    arr[:, :, 3] = np.clip(arr[:, :, 3].astype(np.float32) * m, 0, 255).astype(np.uint8)
+    return Image.fromarray(arr, mode="RGBA")
+
+
 def render_procedural_wheel(kind: str, size: int, hub_ratio: float = 0.54) -> Image.Image:
     """Render a 4x-supersampled side-view circular wheel part and downsample with LANCZOS."""
     ss = 4
@@ -497,6 +510,8 @@ def run_manifest(manifest_path: str, contact_out: str | None) -> None:
             im = collar_front_band(im, spec["collar_front_band"])
         if "keep_above_polyline" in spec:
             im = keep_above_polyline(im, spec["keep_above_polyline"])
+        if "keep_below_polyline" in spec:
+            im = keep_below_polyline(im, spec["keep_below_polyline"])
         pad_pct = float(spec.get("pad_pct", 0.0))
         if pad_pct > 0.0:
             im = pad_percent(im, pad_pct)

@@ -15,6 +15,7 @@ var norm_pos := Vector2(0.5, 0.8)
 var target_pos := Vector2(0.5, 0.8)
 var anchor_id := ""
 var facing := 1
+var target_facing := 0
 
 var state_t := 0.0
 var wait_t := 4.0
@@ -24,6 +25,11 @@ var tea_t := 0.0
 var _blink_timer := 3.0
 var _blink_left := 0.0
 var _rng := RandomNumberGenerator.new()
+
+
+class _ShadowNode extends Node2D:
+	func _draw() -> void:
+		Shapes.ellipse(self, Vector2(0.0, 2.0), 34.0, 10.0, Color(0.08, 0.04, 0.02, 0.26))
 
 
 static func create(p_critter_id: String, p_data: GameData, p_burrow: Burrow) -> BurrowActor:
@@ -40,6 +46,10 @@ static func create(p_critter_id: String, p_data: GameData, p_burrow: Burrow) -> 
 				break
 	if p_burrow and actor.room_id == "":
 		actor.room_id = p_burrow.active_room
+
+	var shadow := _ShadowNode.new()
+	shadow.z_index = -12
+	actor.add_child(shadow)
 
 	actor.rig = CutoutRig.create(p_critter_id)
 	actor.rig.default_prop = actor.default_prop if actor.default_prop != "" else actor.rig.default_prop
@@ -72,14 +82,16 @@ func place_initial(p_room_id: String, p_data: GameData, p_burrow: Burrow, claime
 	if not chosen.is_empty():
 		norm_pos = Vector2(clampf(float(chosen.get("x", 0.5)), min_x, max_x), float(chosen.get("y", floor_y)))
 		target_state = _resolve_anchor_state(chosen, owned_tags)
+		target_facing = int(chosen.get("facing", 0))
 	else:
 		var sx := clampf(lerpf(min_x, max_x, 0.3 + 0.4 * float(slot_idx % 2)), min_x, max_x)
 		norm_pos = Vector2(sx, floor_y)
 		target_state = "idle"
+		target_facing = 0
 
 	target_pos = norm_pos
 	state = target_state
-	facing = 1 if slot_idx % 2 == 0 else -1
+	facing = target_facing if target_facing != 0 else (1 if slot_idx % 2 == 0 else -1)
 	wait_t = 3.2 + float(slot_idx) * 1.4
 	if rig:
 		rig.set_facing(facing)
@@ -120,9 +132,11 @@ func pick_next_anchor(p_data: GameData, p_burrow: Burrow, claimed_anchors: Dicti
 			claimed_anchors[anchor_id] = critter_id
 		target_pos = Vector2(clampf(float(chosen.get("x", 0.5)), min_x, max_x), float(chosen.get("y", floor_y)))
 		target_state = _resolve_anchor_state(chosen, owned_tags)
+		target_facing = int(chosen.get("facing", 0))
 	else:
 		target_pos = Vector2(_rng.randf_range(min_x, max_x), floor_y)
 		target_state = "idle"
+		target_facing = 0
 
 	if norm_pos.distance_to(target_pos) > 0.008:
 		state = "waddle"
@@ -130,6 +144,8 @@ func pick_next_anchor(p_data: GameData, p_burrow: Burrow, claimed_anchors: Dicti
 			facing = 1 if target_pos.x >= norm_pos.x else -1
 	else:
 		state = target_state
+		if target_facing != 0:
+			facing = target_facing
 		wait_t = _rng.randf_range(4.5, 9.5)
 	return chosen
 
@@ -165,6 +181,8 @@ func step(delta: float, p_data: GameData, p_burrow: Burrow, claimed_anchors: Dic
 	else:
 		if state == "waddle":
 			state = target_state
+			if target_facing != 0:
+				facing = target_facing
 			wait_t = _rng.randf_range(4.5, 9.5)
 		wait_t -= delta
 		if wait_t <= 0.0:
@@ -182,6 +200,7 @@ func react_pet() -> void:
 
 func summon_tea(tea_pt: Array, slot_offset := 0.0) -> void:
 	pet_t = 0.0
+	target_facing = -1 if slot_offset > 0.0 else (1 if slot_offset < 0.0 else 0)
 	var tx := float(tea_pt[0]) + slot_offset if tea_pt.size() >= 1 else 0.5 + slot_offset
 	var ty := float(tea_pt[1]) if tea_pt.size() >= 2 else 0.80
 	target_pos = Vector2(clampf(tx, 0.18, 0.82), ty)

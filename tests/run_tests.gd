@@ -561,13 +561,24 @@ func _cutout_rig() -> void:
 	actor.step(1.0, gd, burrow, claimed)
 	check(actor.tea_t > 0.0 and (actor.state == "waddle" or actor.state == "sip_tea"),
 		"BurrowActor walks to tea_spot and enters sip_tea")
-	# Verify depth-sorting into non-overlapping z_index bands (>= 15 apart).
+	# Verify depth-sorting interleaves back prop, seated actor, front prop, and foreground walker
+	# in strictly ascending non-overlapping z_index bands (>= 20 apart).
+	var prop_back := Node2D.new()
+	prop_back.name = "prop_back"
+	prop_back.position = Vector2(200.0, 73.0)
 	var actor_b := BurrowActor.create("field_mouse", gd, burrow)
-	actor.position = Vector2(200.0, 320.0)
-	actor_b.position = Vector2(205.0, 310.0)
-	BurrowActor.assign_depth_bands([actor, actor_b])
-	check(actor_b.z_index < actor.z_index and (actor.z_index - actor_b.z_index) >= 15,
-		"BurrowActor depth bands separate overlapping rigs (%d vs %d)" % [actor_b.z_index, actor.z_index])
+	actor_b.position = Vector2(202.0, 76.0)
+	var prop_front := Node2D.new()
+	prop_front.name = "prop_front"
+	prop_front.position = Vector2(200.0, 79.0)
+	actor.position = Vector2(205.0, 83.0)
+	BurrowActor.assign_depth_bands([actor, prop_front, actor_b, prop_back])
+	check(prop_back.z_index < actor_b.z_index and actor_b.z_index < prop_front.z_index and prop_front.z_index < actor.z_index,
+		"depth bands sort back prop < seated actor < front prop < foreground walker")
+	check((actor_b.z_index - prop_back.z_index) >= 20 and (prop_front.z_index - actor_b.z_index) >= 20 and (actor.z_index - prop_front.z_index) >= 20,
+		"depth bands stay >= 20 z_index units apart (%d, %d, %d, %d)" % [prop_back.z_index, actor_b.z_index, prop_front.z_index, actor.z_index])
+	prop_back.free()
+	prop_front.free()
 	actor.free()
 	actor_b.free()
 
