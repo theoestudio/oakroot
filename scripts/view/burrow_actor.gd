@@ -86,7 +86,7 @@ func place_initial(p_room_id: String, p_data: GameData, p_burrow: Burrow, claime
 		rig.step_anim(state, state_t, false)
 
 
-func pick_next_anchor(p_data: GameData, p_burrow: Burrow, claimed_anchors: Dictionary) -> Dictionary:
+func pick_next_anchor(p_data: GameData, p_burrow: Burrow, claimed_anchors: Dictionary, peer_xs: Array[float] = []) -> Dictionary:
 	var rinfo: Dictionary = p_data.room_slots.get("rooms", {}).get(room_id, {}) if p_data else {}
 	var floor_y := float(rinfo.get("floor_y", 0.80))
 	var walk_range: Array = rinfo.get("walk_x", [0.24, 0.72])
@@ -101,6 +101,13 @@ func pick_next_anchor(p_data: GameData, p_burrow: Burrow, claimed_anchors: Dicti
 	var owned_tags := _owned_anchor_tags(p_burrow)
 	var tagged := _unclaimed_anchors(anchors, claimed_anchors, owned_tags, true)
 	var free_all := _unclaimed_anchors(anchors, claimed_anchors, {}, false)
+	var spaced_tagged := _spaced_anchors(tagged, peer_xs, 0.085)
+	var spaced_free := _spaced_anchors(free_all, peer_xs, 0.085)
+	if not spaced_tagged.is_empty():
+		tagged = spaced_tagged
+	if not spaced_free.is_empty():
+		free_all = spaced_free
+
 	var chosen := {}
 	if not tagged.is_empty() and (_rng.randf() < 0.8 or free_all.is_empty()):
 		chosen = tagged[_rng.randi_range(0, tagged.size() - 1)]
@@ -127,7 +134,7 @@ func pick_next_anchor(p_data: GameData, p_burrow: Burrow, claimed_anchors: Dicti
 	return chosen
 
 
-func step(delta: float, p_data: GameData, p_burrow: Burrow, claimed_anchors: Dictionary) -> void:
+func step(delta: float, p_data: GameData, p_burrow: Burrow, claimed_anchors: Dictionary, peer_xs: Array[float] = []) -> void:
 	state_t += delta
 
 	if _blink_left > 0.0:
@@ -161,7 +168,7 @@ func step(delta: float, p_data: GameData, p_burrow: Burrow, claimed_anchors: Dic
 			wait_t = _rng.randf_range(4.5, 9.5)
 		wait_t -= delta
 		if wait_t <= 0.0:
-			pick_next_anchor(p_data, p_burrow, claimed_anchors)
+			pick_next_anchor(p_data, p_burrow, claimed_anchors, peer_xs)
 
 	if rig:
 		rig.set_facing(facing)
@@ -185,6 +192,16 @@ func summon_tea(tea_pt: Array, slot_offset := 0.0) -> void:
 		facing = 1 if target_pos.x >= norm_pos.x else -1
 	else:
 		state = "sip_tea"
+
+
+static func assign_depth_bands(actors: Array) -> void:
+	actors.sort_custom(func(a: Node2D, b: Node2D) -> bool:
+		if not is_equal_approx(a.position.y, b.position.y):
+			return a.position.y < b.position.y
+		return a.name < b.name
+	)
+	for idx in actors.size():
+		(actors[idx] as Node2D).z_index = 10 + idx * 20
 
 
 func _move_toward_target(delta: float) -> bool:
@@ -225,6 +242,22 @@ func _unclaimed_anchors(anchors: Array, claimed: Dictionary, owned_tags: Diction
 		if require_owned_tag and not owned_tags.has(str(a.get("tag", ""))):
 			continue
 		out.append(a)
+	return out
+
+
+func _spaced_anchors(anchors: Array[Dictionary], peer_xs: Array[float], min_sep: float) -> Array[Dictionary]:
+	if peer_xs.is_empty():
+		return anchors
+	var out: Array[Dictionary] = []
+	for a: Dictionary in anchors:
+		var ax := float(a.get("x", 0.5))
+		var clear := true
+		for px: float in peer_xs:
+			if absf(ax - px) < min_sep:
+				clear = false
+				break
+		if clear:
+			out.append(a)
 	return out
 
 

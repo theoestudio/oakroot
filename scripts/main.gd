@@ -78,7 +78,7 @@ func _mount_screens() -> void:
 	)
 
 	burrow_hud = BurrowHud.new()
-	burrow_hud.z_index = 30
+	burrow_hud.z_index = 220
 	_burrow_root.add_child(burrow_hud)
 	burrow_hud.bind(data, burrow)
 	burrow_hud.room_selected.connect(func(rid: String) -> void:
@@ -98,7 +98,7 @@ func _mount_screens() -> void:
 	match3_view.move_resolved.connect(on_level_move_resolved)
 
 	match3_hud = Match3Hud.new()
-	match3_hud.z_index = 30
+	match3_hud.z_index = 220
 	_match3_root.add_child(match3_hud)
 	match3_hud.back_pressed.connect(show_burrow)
 	match3_hud.retry_pressed.connect(func() -> void:

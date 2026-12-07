@@ -68,7 +68,7 @@ func _ready() -> void:
 	_load_assets()
 	_front_layer = _FrontLayer.new()
 	_front_layer.name = "FrontLayer"
-	_front_layer.z_index = 15
+	_front_layer.z_index = 160
 	_front_layer.fn = _draw_front_layer
 	add_child(_front_layer)
 	relayout()
@@ -165,12 +165,18 @@ func attach_actor_nodes(factory: Callable) -> void:
 
 func _sync_actor_transforms() -> void:
 	var br := Look.burrow_rect
+	var actor_list: Array = []
 	for cid: String in _actor_nodes.keys():
 		var actor: Node2D = _actor_nodes[cid]
 		var npos: Vector2 = (actor as BurrowActor).norm_pos if actor is BurrowActor else Vector2(float(_critter_pos.get(cid, {x = 0.5, y = 0.8}).x), float(_critter_pos.get(cid, {x = 0.5, y = 0.8}).y))
 		actor.position = br.position + Vector2(npos.x * br.size.x, npos.y * br.size.y)
-		var sc := clampf(br.size.y / 460.0, 0.52, 1.35)
+		var sc := clampf(br.size.y / 440.0, 0.55, 1.30)
 		actor.scale = Vector2(sc, sc)
+		actor_list.append(actor)
+
+	# Depth-sort actors into non-overlapping z_index bands (>= 20 apart) so
+	# parts from two critters crossing paths never interleave.
+	BurrowActor.assign_depth_bands(actor_list)
 
 
 func _process(delta: float) -> void:
@@ -185,19 +191,21 @@ func _process(delta: float) -> void:
 	for cid: String in _actor_nodes.keys():
 		var actor: Node = _actor_nodes[cid]
 		if actor is BurrowActor:
-			(actor as BurrowActor).step(delta, data, burrow, _claimed_anchors)
+			var peer_xs: Array[float] = []
+			for other_cid: String in _actor_nodes.keys():
+				if other_cid != cid and _actor_nodes[other_cid] is BurrowActor:
+					peer_xs.append((_actor_nodes[other_cid] as BurrowActor).norm_pos.x)
+			(actor as BurrowActor).step(delta, data, burrow, _claimed_anchors, peer_xs)
 	_sync_actor_transforms()
 
-	var front_dirty := false
 	var alive_pops: Array[Dictionary] = []
 	for pop in _popups:
 		pop.age = float(pop.age) + delta
 		if float(pop.age) < float(pop.duration):
 			alive_pops.append(pop)
-		front_dirty = true
 	_popups = alive_pops
 
-	if front_dirty and _front_layer:
+	if _front_layer and visible:
 		_front_layer.queue_redraw()
 
 
@@ -252,7 +260,7 @@ func trigger_tea_celebration() -> void:
 	var critters := burrow.unlocked_critters(rid)
 	for i in critters.size():
 		var cid := critters[i]
-		var off := (float(i) - float(critters.size() - 1) * 0.5) * 0.06
+		var off := (float(i) - float(critters.size() - 1) * 0.5) * 0.095
 		if _actor_nodes.has(cid) and _actor_nodes[cid].has_method("summon_tea"):
 			_actor_nodes[cid].summon_tea(tea_pt, off)
 		elif _critter_pos.has(cid):
@@ -331,7 +339,7 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 	var slots: Dictionary = rinfo.get("slots", {})
 	var items := burrow.room_items(rid)
 
-	# Draw split foreground overlays above critters (critters z=5, front layer z=15).
+	# Draw split foreground overlays above critters (critters z=10+rank*20, front layer z=160).
 	for item in items:
 		var iid := str(item.id)
 		if not burrow.is_owned(iid):
@@ -349,6 +357,8 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 			var h := w * (float(tex.get_height()) / maxf(float(tex.get_width()), 1.0))
 			ci.draw_texture_rect(tex, Rect2(center - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), false)
 
+	_draw_atmosphere(ci, rid, rinfo, br)
+
 	if burrow.has_upkeep(rid):
 		var ur := _upkeep_rect(br)
 		Shapes.rrect(ci, ur, Look.PANEL, 10.0)
@@ -365,7 +375,43 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 		ci.draw_string(pop_font, pos + Vector2(-24, 0), str(pop.text), HORIZONTAL_ALIGNMENT_CENTER, 80, 18, col)
 
 
-func _draw_decor_piece(iid: String, slot_type: String, label_name: String, slot: Dictionary, br: Rect2) -> void:
+func _draw_atmosphere(ci: CanvasItem, rid: String, rinfo: Dictionary, br: Rect2) -> void:
+	# Soft hearth / lamp glow pool when warm light fixtures are owned in this room.
+	var lit_count := 0
+	for iid in ["kitchen_hearth", "kitchen_kettle", "library_lamp", "cellar_lantern", "parlor_mantle"]:
+		if burrow.is_owned(iid):
+			for item in burrow.room_items(rid):
+				if str(item.id) == iid:
+					lit_count += 1
+					break
+	var hl: Array = rinfo.get("hearth_light", [])
+	if hl.size() >= 2:
+		var lp := br.position + Vector2(float(hl[0]) * br.size.x, float(hl[1]) * br.size.y)
+		var flicker := 0.88 + 0.12 * sin(_clock_t * 6.3) + 0.06 * cos(_clock_t * 11.7)
+		var base_alpha := (0.14 if lit_count > 0 else 0.05) * flicker
+		var r := br.size.x * (0.16 if lit_count > 0 else 0.12) * (0.97 + 0.03 * flicker)
+		Shapes.disc(ci, lp, r, Color(1.0, 0.72, 0.30, base_alpha * 0.40))
+		Shapes.disc(ci, lp, r * 0.56, Color(1.0, 0.80, 0.42, base_alpha * 0.65))
+
+	# Gently drifting warm dust motes across the cutaway interior.
+	for i in 14:
+		var fi := float(i)
+		var nx := fmod(0.18 + fi * 0.053 + _clock_t * (0.008 + fmod(fi * 0.003, 0.011)) + sin(_clock_t * 0.7 + fi) * 0.018, 0.68) + 0.14
+		var ny := 0.28 + fmod(fi * 0.11 + sin(_clock_t * 0.9 + fi * 1.4) * 0.04, 0.52)
+		var mp := br.position + Vector2(nx * br.size.x, ny * br.size.y)
+		var pulse := 0.25 + 0.20 * sin(_clock_t * 2.1 + fi * 1.9)
+		Shapes.disc(ci, mp, maxf(1.4, br.size.y * 0.0035), Color(Look.PLASTER, pulse))
+
+	# Kettle / tea steam wisps when kettle is owned or tea is active.
+	if burrow.is_owned("kitchen_kettle") and rid == "oak_kitchen":
+		var sp := br.position + Vector2(0.765 * br.size.x, 0.48 * br.size.y)
+		for w_i in 3:
+			var age := fmod(_clock_t * 0.55 + float(w_i) * 0.33, 1.0)
+			var wpos := sp + Vector2(sin(age * 6.0 + float(w_i)) * 6.0, -age * br.size.y * 0.07)
+			Shapes.disc(ci, wpos, br.size.y * (0.009 + 0.008 * age), Color(Look.PLASTER, (1.0 - age) * 0.22))
+
+
+func _draw_decor_piece(iid: String, slot_type: String, _label_name: String, slot: Dictionary, br: Rect2) -> void:
 	var center := br.position + Vector2(float(slot.x) * br.size.x, float(slot.y) * br.size.y)
 	var tex := _decor_texture(iid)
 	if tex:
@@ -374,25 +420,70 @@ func _draw_decor_piece(iid: String, slot_type: String, label_name: String, slot:
 		draw_texture_rect(tex, Rect2(center - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), false)
 		return
 
-	# Clean storybook Shapes fallback until art/decor/*.png sprites land.
+	# Clean storybook Shapes furniture silhouettes until real art/decor/*.png sprites land.
 	var w := float(slot.w) * br.size.x
-	var h := w * 0.55
+	var h := w * 0.52
 	var col: Color = DECOR_COLORS.get(slot_type, Look.HONEY)
-	if slot_type in ["rug", "runner"]:
-		Shapes.ellipse(self, center, w * 0.48, h * 0.35, Color(col, 0.92))
-		Shapes.ellipse(self, center, w * 0.36, h * 0.24, Color(Look.PLASTER, 0.35))
-	elif slot_type == "hearth":
-		var hr := Rect2(center - Vector2(w * 0.42, h * 0.25), Vector2(w * 0.84, h * 0.5))
-		Shapes.rrect(self, hr, Look.BARK, 6.0)
-		Shapes.rrect_line(self, hr, Look.OUTLINE, 6.0, 2.0)
-		Shapes.disc(self, center, w * 0.22, Color(Look.HEARTH, 0.85))
-	else:
-		var box := Rect2(center - Vector2(w * 0.45, h * 0.45), Vector2(w * 0.9, h * 0.9))
-		Shapes.rrect(self, box, Color(col, 0.9), 8.0)
-		Shapes.rrect_line(self, box, Look.OUTLINE, 8.0, 2.0)
-		var font := ThemeDB.fallback_font
-		var short := label_name.split(" ")[-1]
-		draw_string(font, Vector2(box.position.x + 6.0, center.y + 5.0), short, HORIZONTAL_ALIGNMENT_CENTER, box.size.x - 12.0, 12, Look.PLASTER)
+	match slot_type:
+		"rug", "runner":
+			Shapes.ellipse(self, center, w * 0.50, h * 0.34, Look.OUTLINE)
+			Shapes.ellipse(self, center, w * 0.48, h * 0.32, Color(col, 0.94))
+			Shapes.ellipse(self, center, w * 0.36, h * 0.23, Color(Look.HONEY, 0.65))
+			Shapes.ellipse(self, center, w * 0.22, h * 0.14, Color(Look.PLASTER, 0.78))
+		"hearth":
+			var logs := Rect2(center - Vector2(w * 0.26, -h * 0.02), Vector2(w * 0.52, h * 0.16))
+			Shapes.rrect(self, logs, Look.BARK, 4.0)
+			Shapes.rrect_line(self, logs, Look.OUTLINE, 4.0, 2.0)
+			var flicker := 0.92 + 0.08 * sin(_clock_t * 7.5)
+			Shapes.ellipse(self, center + Vector2(0, -h * 0.06), w * 0.18 * flicker, h * 0.26 * flicker, Look.BERRY)
+			Shapes.ellipse(self, center + Vector2(0, -h * 0.02), w * 0.12 * flicker, h * 0.18 * flicker, Look.HEARTH)
+			Shapes.disc(self, center + Vector2(0, h * 0.02), w * 0.06, Look.PLASTER)
+		"table":
+			var top_y := center.y - h * 0.14
+			# Tapered oak legs
+			for lx in [-w * 0.30, -w * 0.12, w * 0.12, w * 0.30]:
+				var leg := Rect2(Vector2(center.x + lx - 3.5, top_y + 4.0), Vector2(7.0, h * 0.56))
+				Shapes.rrect(self, leg, Look.BARK, 2.0)
+				Shapes.rrect_line(self, leg, Look.OUTLINE, 2.0, 1.5)
+			# Round carved oak tabletop + runner + mini teapot
+			Shapes.ellipse(self, Vector2(center.x, top_y), w * 0.48, h * 0.24, Look.OUTLINE)
+			Shapes.ellipse(self, Vector2(center.x, top_y), w * 0.46, h * 0.21, col)
+			Shapes.ellipse(self, Vector2(center.x, top_y - 2.0), w * 0.24, h * 0.11, Look.PLASTER)
+			Shapes.disc(self, Vector2(center.x - w * 0.04, top_y - 9.0), maxf(5.0, w * 0.075), Look.OUTLINE)
+			Shapes.disc(self, Vector2(center.x - w * 0.04, top_y - 9.0), maxf(3.8, w * 0.06), Look.SAGE)
+			Shapes.disc(self, Vector2(center.x + w * 0.12, top_y - 5.0), maxf(3.5, w * 0.04), Look.PLASTER)
+		"shelf", "bookcase", "rack":
+			var plank := Rect2(center - Vector2(w * 0.46, h * 0.12), Vector2(w * 0.92, h * 0.22))
+			Shapes.rrect(self, plank, col, 4.0)
+			Shapes.rrect_line(self, plank, Look.OUTLINE, 4.0, 2.0)
+			for j in 3:
+				var jar := Rect2(Vector2(plank.position.x + w * (0.14 + j * 0.26), plank.position.y - h * 0.28), Vector2(w * 0.14, h * 0.28))
+				Shapes.rrect(self, jar, [Look.BERRY, Look.HEARTH, Look.SAGE][j], 3.0)
+				Shapes.rrect_line(self, jar, Look.OUTLINE, 3.0, 1.5)
+		"chair", "sofa", "window_seat", "bench":
+			var seat := Rect2(center - Vector2(w * 0.44, h * 0.18), Vector2(w * 0.88, h * 0.46))
+			Shapes.rrect(self, seat, col, 8.0)
+			Shapes.rrect_line(self, seat, Look.OUTLINE, 8.0, 2.0)
+			var cushion := Rect2(center - Vector2(w * 0.34, h * 0.08), Vector2(w * 0.68, h * 0.24))
+			Shapes.rrect(self, cushion, Look.PLASTER, 5.0)
+		"kettle":
+			Shapes.arc(self, center + Vector2(0, -h * 0.18), w * 0.34, PI, TAU, 8, Look.OUTLINE, 2.5)
+			Shapes.disc(self, center + Vector2(0, h * 0.06), w * 0.36, Look.OUTLINE)
+			Shapes.disc(self, center + Vector2(0, h * 0.06), w * 0.31, col)
+			Shapes.disc(self, center + Vector2(-w * 0.08, -h * 0.02), w * 0.10, Color(Look.PLASTER, 0.55))
+		"herbs", "wreath", "garlands":
+			Shapes.disc(self, center, w * 0.34, Look.OUTLINE)
+			Shapes.disc(self, center, w * 0.29, col)
+			Shapes.disc(self, center, w * 0.12, Look.PLASTER)
+		"lamp", "lantern", "mantle":
+			Shapes.disc(self, center, w * 0.42, Color(Look.HEARTH, 0.24))
+			var shade := Rect2(center - Vector2(w * 0.24, h * 0.26), Vector2(w * 0.48, h * 0.44))
+			Shapes.rrect(self, shade, Look.HEARTH, 6.0)
+			Shapes.rrect_line(self, shade, Look.OUTLINE, 6.0, 2.0)
+		_:
+			var box := Rect2(center - Vector2(w * 0.36, h * 0.34), Vector2(w * 0.72, h * 0.68))
+			Shapes.rrect(self, box, Color(col, 0.92), 8.0)
+			Shapes.rrect_line(self, box, Look.OUTLINE, 8.0, 2.0)
 
 
 func _draw_placeholder_critter(cid: String, br: Rect2) -> void:
