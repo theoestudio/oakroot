@@ -15,6 +15,7 @@ func _init() -> void:
 	_more_games()
 	_match_board()
 	_match_specials_and_blockers()
+	_burrow()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -369,6 +370,54 @@ func _blank_board(r: int, c: int, seed_val: int, exclude_kind := "") -> MatchBoa
 		for x in c:
 			b.set_tile(Vector2i(x, y), pool[(x + y * 2) % n])
 	return b
+
+
+func _burrow() -> void:
+	var raw := FileAccess.get_file_as_string("res://data/burrow.json")
+	var data: Variant = JSON.parse_string(raw)
+	check(data is Dictionary and data.get("rooms", []).size() == 4 and data.get("decor", []).size() == 24,
+		"data/burrow.json defines 4 rooms and 24 decor items")
+	var b := Burrow.create(data)
+	check(b.rooms_unlocked() == ["oak_kitchen"], "starts with only oak_kitchen unlocked")
+	check(b.unlocked_critters() == ["hedgehog", "field_mouse"], "starts with hedgehog and field_mouse")
+	check(b.can_buy("library_chair") == "room locked", "blocks purchases in locked rooms")
+
+	# Buy all 6 kitchen items after earning level coins; verify 2-star unlock of trunk_library and 3-star 100/100/100 meters.
+	b.record_level_win(1, 5)
+	b.record_level_win(2, 4)
+	b.record_level_win(3, 6)
+	b.record_level_win(4, 3)
+	check(b.has_upkeep("oak_kitchen"), "upkeep triggers every 2 cleared levels")
+	var uk := b.do_upkeep("oak_kitchen")
+	check(uk.ok and uk.coins > 0 and not b.has_upkeep("oak_kitchen"), "doing upkeep awards coins and clears flag")
+
+	for iid in ["kitchen_hearth", "kitchen_rug", "kitchen_shelf", "kitchen_table", "kitchen_herbs", "kitchen_kettle"]:
+		var res := b.buy(iid)
+		check(res.ok, "buys kitchen item %s" % iid)
+
+	var km := b.room_meters("oak_kitchen")
+	check(km.comfort == 100 and km.warmth == 100 and km.pantry == 100 and km.stars == 3,
+		"owning all 6 room items fills meters to 100/100/100 and 3 stars")
+	check(b.is_room_unlocked("trunk_library"), "reaching >= 2 stars unlocks trunk_library")
+	check("badger" in b.unlocked_critters() and "squirrel" in b.unlocked_critters(), "unlocking trunk_library adds badger and squirrel")
+
+	# Petting and tea cooldowns.
+	var p1 := b.pet_critter("hedgehog", 100.0)
+	var p2 := b.pet_critter("hedgehog", 110.0)
+	var p3 := b.pet_critter("hedgehog", 150.0)
+	check(p1.ok and not p2.ok and p3.ok, "petting enforces cooldown cleanly")
+	var t1 := b.serve_tea(200.0)
+	var t2 := b.serve_tea(250.0)
+	var t3 := b.serve_tea(330.0)
+	check(t1.ok and not t2.ok and t3.ok, "serve_tea enforces cooldown cleanly")
+
+	# Save/load round-trip to user:// test file.
+	var save_path := "user://test_burrow_save.json"
+	check(b.save_to(save_path), "writes burrow save file")
+	var loaded := Burrow.load_from(data, save_path)
+	check(loaded.coins == b.coins and loaded.owned_decor == b.owned_decor and loaded.unlocked_rooms == b.unlocked_rooms,
+		"load_from restores exact burrow state")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 
 
 func _set_row_vals(b: MatchBoard, row: int, vals: Array) -> void:

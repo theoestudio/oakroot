@@ -1,0 +1,388 @@
+{
+  "economy": {
+    "starting_coins": 120,
+    "base_win_coins": 120,
+    "move_bonus_coins": 12,
+    "tea_coins": 25,
+    "tea_cooldown_sec": 120.0,
+    "upkeep_coins": 35,
+    "upkeep_every_levels": 2,
+    "authored_levels": 30
+  },
+  "rooms": [
+    {
+      "id": "oak_kitchen",
+      "name": "Oak Root Kitchen",
+      "unlock_prev_stars": 0,
+      "star_thresholds": [30, 65, 100],
+      "critters": ["hedgehog", "field_mouse"]
+    },
+    {
+      "id": "trunk_library",
+      "name": "Hollow Trunk Library",
+      "unlock_prev_stars": 2,
+      "star_thresholds": [30, 65, 100],
+      "critters": ["badger", "squirrel"]
+    },
+    {
+      "id": "cellar_pantry",
+      "name": "Mossy Cellar Pantry",
+      "unlock_prev_stars": 2,
+      "star_thresholds": [30, 65, 100],
+      "critters": ["dormouse"]
+    },
+    {
+      "id": "winter_parlor",
+      "name": "Winter Hearth Parlor",
+      "unlock_prev_stars": 2,
+      "star_thresholds": [30, 65, 100],
+      "critters": ["little_owl"]
+    }
+  ],
+  "critters": [
+    {
+      "id": "hedgehog",
+      "name": "Bramble",
+      "species": "Hedgehog",
+      "room": "oak_kitchen",
+      "default_prop": "basket",
+      "pet_coins": 10,
+      "pet_cooldown_sec": 45.0
+    },
+    {
+      "id": "field_mouse",
+      "name": "Clover",
+      "species": "Field Mouse",
+      "room": "oak_kitchen",
+      "default_prop": "teacup",
+      "pet_coins": 10,
+      "pet_cooldown_sec": 45.0
+    },
+    {
+      "id": "badger",
+      "name": "Barnaby",
+      "species": "Badger",
+      "room": "trunk_library",
+      "default_prop": "book",
+      "pet_coins": 12,
+      "pet_cooldown_sec": 45.0
+    },
+    {
+      "id": "squirrel",
+      "name": "Pip",
+      "species": "Squirrel",
+      "room": "trunk_library",
+      "default_prop": "jam_jar",
+      "pet_coins": 12,
+      "pet_cooldown_sec": 45.0
+    },
+    {
+      "id": "dormouse",
+      "name": "Thimble",
+      "species": "Dormouse",
+      "room": "cellar_pantry",
+      "default_prop": "mug",
+      "pet_coins": 14,
+      "pet_cooldown_sec": 45.0
+    },
+    {
+      "id": "little_owl",
+      "name": "Rowan",
+      "species": "Little Owl",
+      "room": "winter_parlor",
+      "default_prop": "lantern",
+      "pet_coins": 16,
+      "pet_cooldown_sec": 45.0
+    }
+  ],
+  "decor": [
+    {
+      "id": "kitchen_hearth",
+      "room": "oak_kitchen",
+      "slot": "hearth",
+      "name": "Stone Hearth Firebox",
+      "cost": 120,
+      "comfort": 15,
+      "warmth": 45,
+      "pantry": 10,
+      "anchor_tags": ["hearth_chair"],
+      "split_layers": false
+    },
+    {
+      "id": "kitchen_rug",
+      "room": "oak_kitchen",
+      "slot": "rug",
+      "name": "Patchwork Rag Rug",
+      "cost": 85,
+      "comfort": 35,
+      "warmth": 15,
+      "pantry": 5,
+      "anchor_tags": ["floor_rug"],
+      "split_layers": false
+    },
+    {
+      "id": "kitchen_shelf",
+      "room": "oak_kitchen",
+      "slot": "shelf",
+      "name": "Jam Pantry Shelf",
+      "cost": 110,
+      "comfort": 10,
+      "warmth": 5,
+      "pantry": 45,
+      "anchor_tags": ["pantry_shelf"],
+      "split_layers": false
+    },
+    {
+      "id": "kitchen_table",
+      "room": "oak_kitchen",
+      "slot": "table",
+      "name": "Oak Tea Table",
+      "cost": 130,
+      "comfort": 30,
+      "warmth": 10,
+      "pantry": 20,
+      "anchor_tags": ["tea_table"],
+      "split_layers": true
+    },
+    {
+      "id": "kitchen_herbs",
+      "room": "oak_kitchen",
+      "slot": "herbs",
+      "name": "Hanging Dried Herbs",
+      "cost": 80,
+      "comfort": 5,
+      "warmth": 5,
+      "pantry": 15,
+      "anchor_tags": [],
+      "split_layers": false
+    },
+    {
+      "id": "kitchen_kettle",
+      "room": "oak_kitchen",
+      "slot": "kettle",
+      "name": "Copper Hearth Kettle",
+      "cost": 145,
+      "comfort": 5,
+      "warmth": 20,
+      "pantry": 5,
+      "anchor_tags": [],
+      "split_layers": false
+    },
+    {
+      "id": "library_chair",
+      "room": "trunk_library",
+      "slot": "chair",
+      "name": "Velvet Reading Armchair",
+      "cost": 180,
+      "comfort": 45,
+      "warmth": 15,
+      "pantry": 5,
+      "anchor_tags": ["hearth_chair"],
+      "split_layers": true
+    },
+    {
+      "id": "library_bookcase",
+      "room": "trunk_library",
+      "slot": "bookcase",
+      "name": "Tall Oak Bookcase",
+      "cost": 210,
+      "comfort": 15,
+      "warmth": 10,
+      "pantry": 35,
+      "anchor_tags": ["pantry_shelf"],
+      "split_layers": false
+    },
+    {
+      "id": "library_lamp",
+      "room": "trunk_library",
+      "slot": "lamp",
+      "name": "Brass Reading Lamp",
+      "cost": 155,
+      "comfort": 10,
+      "warmth": 40,
+      "pantry": 10,
+      "anchor_tags": [],
+      "split_layers": false
+    },
+    {
+      "id": "library_globe",
+      "room": "trunk_library",
+      "slot": "globe",
+      "name": "Brass Forest Globe",
+      "cost": 195,
+      "comfort": 5,
+      "warmth": 10,
+      "pantry": 30,
+      "anchor_tags": ["tea_table"],
+      "split_layers": false
+    },
+    {
+      "id": "library_runner",
+      "room": "trunk_library",
+      "slot": "runner",
+      "name": "Woven Hall Runner",
+      "cost": 140,
+      "comfort": 20,
+      "warmth": 20,
+      "pantry": 5,
+      "anchor_tags": ["floor_rug"],
+      "split_layers": false
+    },
+    {
+      "id": "library_ladder",
+      "room": "trunk_library",
+      "slot": "ladder",
+      "name": "Rolling Bark Ladder",
+      "cost": 200,
+      "comfort": 5,
+      "warmth": 5,
+      "pantry": 15,
+      "anchor_tags": [],
+      "split_layers": false
+    },
+    {
+      "id": "cellar_cask",
+      "room": "cellar_pantry",
+      "slot": "cask",
+      "name": "Spiced Cider Cask",
+      "cost": 260,
+      "comfort": 10,
+      "warmth": 15,
+      "pantry": 40,
+      "anchor_tags": ["pantry_shelf"],
+      "split_layers": false
+    },
+    {
+      "id": "cellar_rack",
+      "room": "cellar_pantry",
+      "slot": "rack",
+      "name": "Pickled Preserves Rack",
+      "cost": 240,
+      "comfort": 10,
+      "warmth": 10,
+      "pantry": 35,
+      "anchor_tags": ["pantry_shelf"],
+      "split_layers": false
+    },
+    {
+      "id": "cellar_onions",
+      "room": "cellar_pantry",
+      "slot": "garlands",
+      "name": "Braided Onion Garlands",
+      "cost": 180,
+      "comfort": 15,
+      "warmth": 10,
+      "pantry": 15,
+      "anchor_tags": [],
+      "split_layers": false
+    },
+    {
+      "id": "cellar_bench",
+      "room": "cellar_pantry",
+      "slot": "bench",
+      "name": "Mossy Cobble Bench",
+      "cost": 220,
+      "comfort": 45,
+      "warmth": 15,
+      "pantry": 5,
+      "anchor_tags": ["tea_table"],
+      "split_layers": true
+    },
+    {
+      "id": "cellar_lantern",
+      "room": "cellar_pantry",
+      "slot": "lantern",
+      "name": "Amber Cellar Lantern",
+      "cost": 210,
+      "comfort": 10,
+      "warmth": 45,
+      "pantry": 0,
+      "anchor_tags": ["floor_rug"],
+      "split_layers": false
+    },
+    {
+      "id": "cellar_press",
+      "room": "cellar_pantry",
+      "slot": "press",
+      "name": "Oak Cheese Press",
+      "cost": 290,
+      "comfort": 10,
+      "warmth": 5,
+      "pantry": 5,
+      "anchor_tags": [],
+      "split_layers": false
+    },
+    {
+      "id": "parlor_seat",
+      "room": "winter_parlor",
+      "slot": "window_seat",
+      "name": "Bay Window Cushion Seat",
+      "cost": 320,
+      "comfort": 35,
+      "warmth": 20,
+      "pantry": 15,
+      "anchor_tags": ["window_seat"],
+      "split_layers": true
+    },
+    {
+      "id": "parlor_sofa",
+      "room": "winter_parlor",
+      "slot": "sofa",
+      "name": "Embroidered Woodland Sofa",
+      "cost": 380,
+      "comfort": 40,
+      "warmth": 15,
+      "pantry": 10,
+      "anchor_tags": ["hearth_chair"],
+      "split_layers": true
+    },
+    {
+      "id": "parlor_quilts",
+      "room": "winter_parlor",
+      "slot": "quilt_rack",
+      "name": "Patchwork Quilt Rack",
+      "cost": 240,
+      "comfort": 15,
+      "warmth": 30,
+      "pantry": 10,
+      "anchor_tags": ["floor_rug"],
+      "split_layers": false
+    },
+    {
+      "id": "parlor_gramophone",
+      "room": "winter_parlor",
+      "slot": "gramophone",
+      "name": "Brass Horn Gramophone",
+      "cost": 420,
+      "comfort": 5,
+      "warmth": 10,
+      "pantry": 35,
+      "anchor_tags": ["tea_table"],
+      "split_layers": false
+    },
+    {
+      "id": "parlor_mantle",
+      "room": "winter_parlor",
+      "slot": "mantle",
+      "name": "Hearth Kettle & Candelabra",
+      "cost": 300,
+      "comfort": 0,
+      "warmth": 20,
+      "pantry": 15,
+      "anchor_tags": [],
+      "split_layers": false
+    },
+    {
+      "id": "parlor_wreath",
+      "room": "winter_parlor",
+      "slot": "wreath",
+      "name": "Pine & Berry Wreath",
+      "cost": 220,
+      "comfort": 5,
+      "warmth": 5,
+      "pantry": 15,
+      "anchor_tags": [],
+      "split_layers": false
+    }
+  ]
+}
