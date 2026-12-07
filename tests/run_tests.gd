@@ -16,6 +16,7 @@ func _init() -> void:
 	_match_board()
 	_match_specials_and_blockers()
 	_burrow()
+	_level_sim_and_autopilot()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -418,6 +419,39 @@ func _burrow() -> void:
 	check(loaded.coins == b.coins and loaded.owned_decor == b.owned_decor and loaded.unlocked_rooms == b.unlocked_rooms,
 		"load_from restores exact burrow state")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+
+
+func _level_sim_and_autopilot() -> void:
+	var gd := GameData.load_all()
+	check(gd.level_count() >= 4, "GameData loads starter levels (%d)" % gd.level_count())
+	var endless := gd.get_level(31)
+	check(int(endless.id) == 31 and not endless.get("goals", []).is_empty(), "GameData generates deterministic endless levels past 30")
+
+	# Exercise LevelSim across all 4 starter level goal types via Autopilot.
+	for lvl in range(1, 5):
+		var ldef := gd.get_level(lvl)
+		var won_any := false
+		for seed_off in 4:
+			var sim := LevelSim.create(ldef, lvl * 500 + seed_off)
+			var bot := Autopilot.new(1.0, lvl * 900 + seed_off)
+			while not sim.won and not sim.lost:
+				var mv := bot.pick_move(sim)
+				if mv.is_empty():
+					break
+				sim.swap(mv[0], mv[1])
+			if sim.won:
+				won_any = true
+				break
+		check(won_any, "Autopilot beats level %d (%s) cleanly" % [lvl, str(ldef.get("name", ""))])
+
+	# Round-trip save/resume mid-level.
+	var s := LevelSim.create(gd.get_level(2), 42)
+	var bot2 := Autopilot.new(1.0, 42)
+	var m1 := bot2.pick_move(s)
+	s.swap(m1[0], m1[1])
+	var s2 := LevelSim.from_dict(JSON.parse_string(JSON.stringify(s.to_dict())))
+	check(s2.moves_left == s.moves_left and s2.progress == s.progress and s2.board.to_dict().grid == s.board.to_dict().grid,
+		"LevelSim JSON round-trip restores moves, goal progress, and board")
 
 
 func _set_row_vals(b: MatchBoard, row: int, vals: Array) -> void:

@@ -1,0 +1,17 @@
+{
+  "id": 1,
+  "name": "Oak Root Welcome",
+  "room": "oak_kitchen",
+  "rows": 7,
+  "cols": 7,
+  "seed": 101,
+  "moves": 18,
+  "goals": [
+    { "type": "collect_tile", "tile": "acorn", "target": 14 },
+    { "type": "collect_tile", "tile": "blackberry", "target": 12 }
+  ],
+  "dirt": [],
+  "roots": [],
+  "jars": [],
+  "pinecones": []
+}
