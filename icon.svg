@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="24" fill="#241710"/>
+  <rect x="6" y="6" width="116" height="116" rx="20" fill="none" stroke="#5a3b28" stroke-width="4"/>
+  <!-- Oak leaf behind acorn -->
+  <path d="M64 20 C76 22 84 30 82 40 C94 38 102 48 94 58 C102 68 94 82 80 80 L64 96 L48 80 C34 82 26 68 34 58 C26 48 34 38 46 40 C44 30 52 22 64 20 Z" fill="#6f8a5b" stroke="#2a1d15" stroke-width="4" stroke-linejoin="round"/>
+  <!-- Acorn nut -->
+  <path d="M44 58 C44 82 54 102 64 108 C74 102 84 82 84 58 Z" fill="#c47a2c" stroke="#2a1d15" stroke-width="4" stroke-linejoin="round"/>
+  <!-- Acorn highlight -->
+  <path d="M52 64 C52 78 56 90 61 97" fill="none" stroke="#e6a84c" stroke-width="4" stroke-linecap="round"/>
+  <!-- Acorn cap -->
+  <path d="M38 56 C38 40 50 32 64 32 C78 32 90 40 90 56 C90 61 84 63 64 63 C44 63 38 61 38 56 Z" fill="#6d4329" stroke="#2a1d15" stroke-width="4" stroke-linejoin="round"/>
+  <!-- Stem -->
+  <path d="M64 32 C64 24 68 20 74 18" fill="none" stroke="#2a1d15" stroke-width="5" stroke-linecap="round"/>
+</svg>
