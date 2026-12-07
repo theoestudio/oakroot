@@ -14,6 +14,7 @@ func _init() -> void:
 	_packed_audio()
 	_more_games()
 	_match_board()
+	_match_specials_and_blockers()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -200,6 +201,161 @@ func _match_board() -> void:
 	var r_orig := orig.swap(mv2[0], mv2[1])
 	var r_rest := restored.swap(mv2[0], mv2[1])
 	check(r_orig.cleared == r_rest.cleared and orig.to_dict().grid == restored.to_dict().grid, "restored board plays identically after JSON round-trip")
+
+
+func _match_specials_and_blockers() -> void:
+	# 1. Special creation: line4_h -> line_h at swap destination, lt -> ember_bomb, line5 -> golden_acorn.
+	var b := _blank_board(7, 7, 101, "acorn")
+	# Row 2: acorn, acorn, button, acorn, plus (2,1)=acorn -> swap (2,1)<->(2,2) creates 4-in-row at (2,2)!
+	b.set_tile(Vector2i(0, 2), "acorn")
+	b.set_tile(Vector2i(1, 2), "acorn")
+	b.set_tile(Vector2i(3, 2), "acorn")
+	b.set_tile(Vector2i(2, 1), "acorn")
+	b.set_tile(Vector2i(2, 2), "button")
+	# Wait: refill at row 0..1 shouldn't accidentally clear our special! Verify special_at(2,2) == line_h or event spawned_specials.
+	var res4 := b.swap(Vector2i(2, 1), Vector2i(2, 2))
+	var spawned4: Array = []
+	for ev: Dictionary in res4.events:
+		if ev.type == "matched" and not ev.get("spawned_specials", []).is_empty():
+			spawned4.append_array(ev.spawned_specials)
+	check(res4.ok and res4.specials_created >= 1 and spawned4.any(func(s: Dictionary) -> bool: return s.special == MatchBoard.SPECIAL_LINE_H and s.pos == Vector2i(2, 2)),
+		"4-in-row creates line_h special at swap destination")
+
+	# 2. L/T -> ember_bomb & 5-in-line -> golden_acorn.
+	var blt := _blank_board(7, 7, 102, "blackberry")
+	blt.set_tile(Vector2i(1, 3), "blackberry")
+	blt.set_tile(Vector2i(2, 3), "blackberry")
+	blt.set_tile(Vector2i(3, 2), "blackberry")
+	blt.set_tile(Vector2i(3, 4), "blackberry")
+	blt.set_tile(Vector2i(3, 5), "blackberry")
+	blt.set_tile(Vector2i(4, 3), "blackberry")
+	blt.set_tile(Vector2i(3, 3), "honeycomb")
+	# Wait: swap (4,3) into (3,3)? No, (4,3) is blackberry, so put (3,3)=honeycomb and (3,1)=blackberry?
+	# Even simpler: put (3,2)=honeycomb? Wait: (3,1)=blackberry, (3,2)=blackberry, (3,3)=honeycomb? No, swap (4,3) <-> (3,3) puts blackberry at (3,3) linking (1..3,3) and (3,3..5)? No, (1,3),(2,3),(3,3) + (3,3),(3,4),(3,5) -> exact L!
+	blt.set_tile(Vector2i(4, 3), "honeycomb")
+	blt.set_tile(Vector2i(3, 2), "teacup")
+	blt.set_tile(Vector2i(4, 3), "blackberry")
+	# Wait: (4,3) is blackberry AND (3,3) is honeycomb: swapping (4,3)<->(3,3) puts blackberry at (3,3)!
+	#Wait: if (4,3) was honeycomb? No, then (3,3) gets honeycomb! Put (3,3)=teacup and (4,3)=blackberry, (5,3)=honeycomb!
+	blt.set_tile(Vector2i(3, 3), "teacup")
+	blt.set_tile(Vector2i(4, 3), "blackberry")
+	var rlt := blt.swap(Vector2i(4, 3), Vector2i(3, 3))
+	var spawned_lt: Array = []
+	for ev: Dictionary in rlt.events:
+		if ev.type == "matched" and not ev.get("spawned_specials", []).is_empty():
+			spawned_lt.append_array(ev.spawned_specials)
+	check(rlt.ok and spawned_lt.any(func(s: Dictionary) -> bool: return s.special == MatchBoard.SPECIAL_BOMB), "L/T shape creates ember_bomb")
+
+	var b5 := _blank_board(7, 7, 103, "lavender")
+	for c in [1, 2, 4, 5]:
+		b5.set_tile(Vector2i(c, 5), "lavender")
+	b5.set_tile(Vector2i(3, 4), "lavender")
+	b5.set_tile(Vector2i(3, 5), "acorn")
+	var r5 := b5.swap(Vector2i(3, 4), Vector2i(3, 5))
+	var spawned5: Array = []
+	for ev: Dictionary in r5.events:
+		if ev.type == "matched" and not ev.get("spawned_specials", []).is_empty():
+			spawned5.append_array(ev.spawned_specials)
+	check(r5.ok and spawned5.any(func(s: Dictionary) -> bool: return s.special == MatchBoard.SPECIAL_ACORN), "5-in-line creates golden_acorn")
+
+	# 3. Special + Special combos and chain detonation.
+	var bc := _blank_board(7, 7, 104)
+	bc.set_special(Vector2i(2, 3), MatchBoard.SPECIAL_LINE_H)
+	bc.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_BOMB)
+	bc.set_special(Vector2i(3, 2), MatchBoard.SPECIAL_LINE_V) # hit by line+bomb 3x3 cross -> chains!
+	var rc := bc.swap(Vector2i(2, 3), Vector2i(3, 3))
+	check(rc.ok and rc.events.any(func(e: Dictionary) -> bool: return e.type == "combo" and e.kind == "line_bomb"), "line + ember_bomb emits line_bomb combo")
+	check(rc.events.any(func(e: Dictionary) -> bool: return e.type == "blasted" and e.origin == Vector2i(3, 2) and e.special == MatchBoard.SPECIAL_LINE_V),
+		"combo blast chains into hit specials")
+
+	# golden_acorn + base tile clears all tiles of that color + breaks adjacent jar.
+	var ba := _blank_board(5, 5, 105, "acorn")
+	ba.set_tile(Vector2i(0, 0), "acorn")
+	ba.set_tile(Vector2i(4, 4), "acorn")
+	ba.set_tile(Vector2i(1, 2), "acorn")
+	ba.set_jar(Vector2i(4, 3), 1) # adjacent to (4,4) acorn!
+	ba.set_special(Vector2i(2, 2), MatchBoard.SPECIAL_ACORN)
+	check(ba.can_swap(Vector2i(2, 2), Vector2i(1, 2)), "golden_acorn can swap with adjacent base tile")
+	var ra := ba.swap(Vector2i(2, 2), Vector2i(1, 2))
+	check(ra.ok and ra.jars_broken >= 1 and ra.events.any(func(e: Dictionary) -> bool: return e.type == "combo" and e.kind == "acorn_color"),
+		"golden_acorn + tile clears color and breaks adjacent jar")
+
+	# golden_acorn + special converts that color into specials and chain-detonates.
+	var bas := _blank_board(5, 5, 106, "button")
+	bas.set_tile(Vector2i(0, 4), "button")
+	bas.set_tile(Vector2i(4, 0), "button")
+	bas.set_tile(Vector2i(1, 2), "button")
+	bas.set_special(Vector2i(1, 2), MatchBoard.SPECIAL_BOMB)
+	bas.set_special(Vector2i(2, 2), MatchBoard.SPECIAL_ACORN)
+	var ras := bas.swap(Vector2i(2, 2), Vector2i(1, 2))
+	var blast_count := 0
+	for ev: Dictionary in ras.events:
+		if ev.type == "blasted":
+			blast_count += 1
+	check(ras.ok and blast_count >= 2, "golden_acorn + special detonates converted specials (%d blasts)" % blast_count)
+
+	# 4. Blockers: 2-layer dirt, roots lock + survival, jam_jar break + diagonal slide.
+	var bb := _blank_board(5, 5, 107, "honeycomb")
+	# Keep one valid move elsewhere on bb so _reshuffle doesn't move (1,4) after the match.
+	bb.set_tile(Vector2i(4, 0), "lavender")
+	bb.set_tile(Vector2i(4, 1), "lavender")
+	bb.set_tile(Vector2i(3, 2), "lavender")
+	bb.set_tile(Vector2i(0, 4), "honeycomb")
+	bb.set_tile(Vector2i(1, 4), "honeycomb")
+	bb.set_tile(Vector2i(2, 3), "honeycomb")
+	bb.set_tile(Vector2i(2, 4), "teacup")
+	bb.set_dirt(Vector2i(0, 4), 2)
+	bb.set_roots(Vector2i(1, 4), true)
+	bb.set_jar(Vector2i(1, 3), 1) # adjacent to (1,4) match AND sits above (1,4)!
+	check(not bb.can_swap(Vector2i(1, 4), Vector2i(2, 4)), "rooted tile cannot be swapped")
+	check(not bb.can_swap(Vector2i(1, 3), Vector2i(2, 3)), "jam_jar cannot be swapped")
+	var rb := bb.swap(Vector2i(2, 3), Vector2i(2, 4))
+	check(rb.ok and rb.dirt_cleared >= 1 and bb.dirt_at(Vector2i(0, 4)) == 1, "match lowers 2-layer dirt to 1")
+	check(rb.roots_cleared == 1 and not bb.has_roots(Vector2i(1, 4)) and bb.tile_at(Vector2i(1, 4)) == "honeycomb",
+		"matching rooted cell clears roots while keeping tile intact")
+	check(rb.jars_broken == 1 and not bb.has_jar(Vector2i(1, 3)), "adjacent match breaks jam_jar")
+
+	# Diagonal slide past fixed obstacle (roots at (2, 1) blocks column above (2, 2)).
+	var bd := _blank_board(5, 5, 108, "acorn")
+	bd.set_roots(Vector2i(2, 1), true)
+	bd.set_tile(Vector2i(0, 2), "acorn")
+	bd.set_tile(Vector2i(1, 2), "acorn")
+	bd.set_tile(Vector2i(2, 3), "acorn")
+	bd.set_tile(Vector2i(2, 2), "blackberry")
+	var rbd := bd.swap(Vector2i(2, 3), Vector2i(2, 2))
+	check(rbd.ok and bd.tile_at(Vector2i(2, 2)) != "", "diagonal slide refills empty cell under fixed blocker")
+
+	# 5. Pinecone never matches, drops via gravity, and exits at bottom row.
+	var bp := _blank_board(5, 5, 109, "teacup")
+	bp.set_tile(Vector2i(2, 3), MatchBoard.TILE_PINECONE)
+	bp.set_tile(Vector2i(0, 4), "teacup")
+	bp.set_tile(Vector2i(1, 4), "teacup")
+	bp.set_tile(Vector2i(2, 2), "teacup")
+	bp.set_tile(Vector2i(2, 4), "acorn")
+	# Swap (2,3) pinecone with (2,4) acorn? Wait: swapping pinecone with acorn does NOT make acorn match at (2,3),
+	# instead put (2,4)=teacup, wait that would match (0..2, 4)! Put (3,4)=teacup? No:
+	# Put pinecone at (2, 3), and match row 4 below it: (0,4)=teacup, (1,4)=teacup, (2,4)=button, (3,4)=teacup? Wait:
+	# Swap (2, 3) pinecone with (2, 4) button? Still wouldn't match (0,4),(1,4).
+	# Make (0,4)=teacup, (1,4)=teacup, (3,4)=teacup, (2,4)=button? No, let's put (2,3)=teacup, (2,2)=pinecone, and swap (2,3)<->(2,4)!
+	bp = _blank_board(5, 5, 109, "teacup")
+	bp.set_tile(Vector2i(2, 2), MatchBoard.TILE_PINECONE)
+	bp.set_tile(Vector2i(2, 3), "teacup")
+	bp.set_tile(Vector2i(0, 4), "teacup")
+	bp.set_tile(Vector2i(1, 4), "teacup")
+	bp.set_tile(Vector2i(2, 4), "button")
+	var rbp := bp.swap(Vector2i(2, 3), Vector2i(2, 4))
+	check(rbp.ok and rbp.pinecones_dropped == 1 and bp.count_pinecones() == 0, "pinecone drops to bottom row and exits board")
+
+	# 6. Serialization round-trip preserves blockers and specials.
+	var bs := _blank_board(5, 5, 110)
+	bs.set_special(Vector2i(1, 1), MatchBoard.SPECIAL_BOMB)
+	bs.set_dirt(Vector2i(2, 2), 2)
+	bs.set_roots(Vector2i(3, 3), true)
+	bs.set_jar(Vector2i(4, 4), 1)
+	var bsr := MatchBoard.from_dict(JSON.parse_string(JSON.stringify(bs.to_dict())))
+	check(bsr.special_at(Vector2i(1, 1)) == MatchBoard.SPECIAL_BOMB and bsr.dirt_at(Vector2i(2, 2)) == 2 \
+		and bsr.has_roots(Vector2i(3, 3)) and bsr.has_jar(Vector2i(4, 4)),
+		"JSON round-trip preserves special, dirt, roots, and jar layers")
 
 
 func _blank_board(r: int, c: int, seed_val: int, exclude_kind := "") -> MatchBoard:
