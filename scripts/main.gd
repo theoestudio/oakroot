@@ -1,26 +1,260 @@
 extends Node
 ## Root scene controller for Oakroot's classic two-screen flow (Burrow and Match-3).
 
-var _root_layer: CanvasLayer
-var _status_label: Label
+const LEVEL_SAVE_SUFFIX := "_level.json"
+
+var data: GameData
+var burrow: Burrow
+var level_sim: LevelSim
+var mode := "burrow"  # "burrow" | "match3"
+var save_path := "user://save.json"
+
+var _bg_rect: ColorRect
+var _ui_layer: CanvasLayer
+var _burrow_root: Control
+var _match3_root: Control
+var _overlay_root: Control
+
+var burrow_view: BurrowView
+var burrow_hud: BurrowHud
+var shop_drawer: ShopDrawer
+var match3_view: Match3View
+var match3_hud: Match3Hud
+var more_games_panel: MoreGamesPanel
 
 
 func _ready() -> void:
-	_root_layer = CanvasLayer.new()
-	add_child(_root_layer)
+	data = GameData.load_all()
+	burrow = Burrow.load_from(data.burrow, save_path)
 
-	_status_label = Label.new()
-	_status_label.text = "Oakroot"
-	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_status_label.add_theme_color_override("font_color", Look.INK)
-	_root_layer.add_child(_status_label)
+	_bg_rect = ColorRect.new()
+	_bg_rect.color = Look.BG
+	add_child(_bg_rect)
 
+	_ui_layer = CanvasLayer.new()
+	add_child(_ui_layer)
+
+	_burrow_root = Control.new()
+	_ui_layer.add_child(_burrow_root)
+
+	_match3_root = Control.new()
+	_match3_root.visible = false
+	_ui_layer.add_child(_match3_root)
+
+	_overlay_root = Control.new()
+	_overlay_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui_layer.add_child(_overlay_root)
+
+	_mount_screens()
 	Screen.changed.connect(_on_screen_changed)
 	_on_screen_changed()
 
+	var resumed := _load_level_progress()
+	if resumed:
+		_enter_match3(resumed)
+	else:
+		show_burrow()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		save_all()
+		if mode == "match3" and level_sim and not level_sim.won and not level_sim.lost:
+			save_level_progress()
+
+
+func _mount_screens() -> void:
+	burrow_view = BurrowView.new()
+	_burrow_root.add_child(burrow_view)
+	burrow_view.bind(data, burrow)
+	burrow_view.burrow_changed.connect(func() -> void:
+		save_all()
+		burrow_hud.refresh()
+	)
+
+	burrow_hud = BurrowHud.new()
+	_burrow_root.add_child(burrow_hud)
+	burrow_hud.bind(data, burrow)
+	burrow_hud.room_selected.connect(func(rid: String) -> void:
+		if burrow.is_room_unlocked(rid):
+			burrow.active_room = rid
+			save_all()
+			burrow_view.refresh()
+			burrow_hud.refresh()
+	)
+	burrow_hud.shop_pressed.connect(open_shop)
+	burrow_hud.tea_pressed.connect(_on_tea_pressed)
+	burrow_hud.play_pressed.connect(resume_or_start_level)
+	burrow_hud.more_pressed.connect(open_more_games)
+
+	match3_view = Match3View.new()
+	_match3_root.add_child(match3_view)
+	match3_view.move_resolved.connect(on_level_move_resolved)
+
+	match3_hud = Match3Hud.new()
+	_match3_root.add_child(match3_hud)
+	match3_hud.back_pressed.connect(show_burrow)
+	match3_hud.retry_pressed.connect(func() -> void:
+		start_level(level_sim.level_num if level_sim else burrow.current_level)
+	)
+
+	shop_drawer = ShopDrawer.new()
+	_overlay_root.add_child(shop_drawer)
+	shop_drawer.bind(data, burrow)
+	shop_drawer.item_purchased.connect(_on_item_purchased)
+
+	more_games_panel = MoreGamesPanel.new()
+	_overlay_root.add_child(more_games_panel)
+
+
+func _on_tea_pressed() -> void:
+	var now_sec := burrow_view._clock_t + 200.0
+	var res := burrow.serve_tea(now_sec)
+	if res.ok:
+		burrow_view.trigger_tea_celebration()
+		save_all()
+		burrow_hud.refresh()
+	else:
+		burrow_hud.show_toast("Kettle warming up (%ds)" % ceili(float(res.cooldown_left)))
+
+
+func _on_item_purchased(res: Dictionary) -> void:
+	save_all()
+	burrow_view.refresh()
+	burrow_hud.refresh()
+	var new_rooms: Array = res.get("newly_unlocked_rooms", [])
+	if not new_rooms.is_empty():
+		var rid := str(new_rooms[0])
+		var rname := rid
+		for r: Dictionary in data.burrow.get("rooms", []):
+			if str(r.id) == rid:
+				rname = str(r.name)
+				break
+		burrow_hud.show_toast("New burrow room unlocked: %s!" % rname)
+
 
 func _on_screen_changed() -> void:
-	if _status_label:
-		_status_label.position = Vector2.ZERO
-		_status_label.size = Screen.view
+	var sz := Screen.view
+	if _bg_rect:
+		_bg_rect.position = Vector2.ZERO
+		_bg_rect.size = sz
+	for root in [_burrow_root, _match3_root, _overlay_root]:
+		if root:
+			root.position = Vector2.ZERO
+			root.size = sz
+	if burrow_view:
+		burrow_view.relayout()
+	if burrow_hud:
+		burrow_hud.relayout()
+	if shop_drawer:
+		shop_drawer.relayout()
+	if match3_view:
+		match3_view.relayout()
+	if match3_hud:
+		match3_hud.relayout()
+	if more_games_panel:
+		more_games_panel.relayout()
+
+
+func show_burrow() -> void:
+	mode = "burrow"
+	_burrow_root.visible = true
+	_match3_root.visible = false
+	if burrow_view:
+		burrow_view.refresh()
+	if burrow_hud:
+		burrow_hud.refresh()
+
+
+func start_level(level_num := -1) -> void:
+	var n := level_num if level_num > 0 else burrow.current_level
+	var ldef := data.get_level(n)
+	var sim := LevelSim.create(ldef)
+	_enter_match3(sim)
+	save_level_progress()
+
+
+func resume_or_start_level() -> void:
+	var resumed := _load_level_progress()
+	if resumed:
+		_enter_match3(resumed)
+	else:
+		start_level()
+
+
+func _enter_match3(sim: LevelSim) -> void:
+	level_sim = sim
+	mode = "match3"
+	_burrow_root.visible = false
+	_match3_root.visible = true
+	if shop_drawer and shop_drawer.visible:
+		shop_drawer.close()
+	if match3_view:
+		match3_view.bind_sim(level_sim)
+	if match3_hud:
+		match3_hud.bind_sim(level_sim)
+
+
+func on_level_move_resolved(res: Dictionary) -> void:
+	if match3_hud:
+		match3_hud.refresh()
+	if level_sim and level_sim.won:
+		var reward := burrow.record_level_win(level_sim.level_num, level_sim.moves_left)
+		clear_level_progress()
+		save_all()
+		if match3_hud:
+			match3_hud.show_win(reward)
+	elif level_sim and level_sim.lost:
+		clear_level_progress()
+		if match3_hud:
+			match3_hud.show_loss()
+	else:
+		save_level_progress()
+	if res.get("ok", false):
+		Sfx.play("match" if res.get("cleared", 0) > 0 else "swap")
+
+
+func open_shop() -> void:
+	if shop_drawer:
+		shop_drawer.open_for_room(burrow.active_room)
+
+
+func open_more_games() -> void:
+	if more_games_panel:
+		more_games_panel.open_panel()
+
+
+func save_all() -> void:
+	if burrow:
+		burrow.save_to(save_path)
+
+
+func _level_save_path() -> String:
+	return save_path.get_basename() + LEVEL_SAVE_SUFFIX
+
+
+func save_level_progress() -> void:
+	if not level_sim or level_sim.won or level_sim.lost:
+		return
+	var f := FileAccess.open(_level_save_path(), FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(level_sim.to_dict()))
+		f.close()
+
+
+func clear_level_progress() -> void:
+	var p := ProjectSettings.globalize_path(_level_save_path())
+	if FileAccess.file_exists(_level_save_path()):
+		DirAccess.remove_absolute(p)
+
+
+func _load_level_progress() -> LevelSim:
+	var p := _level_save_path()
+	if not FileAccess.file_exists(p):
+		return null
+	var raw := FileAccess.get_file_as_string(p)
+	var parsed: Variant = JSON.parse_string(raw) if raw != "" else null
+	if not parsed is Dictionary:
+		return null
+	var sim := LevelSim.from_dict(parsed)
+	return sim if (not sim.won and not sim.lost) else null

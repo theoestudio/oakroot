@@ -1,0 +1,89 @@
+{
+  "rooms": {
+    "oak_kitchen": {
+      "floor_y": 0.80,
+      "walk_x": [0.22, 0.72],
+      "hearth_light": [0.76, 0.62],
+      "tea_spot": [0.55, 0.80],
+      "anchors": [
+        { "id": "kitchen_door", "x": 0.35, "y": 0.72, "tag": "door", "state": "idle" },
+        { "id": "kitchen_center", "x": 0.45, "y": 0.82, "tag": "floor_rug", "state": "idle" },
+        { "id": "kitchen_table_l", "x": 0.50, "y": 0.79, "tag": "tea_table", "state": "sip_tea" },
+        { "id": "kitchen_table_r", "x": 0.61, "y": 0.79, "tag": "tea_table", "state": "sip_tea" },
+        { "id": "kitchen_hearth_warm", "x": 0.69, "y": 0.77, "tag": "hearth_chair", "state": "sleep" },
+        { "id": "kitchen_pantry", "x": 0.25, "y": 0.75, "tag": "pantry_shelf", "state": "idle" }
+      ],
+      "slots": {
+        "kitchen_hearth": { "x": 0.765, "y": 0.655, "w": 0.11, "z": 2 },
+        "kitchen_rug": { "x": 0.45, "y": 0.81, "w": 0.25, "z": 1 },
+        "kitchen_shelf": { "x": 0.54, "y": 0.44, "w": 0.19, "z": 2 },
+        "kitchen_table": { "x": 0.555, "y": 0.76, "w": 0.19, "z": 3, "front_id": "kitchen_table_front", "front_y_off": 0.015 },
+        "kitchen_herbs": { "x": 0.42, "y": 0.27, "w": 0.10, "z": 2 },
+        "kitchen_kettle": { "x": 0.765, "y": 0.515, "w": 0.08, "z": 3 }
+      }
+    },
+    "trunk_library": {
+      "floor_y": 0.80,
+      "walk_x": [0.28, 0.72],
+      "hearth_light": [0.50, 0.34],
+      "tea_spot": [0.50, 0.80],
+      "anchors": [
+        { "id": "lib_left_bay", "x": 0.35, "y": 0.76, "tag": "pantry_shelf", "state": "idle" },
+        { "id": "lib_globe", "x": 0.50, "y": 0.78, "tag": "tea_table", "state": "idle" },
+        { "id": "lib_runner", "x": 0.44, "y": 0.83, "tag": "floor_rug", "state": "idle" },
+        { "id": "lib_chair", "x": 0.66, "y": 0.75, "tag": "hearth_chair", "state": "sit_read" },
+        { "id": "lib_window", "x": 0.56, "y": 0.76, "tag": "window_seat", "state": "idle" }
+      ],
+      "slots": {
+        "library_chair": { "x": 0.66, "y": 0.68, "w": 0.14, "z": 3, "front_id": "library_chair_front", "front_y_off": 0.02 },
+        "library_bookcase": { "x": 0.355, "y": 0.565, "w": 0.16, "z": 2 },
+        "library_lamp": { "x": 0.745, "y": 0.61, "w": 0.09, "z": 2 },
+        "library_globe": { "x": 0.50, "y": 0.69, "w": 0.10, "z": 2 },
+        "library_runner": { "x": 0.49, "y": 0.825, "w": 0.28, "z": 1 },
+        "library_ladder": { "x": 0.435, "y": 0.57, "w": 0.07, "z": 3 }
+      }
+    },
+    "cellar_pantry": {
+      "floor_y": 0.80,
+      "walk_x": [0.26, 0.74],
+      "hearth_light": [0.50, 0.36],
+      "tea_spot": [0.44, 0.80],
+      "anchors": [
+        { "id": "cellar_door", "x": 0.28, "y": 0.76, "tag": "door", "state": "idle" },
+        { "id": "cellar_bench_spot", "x": 0.44, "y": 0.78, "tag": "tea_table", "state": "sip_tea" },
+        { "id": "cellar_rack_spot", "x": 0.38, "y": 0.75, "tag": "pantry_shelf", "state": "idle" },
+        { "id": "cellar_cask_spot", "x": 0.61, "y": 0.76, "tag": "pantry_shelf", "state": "idle" },
+        { "id": "cellar_floor", "x": 0.53, "y": 0.82, "tag": "floor_rug", "state": "sleep" }
+      ],
+      "slots": {
+        "cellar_cask": { "x": 0.61, "y": 0.615, "w": 0.14, "z": 2 },
+        "cellar_rack": { "x": 0.38, "y": 0.565, "w": 0.14, "z": 2 },
+        "cellar_onions": { "x": 0.28, "y": 0.40, "w": 0.09, "z": 2 },
+        "cellar_bench": { "x": 0.44, "y": 0.76, "w": 0.18, "z": 3, "front_id": "cellar_bench_front", "front_y_off": 0.02 },
+        "cellar_lantern": { "x": 0.50, "y": 0.36, "w": 0.075, "z": 2 },
+        "cellar_press": { "x": 0.73, "y": 0.72, "w": 0.11, "z": 2 }
+      }
+    },
+    "winter_parlor": {
+      "floor_y": 0.80,
+      "walk_x": [0.22, 0.74],
+      "hearth_light": [0.80, 0.63],
+      "tea_spot": [0.50, 0.80],
+      "anchors": [
+        { "id": "parlor_window", "x": 0.24, "y": 0.74, "tag": "window_seat", "state": "sit_read" },
+        { "id": "parlor_quilt_spot", "x": 0.36, "y": 0.81, "tag": "floor_rug", "state": "idle" },
+        { "id": "parlor_sofa_spot", "x": 0.50, "y": 0.76, "tag": "hearth_chair", "state": "sleep" },
+        { "id": "parlor_music", "x": 0.66, "y": 0.79, "tag": "tea_table", "state": "happy_hop" },
+        { "id": "parlor_fire", "x": 0.72, "y": 0.76, "tag": "hearth_chair", "state": "idle" }
+      ],
+      "slots": {
+        "parlor_seat": { "x": 0.23, "y": 0.69, "w": 0.15, "z": 3, "front_id": "parlor_seat_front", "front_y_off": 0.02 },
+        "parlor_sofa": { "x": 0.50, "y": 0.70, "w": 0.23, "z": 3, "front_id": "parlor_sofa_front", "front_y_off": 0.02 },
+        "parlor_quilts": { "x": 0.35, "y": 0.75, "w": 0.11, "z": 2 },
+        "parlor_gramophone": { "x": 0.67, "y": 0.69, "w": 0.11, "z": 2 },
+        "parlor_mantle": { "x": 0.81, "y": 0.445, "w": 0.11, "z": 2 },
+        "parlor_wreath": { "x": 0.50, "y": 0.40, "w": 0.13, "z": 2 }
+      }
+    }
+  }
+}

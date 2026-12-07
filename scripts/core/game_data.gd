@@ -4,6 +4,7 @@ extends RefCounted
 ## deterministic endless levels past the authored campaign.
 
 var burrow: Dictionary = {}
+var room_slots: Dictionary = {}
 var levels: Array[Dictionary] = []
 
 
@@ -13,6 +14,11 @@ static func load_all() -> GameData:
 	var bparsed: Variant = JSON.parse_string(braw) if braw != "" else null
 	if bparsed is Dictionary:
 		gd.burrow = bparsed
+
+	var sraw := FileAccess.get_file_as_string("res://data/room_slots.json")
+	var sparsed: Variant = JSON.parse_string(sraw) if sraw != "" else null
+	if sparsed is Dictionary:
+		gd.room_slots = sparsed
 
 	var dir := DirAccess.open("res://data/levels")
 	if dir:
