@@ -1,6 +1,7 @@
 # Oakroot Art Pipeline
 
 Anchored to `docs/mocks/woodland-burrow-mock.png`.
+Locked 2026-12-06: **Sheet B - Crisp Cel Storybook** (`docs/art/reference-sheet.png`). Every character, prop, and tile asset attaches `docs/art/reference-sheet.png` and starts with the style prompt below so the entire cast holds one consistent hand-crafted look.
 
 ## The split: flat art, lit in engine
 
@@ -31,12 +32,13 @@ Every character, furniture piece, and match-3 sprite is painted **flat and evenl
 Start every cast sheet, part sheet, tile batch, and prop sheet prompt with:
 
 ```
-Oakroot storybook 2D indie game art. Warm hand-painted Beatrix Potter / Wind in the
-Willows picture-book gouache style, crisp rounded silhouettes, gentle top-left form
-shading, thin dark warm-umber outline (#2a1d15), even line weight. Flat, even, neutral
-lighting: no glow, no cast shadows, no dramatic lighting, no background scenery. Plain
-flat #808080 neutral gray background, every character or separate part cleanly spaced
-with empty gray margin around it and nothing overlapping.
+Oakroot storybook 2D indie game art, matching the attached cast reference sheet
+(docs/art/reference-sheet.png). Crisp clean vector-cel storybook style with slightly
+bolder dark warm-umber outlines (#2a1d15), even line weight, simple soft two-tone
+cel shading from top-left, and readable silhouettes at 60-80 px mobile height. Flat,
+even, neutral lighting: no glow, no cast shadows, no night lighting, no floor, no
+background scenery. Plain flat #808080 neutral gray background, every character or
+separate part cleanly spaced with wide empty gray margin around it and nothing touching.
 ```
 
 Avoid / negative constraints: `realistic, 3D render, glossy mobile ad, photo, gradient background, glow, bloom, drop shadow, text, letters, watermark, creepy, horror, weapons`.
