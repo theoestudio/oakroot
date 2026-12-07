@@ -64,6 +64,7 @@ class _FrontLayer extends Node2D:
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	clip_contents = true
 	_load_assets()
 	_front_layer = _FrontLayer.new()
 	_front_layer.name = "FrontLayer"
@@ -166,7 +167,7 @@ func _sync_actor_transforms() -> void:
 	var br := Look.burrow_rect
 	for cid: String in _actor_nodes.keys():
 		var actor: Node2D = _actor_nodes[cid]
-		var npos := actor.norm_pos if actor is BurrowActor else Vector2(float(_critter_pos.get(cid, {x = 0.5, y = 0.8}).x), float(_critter_pos.get(cid, {x = 0.5, y = 0.8}).y))
+		var npos: Vector2 = (actor as BurrowActor).norm_pos if actor is BurrowActor else Vector2(float(_critter_pos.get(cid, {x = 0.5, y = 0.8}).x), float(_critter_pos.get(cid, {x = 0.5, y = 0.8}).y))
 		actor.position = br.position + Vector2(npos.x * br.size.x, npos.y * br.size.y)
 		var sc := clampf(br.size.y / 460.0, 0.52, 1.35)
 		actor.scale = Vector2(sc, sc)

@@ -11,6 +11,7 @@ var save_path := "user://save.json"
 
 var _bg_rect: ColorRect
 var _ui_layer: CanvasLayer
+var _overlay_layer: CanvasLayer
 var _burrow_root: Control
 var _match3_root: Control
 var _overlay_root: Control
@@ -41,9 +42,13 @@ func _ready() -> void:
 	_match3_root.visible = false
 	_ui_layer.add_child(_match3_root)
 
+	_overlay_layer = CanvasLayer.new()
+	_overlay_layer.layer = 10
+	add_child(_overlay_layer)
+
 	_overlay_root = Control.new()
 	_overlay_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ui_layer.add_child(_overlay_root)
+	_overlay_layer.add_child(_overlay_root)
 
 	_mount_screens()
 	Screen.changed.connect(_on_screen_changed)
@@ -73,6 +78,7 @@ func _mount_screens() -> void:
 	)
 
 	burrow_hud = BurrowHud.new()
+	burrow_hud.z_index = 30
 	_burrow_root.add_child(burrow_hud)
 	burrow_hud.bind(data, burrow)
 	burrow_hud.room_selected.connect(func(rid: String) -> void:
@@ -92,6 +98,7 @@ func _mount_screens() -> void:
 	match3_view.move_resolved.connect(on_level_move_resolved)
 
 	match3_hud = Match3Hud.new()
+	match3_hud.z_index = 30
 	_match3_root.add_child(match3_hud)
 	match3_hud.back_pressed.connect(show_burrow)
 	match3_hud.retry_pressed.connect(func() -> void:
