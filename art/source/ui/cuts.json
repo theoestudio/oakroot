@@ -1,0 +1,66 @@
+{
+  "source": "icons_sheet.png",
+  "output_dir": "art/ui",
+  "tolerance": 22.0,
+  "scale": 0.55,
+  "parts": {
+    "coin": {
+      "rect": [338, 54, 192, 202],
+      "mode": "flood",
+      "margin": 4
+    },
+    "icon_comfort": {
+      "rect": [587, 64, 202, 184],
+      "mode": "flood",
+      "margin": 4
+    },
+    "icon_warmth": {
+      "rect": [842, 54, 204, 202],
+      "mode": "flood",
+      "margin": 4
+    },
+    "icon_pantry": {
+      "rect": [341, 281, 186, 206],
+      "mode": "flood",
+      "margin": 4
+    },
+    "star_filled": {
+      "rect": [585, 285, 207, 200],
+      "mode": "flood",
+      "margin": 4
+    },
+    "star_empty": {
+      "rect": [838, 281, 213, 207],
+      "mode": "flood",
+      "margin": 4
+    },
+    "lock": {
+      "rect": [350, 510, 170, 212],
+      "mode": "flood",
+      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 30},
+      "margin": 4
+    },
+    "icon_tea": {
+      "rect": [582, 500, 213, 219],
+      "mode": "flood",
+      "tolerance": 17.0,
+      "clear_holes": {"tol": 18.0, "max_chroma": 18.0, "min_area": 18},
+      "margin": 4
+    },
+    "icon_shop": {
+      "rect": [838, 511, 212, 209],
+      "mode": "flood",
+      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 24},
+      "margin": 4
+    },
+    "board_frame": {
+      "source": "board_frame_sheet.png",
+      "rect": [75, 72, 875, 878],
+      "mode": "flood",
+      "tolerance": 24.0,
+      "clear_holes": {"tol": 24.0, "max_chroma": 22.0, "min_area": 48},
+      "extra_scale": 1.6,
+      "margin": 4
+    }
+  }
+}
