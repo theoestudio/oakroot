@@ -13,6 +13,7 @@ func _init() -> void:
 	_drawing()
 	_packed_audio()
 	_more_games()
+	_match_board()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -77,6 +78,146 @@ func _more_games() -> void:
 	var ranked := MoreGames.ranked(bundled)
 	check(ranked.size() >= 5, "MoreGames ranks bundled games")
 	check(not ranked.any(func(g: Dictionary) -> bool: return g.id == "oakroot"), "MoreGames excludes self")
+
+
+func _match_board() -> void:
+	# 1. Creation: 7x7 valid tiles, zero initial matches, >= 1 valid move.
+	var b := MatchBoard.create(7, 7, 42)
+	check(b.rows == 7 and b.cols == 7, "board defaults to 7x7")
+	var all_valid := true
+	for r in b.rows:
+		for c in b.cols:
+			if not b.tile_at(Vector2i(c, r)) in MatchBoard.TILES:
+				all_valid = false
+	check(all_valid, "every cell holds a valid base tile")
+	check(b.find_matches().is_empty(), "new board starts with zero matches")
+	check(not b.find_valid_moves().is_empty(), "new board has at least one valid move")
+
+	# 2. Determinism from seed.
+	var b2 := MatchBoard.create(7, 7, 42)
+	check(b.to_dict().grid == b2.to_dict().grid, "same seed builds identical initial grid")
+	var first_move: Array = b.find_valid_moves()[0]
+	var res1 := b.swap(first_move[0], first_move[1])
+	var res2 := b2.swap(first_move[0], first_move[1])
+	check(res1.ok and res1.cleared >= 3 and res1.cascades >= 1, "valid swap clears >= 3 tiles")
+	check(b.to_dict().grid == b2.to_dict().grid, "same seed produces identical post-cascade grid")
+
+	# 3. Invalid swaps leave grid unchanged.
+	var before: Array = b.to_dict().grid
+	var non_adj := b.swap(Vector2i(0, 0), Vector2i(2, 0))
+	check(not non_adj.ok and non_adj.moves_used == 0, "non-adjacent swap is rejected")
+	var out_bounds := b.swap(Vector2i(0, 0), Vector2i(-1, 0))
+	check(not out_bounds.ok, "out-of-bounds swap is rejected")
+	check(b.to_dict().grid == before, "rejected swaps keep grid untouched")
+
+	# 4. Shape classification tests on deterministic crafted boards.
+	var crafted := _blank_board(7, 7, 99, "acorn")
+	# line3 horizontal
+	for x in range(0, 3):
+		crafted.set_tile(Vector2i(x, 0), "acorn")
+	var g3 := crafted.find_matches()
+	check(g3.size() == 1 and g3[0].shape == "line3" and g3[0].cells.size() == 3, "classifies 3-in-row as line3")
+
+	# line4_h
+	crafted = _blank_board(7, 7, 99, "honeycomb")
+	for x in range(1, 5):
+		crafted.set_tile(Vector2i(x, 1), "honeycomb")
+	var g4h := crafted.find_matches()
+	check(g4h.size() == 1 and g4h[0].shape == "line4_h" and g4h[0].cells.size() == 4, "classifies 4-in-row as line4_h")
+
+	# line4_v
+	crafted = _blank_board(7, 7, 99, "blackberry")
+	for r in range(1, 5):
+		crafted.set_tile(Vector2i(3, r), "blackberry")
+	var g4v := crafted.find_matches()
+	check(g4v.size() == 1 and g4v[0].shape == "line4_v" and g4v[0].cells.size() == 4, "classifies 4-in-col as line4_v")
+
+	# lt (L/T intersection)
+	crafted = _blank_board(7, 7, 99, "teacup")
+	for x in range(1, 4):
+		crafted.set_tile(Vector2i(x, 2), "teacup")
+	for y in range(2, 5):
+		crafted.set_tile(Vector2i(2, y), "teacup")
+	var glt := crafted.find_matches()
+	check(glt.size() == 1 and glt[0].shape == "lt" and glt[0].cells.size() == 5, "merges intersecting runs into lt shape")
+
+	# line5
+	crafted = _blank_board(7, 7, 99, "lavender")
+	for x in range(1, 6):
+		crafted.set_tile(Vector2i(x, 4), "lavender")
+	var g5 := crafted.find_matches()
+	check(g5.size() == 1 and g5[0].shape == "line5" and g5[0].cells.size() == 5, "classifies 5-in-line as line5")
+
+	# Two stacked non-intersecting 3-tile runs stay separate line3 groups (never wrongly merged).
+	crafted = _blank_board(7, 7, 99, "acorn")
+	for x in range(0, 3):
+		crafted.set_tile(Vector2i(x, 0), "acorn")
+		crafted.set_tile(Vector2i(x, 1), "acorn")
+	var g_sep := crafted.find_matches()
+	check(g_sep.size() == 2 and g_sep[0].shape == "line3" and g_sep[1].shape == "line3", "keeps parallel non-intersecting runs separate")
+
+	# 5. Gravity drop + multi-step cascade chain test.
+	var casc := _blank_board(5, 5, 7)
+	_set_row_vals(casc, 0, ["acorn", "blackberry", "honeycomb", "button", "teacup"])
+	_set_row_vals(casc, 1, ["blackberry", "honeycomb", "teacup", "lavender", "acorn"])
+	_set_row_vals(casc, 2, ["teacup", "lavender", "button", "acorn", "honeycomb"])
+	_set_row_vals(casc, 3, ["honeycomb", "teacup", "acorn", "button", "button"])
+	_set_row_vals(casc, 4, ["acorn", "acorn", "lavender", "teacup", "honeycomb"])
+	check(casc.find_matches().is_empty(), "crafted cascade board starts without pre-existing matches")
+	var cres := casc.swap(Vector2i(2, 3), Vector2i(2, 4))
+	check(cres.ok and cres.cascades >= 2 and cres.cleared >= 6, "swap triggers multi-step cascade via gravity (%d cascades, %d cleared)" % [cres.cascades, cres.cleared])
+	var ev_types: Array[String] = []
+	for ev: Dictionary in cres.events:
+		ev_types.append(str(ev.type))
+	check(ev_types.size() >= 7 and ev_types[0] == "swapped" and ev_types[1] == "matched" and ev_types[2] == "fell" and ev_types[3] == "spawned" and ev_types[4] == "matched",
+		"cascade emits ordered swapped/matched/fell/spawned events")
+
+	# 6. Dead-board reshuffle test.
+	var dead := MatchBoard.create(5, 5, 13)
+	# Pattern with zero matches and zero valid moves, wait: allow ONE swap at (0,0)<->(1,0) that clears 3, leaving dead?
+	# Even simpler: verify _reshuffle directly turns a dead board into a valid non-matching board with >= 1 valid move!
+	var pat := [
+		["acorn", "blackberry", "honeycomb", "button", "teacup"],
+		["button", "teacup", "lavender", "acorn", "blackberry"],
+		["lavender", "acorn", "blackberry", "honeycomb", "button"],
+		["honeycomb", "button", "teacup", "lavender", "acorn"],
+		["teacup", "lavender", "acorn", "blackberry", "honeycomb"],
+	]
+	for r in 5:
+		_set_row_vals(dead, r, pat[r])
+	check(dead.find_matches().is_empty() and dead.find_valid_moves().is_empty(), "crafted dead board truly has zero valid moves")
+	dead._reshuffle()
+	check(dead.find_matches().is_empty() and not dead.find_valid_moves().is_empty(), "reshuffle restores >= 1 valid move without matches")
+
+	# 7. Serialization round-trip preserves grid, RNG state, and subsequent swap identically.
+	var orig := MatchBoard.create(7, 7, 777)
+	var mv: Array = orig.find_valid_moves()[0]
+	orig.swap(mv[0], mv[1])
+	var json_str := JSON.stringify(orig.to_dict())
+	var restored := MatchBoard.from_dict(JSON.parse_string(json_str))
+	check(restored.to_dict().grid == orig.to_dict().grid, "from_dict restores exact grid after JSON round-trip")
+	var mv2: Array = orig.find_valid_moves()[0]
+	var r_orig := orig.swap(mv2[0], mv2[1])
+	var r_rest := restored.swap(mv2[0], mv2[1])
+	check(r_orig.cleared == r_rest.cleared and orig.to_dict().grid == restored.to_dict().grid, "restored board plays identically after JSON round-trip")
+
+
+func _blank_board(r: int, c: int, seed_val: int, exclude_kind := "") -> MatchBoard:
+	var b := MatchBoard.create(r, c, seed_val)
+	var pool: Array[String] = []
+	for t in MatchBoard.TILES:
+		if t != exclude_kind:
+			pool.append(t)
+	var n := mini(4, pool.size())
+	for y in r:
+		for x in c:
+			b.set_tile(Vector2i(x, y), pool[(x + y * 2) % n])
+	return b
+
+
+func _set_row_vals(b: MatchBoard, row: int, vals: Array) -> void:
+	for x in vals.size():
+		b.set_tile(Vector2i(x, row), str(vals[x]))
 
 
 func _audio_files(dir: String, skip: Array, out: Array[String]) -> void:
