@@ -68,7 +68,7 @@ func _packed_audio() -> void:
 
 	var files: Array[String] = []
 	_audio_files("res://", skip, files)
-	check(true, "packed audio check scanned %d files" % files.size())
+	check(files.size() >= 13, "packed audio check scanned %d one-shot SFX WAV files" % files.size())
 	for path in files:
 		var secs := _audio_seconds(path)
 		check(secs >= 0.0, "can read the length of %s (WAV or Ogg Vorbis only)" % path)
@@ -171,10 +171,17 @@ func _match_board() -> void:
 	var cres := casc.swap(Vector2i(2, 3), Vector2i(2, 4))
 	check(cres.ok and cres.cascades >= 2 and cres.cleared >= 6, "swap triggers multi-step cascade via gravity (%d cascades, %d cleared)" % [cres.cascades, cres.cleared])
 	var ev_types: Array[String] = []
+	var has_spawn_trace := false
 	for ev: Dictionary in cres.events:
 		ev_types.append(str(ev.type))
-	check(ev_types.size() >= 7 and ev_types[0] == "swapped" and ev_types[1] == "matched" and ev_types[2] == "fell" and ev_types[3] == "spawned" and ev_types[4] == "matched",
-		"cascade emits ordered swapped/matched/fell/spawned events")
+		if ev.type == "settled":
+			for mv: Dictionary in ev.get("moves", []):
+				if (mv.from as Vector2i).y < 0:
+					has_spawn_trace = true
+	check(ev_types.size() >= 8 and ev_types[0] == "swapped" and ev_types[1] == "matched" and ev_types[2] == "fell" and ev_types[3] == "spawned" and ev_types[4] == "settled" and ev_types[5] == "matched",
+		"cascade emits ordered swapped/matched/fell/spawned/settled events")
+	check(has_spawn_trace and not cres.events[1].get("cleared_tiles", []).is_empty(),
+		"settled visual trace records virtual spawn drops and pre-clear snapshots")
 
 	# 6. Dead-board reshuffle test.
 	var dead := MatchBoard.create(5, 5, 13)
@@ -463,6 +470,7 @@ func _cutout_rig() -> void:
 	for cid in ["hedgehog", "field_mouse", "badger", "squirrel", "dormouse", "little_owl"]:
 		var rig := CutoutRig.create(cid)
 		check(rig != null and rig.skeleton != null, "%s rig creates Skeleton2D" % cid)
+		check(not rig.is_greybox, "%s loads illustrated JSON rig" % cid)
 		var has_all := true
 		for bname in CutoutRig.BONES:
 			if not rig.bones.has(bname):
@@ -511,7 +519,15 @@ func _cutout_rig() -> void:
 	actor.step(1.0, gd, burrow, claimed)
 	check(actor.tea_t > 0.0 and (actor.state == "waddle" or actor.state == "sip_tea"),
 		"BurrowActor walks to tea_spot and enters sip_tea")
+	# Verify depth-sorting into non-overlapping z_index bands (>= 15 apart).
+	var actor_b := BurrowActor.create("field_mouse", gd, burrow)
+	actor.position = Vector2(200.0, 320.0)
+	actor_b.position = Vector2(205.0, 310.0)
+	BurrowActor.assign_depth_bands([actor, actor_b])
+	check(actor_b.z_index < actor.z_index and (actor.z_index - actor_b.z_index) >= 15,
+		"BurrowActor depth bands separate overlapping rigs (%d vs %d)" % [actor_b.z_index, actor.z_index])
 	actor.free()
+	actor_b.free()
 
 
 func _set_row_vals(b: MatchBoard, row: int, vals: Array) -> void:

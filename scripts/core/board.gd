@@ -456,6 +456,7 @@ func _resolve_combo_swap(a: Vector2i, b: Vector2i, cascade: int, events: Array[D
 	special[a.y][a.x] = SPECIAL_NONE
 	special[b.y][b.x] = SPECIAL_NONE
 
+	var pre_cleared := _capture_cells_visual(initial_cells)
 	var hit_cells := _apply_blast_cells(initial_cells, detonated, protected, blast_queue, stats)
 	events.append({
 		type = "combo",
@@ -464,6 +465,8 @@ func _resolve_combo_swap(a: Vector2i, b: Vector2i, cascade: int, events: Array[D
 		b = b,
 		kind = combo_kind,
 		cells = hit_cells,
+		cleared_tiles = pre_cleared,
+		post_state = _visual_snapshot(),
 	})
 	_resolve_blast_queue(cascade, blast_queue, detonated, protected, events, stats)
 
@@ -494,6 +497,15 @@ func _resolve_match_wave(groups: Array[Dictionary], a: Vector2i, b: Vector2i, ca
 	matched_cells.sort_custom(func(p1: Vector2i, p2: Vector2i) -> bool:
 		return p1.y < p2.y or (p1.y == p2.y and p1.x < p2.x)
 	)
+
+	var pre_cells: Array[Vector2i] = []
+	for cell in matched_cells:
+		if not spawn_plan.has(cell):
+			pre_cells.append(cell)
+	for jp: Vector2i in adj_jars.keys():
+		if not jp in pre_cells:
+			pre_cells.append(jp)
+	var pre_cleared := _capture_cells_visual(pre_cells)
 
 	var detonated := {}
 	var protected := {}
@@ -537,6 +549,8 @@ func _resolve_match_wave(groups: Array[Dictionary], a: Vector2i, b: Vector2i, ca
 		cells = matched_cells,
 		spawned_specials = spawned_list,
 		jars_broken = broken_jars,
+		cleared_tiles = pre_cleared,
+		post_state = _visual_snapshot(),
 	})
 
 	_resolve_blast_queue(cascade, blast_queue, detonated, protected, events, stats)
@@ -565,6 +579,11 @@ func _resolve_blast_queue(cascade: int, blast_queue: Array[Dictionary], detonate
 							if grid[r][c] == target_kind:
 								targets.append(Vector2i(c, r))
 				targets.append(origin)
+		var pre_targets: Array[Vector2i] = []
+		for tp in targets:
+			if in_bounds(tp) and not protected.has(tp):
+				pre_targets.append(tp)
+		var pre_cleared := _capture_cells_visual(pre_targets)
 		var hit := _apply_blast_cells(targets, detonated, protected, blast_queue, stats)
 		events.append({
 			type = "blasted",
@@ -572,6 +591,8 @@ func _resolve_blast_queue(cascade: int, blast_queue: Array[Dictionary], detonate
 			origin = origin,
 			special = sp_type,
 			cells = hit,
+			cleared_tiles = pre_cleared,
+			post_state = _visual_snapshot(),
 		})
 
 
@@ -607,24 +628,49 @@ func _apply_blast_cells(cells: Array[Vector2i], detonated: Dictionary, protected
 func _settle_and_refill(cascade: int, events: Array[Dictionary], stats: Dictionary) -> void:
 	var all_drops: Array[Dictionary] = []
 	var all_spawns: Array[Dictionary] = []
+	var origins: Array = []
+	for r in rows:
+		var o_row: Array[Vector2i] = []
+		for c in cols:
+			o_row.append(Vector2i(c, r) if grid[r][c] != "" else Vector2i(-1, -1))
+		origins.append(o_row)
+	var spawn_depth: Array[int] = []
+	spawn_depth.resize(cols)
+	spawn_depth.fill(0)
+
 	var max_passes := rows * cols + 8
+	var any_exited := false
 
 	for _pass in max_passes:
 		var settled_inner := true
 		for _sub in max_passes:
 			var straight := _apply_gravity()
 			if not straight.is_empty():
+				for d: Dictionary in straight:
+					var f: Vector2i = d.from
+					var t: Vector2i = d.to
+					origins[t.y][t.x] = origins[f.y][f.x]
+					origins[f.y][f.x] = Vector2i(-1, -1)
 				all_drops.append_array(straight)
 				settled_inner = false
 
 			var top_spawns := _refill_top_row()
 			if not top_spawns.is_empty():
+				for s: Dictionary in top_spawns:
+					var p: Vector2i = s.pos
+					spawn_depth[p.x] += 1
+					origins[p.y][p.x] = Vector2i(p.x, -spawn_depth[p.x])
 				all_spawns.append_array(top_spawns)
 				settled_inner = false
 				continue
 
 			var diag := _apply_diagonal_slides(cascade)
 			if not diag.is_empty():
+				for d: Dictionary in diag:
+					var f: Vector2i = d.from
+					var t: Vector2i = d.to
+					origins[t.y][t.x] = origins[f.y][f.x]
+					origins[f.y][f.x] = Vector2i(-1, -1)
 				all_drops.append_array(diag)
 				settled_inner = false
 				continue
@@ -638,6 +684,7 @@ func _settle_and_refill(cascade: int, events: Array[Dictionary], stats: Dictiona
 			if grid[rows - 1][c] == TILE_PINECONE:
 				grid[rows - 1][c] = ""
 				special[rows - 1][c] = SPECIAL_NONE
+				origins[rows - 1][c] = Vector2i(-1, -1)
 				stats.pinecones_dropped += 1
 				events.append({
 					type = "dropped_pinecone",
@@ -645,18 +692,75 @@ func _settle_and_refill(cascade: int, events: Array[Dictionary], stats: Dictiona
 					pos = Vector2i(c, rows - 1),
 				})
 				exited = true
+				any_exited = true
 		if not exited and settled_inner:
 			break
 		if not exited:
 			# Double-check nothing else can drop, slide, or spawn.
-			var any_move := not _apply_gravity().is_empty()
-			if not any_move:
+			var extra := _apply_gravity()
+			if extra.is_empty():
 				break
+			for d: Dictionary in extra:
+				var f: Vector2i = d.from
+				var t: Vector2i = d.to
+				origins[t.y][t.x] = origins[f.y][f.x]
+				origins[f.y][f.x] = Vector2i(-1, -1)
+			all_drops.append_array(extra)
 
 	if not all_drops.is_empty():
 		events.append({type = "fell", cascade = cascade, drops = all_drops})
 	if not all_spawns.is_empty():
 		events.append({type = "spawned", cascade = cascade, spawns = all_spawns})
+
+	var visual_moves: Array[Dictionary] = []
+	for r in rows:
+		for c in cols:
+			if grid[r][c] == "":
+				continue
+			var orig: Vector2i = origins[r][c]
+			var dst := Vector2i(c, r)
+			if orig != dst and orig != Vector2i(-1, -1):
+				visual_moves.append({
+					from = orig,
+					to = dst,
+					kind = grid[r][c],
+					special = special[r][c],
+				})
+	if not visual_moves.is_empty() or any_exited:
+		events.append({
+			type = "settled",
+			cascade = cascade,
+			moves = visual_moves,
+			state = _visual_snapshot(),
+		})
+
+
+func _visual_snapshot() -> Dictionary:
+	return {
+		grid = grid.duplicate(true),
+		special = special.duplicate(true),
+		dirt = dirt.duplicate(true),
+		roots = roots.duplicate(true),
+		jar = jar.duplicate(true),
+	}
+
+
+func _capture_cells_visual(cells: Array[Vector2i]) -> Array[Dictionary]:
+	var seen := {}
+	var out: Array[Dictionary] = []
+	for p: Vector2i in cells:
+		if not in_bounds(p) or seen.has(p):
+			continue
+		seen[p] = true
+		out.append({
+			pos = p,
+			kind = tile_at(p),
+			special = special_at(p),
+			was_jar = has_jar(p),
+			was_root = has_roots(p),
+			dirt_hp = dirt_at(p),
+		})
+	return out
 
 
 func _apply_gravity() -> Array[Dictionary]:

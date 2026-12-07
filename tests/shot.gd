@@ -54,6 +54,15 @@ func _run() -> void:
 	await _wait(0.4)
 	await _shot("03-match3")
 
+	# Trigger a real swap on Level 3 and capture mid-explosion/gravity action.
+	var bot := Autopilot.new(1.0, 42)
+	var mv := bot.pick_move(main.level_sim)
+	if mv.size() == 2:
+		main.match3_view._try_swap(mv[0], mv[1], 0.0)
+		await _wait(0.24)
+		await _shot("05-match3-action")
+		await _wait(0.8)
+
 	main.show_burrow()
 	main.open_more_games()
 	await _wait(0.35)
