@@ -509,6 +509,21 @@ func _cutout_rig() -> void:
 	var burrow := Burrow.create(gd.burrow)
 	var claimed := {}
 
+	var decor_ok := true
+	for item: Dictionary in gd.burrow.get("decor", []):
+		if not FileAccess.file_exists("res://art/decor/%s.png" % str(item.get("id", ""))):
+			decor_ok = false
+	for front_id in ["library_chair_front", "cellar_bench_front", "parlor_seat_front", "parlor_sofa_front"]:
+		if not FileAccess.file_exists("res://art/decor/%s.png" % front_id):
+			decor_ok = false
+	check(decor_ok, "all 24 decor sprites and 4 split front overlays exist in art/decor/")
+
+	var ui_ok := FileAccess.file_exists("res://fonts/NotoSerif-Regular.ttf") and FileAccess.file_exists("res://fonts/NotoSerif-Bold.ttf")
+	for uid in ["coin", "icon_comfort", "icon_warmth", "icon_pantry", "star_filled", "star_empty", "lock", "icon_tea", "icon_shop", "board_frame"]:
+		if not FileAccess.file_exists("res://art/ui/%s.png" % uid):
+			ui_ok = false
+	check(ui_ok, "all 9 UI icons, board_frame.png, and bundled NotoSerif fonts exist")
+
 	for cid in ["hedgehog", "field_mouse", "badger", "squirrel", "dormouse", "little_owl"]:
 		var rig := CutoutRig.create(cid)
 		check(rig != null and rig.skeleton != null, "%s rig creates Skeleton2D" % cid)

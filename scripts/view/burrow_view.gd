@@ -47,6 +47,7 @@ var _room_textures: Dictionary = {}
 var _decor_textures: Dictionary = {}
 var _clock_t := 0.0
 var _popups: Array[Dictionary] = []
+var _hearts: Array[Dictionary] = []
 var _critter_pos: Dictionary = {}  # Fallback pos map when custom actor factory isn't mounted
 var _actor_nodes: Dictionary = {}  # critter_id -> BurrowActor
 var _decor_nodes: Dictionary = {}  # iid (or iid__front) -> _DecorNode
@@ -315,6 +316,13 @@ func _process(delta: float) -> void:
 			alive_pops.append(pop)
 	_popups = alive_pops
 
+	var alive_hearts: Array[Dictionary] = []
+	for h in _hearts:
+		h.age = float(h.age) + delta
+		if float(h.age) < float(h.duration):
+			alive_hearts.append(h)
+	_hearts = alive_hearts
+
 	if _front_layer and visible:
 		_front_layer.queue_redraw()
 
@@ -351,10 +359,11 @@ func _gui_input(event: InputEvent) -> void:
 					_critter_pos[cid].hop_t = 0.65
 				if pres.ok:
 					add_popup(cpos + Vector2(0, -hit_r * 0.7), "+%d" % int(pres.coins), Look.HEARTH)
+					add_hearts(cpos + Vector2(0, -hit_r * 0.55), 3)
 					Sfx.play("pet")
 					burrow_changed.emit()
 				else:
-					add_popup(cpos + Vector2(0, -hit_r * 0.7), "<3", Look.BERRY)
+					add_hearts(cpos + Vector2(0, -hit_r * 0.55), 2)
 				queue_redraw()
 				accept_event()
 				return
@@ -382,6 +391,20 @@ func trigger_tea_celebration() -> void:
 
 func add_popup(pos: Vector2, text: String, col := Look.HEARTH) -> void:
 	_popups.append({pos = pos, text = text, color = col, age = 0.0, duration = 1.1})
+	if _front_layer:
+		_front_layer.queue_redraw()
+
+
+func add_hearts(pos: Vector2, count := 3) -> void:
+	for i in count:
+		var spread := (float(i) - float(count - 1) * 0.5) * 18.0
+		_hearts.append({
+			pos = pos + Vector2(spread, -float(i % 2) * 8.0),
+			size = 18.0 + float(i % 2) * 4.0,
+			phase = float(i) * 1.7,
+			age = -float(i) * 0.07,
+			duration = 0.95,
+		})
 	if _front_layer:
 		_front_layer.queue_redraw()
 
@@ -447,58 +470,22 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 	var rid := burrow.active_room
 	var rinfo: Dictionary = data.room_slots.get("rooms", {}).get(rid, {})
 
-	_draw_atmosphere(ci, rid, rinfo, br)
+	BurrowLight.draw_room_atmosphere(ci, rid, rinfo, br, burrow, _clock_t, _hearts)
 
 	if burrow.has_upkeep(rid):
 		var ur := _upkeep_rect(br)
 		Shapes.rrect(ci, ur, Look.PANEL, 10.0)
 		Shapes.rrect_line(ci, ur, Look.HEARTH, 10.0, 2.0)
-		var font := ThemeDB.fallback_font
+		var font := Look.font_bold()
 		ci.draw_string(font, ur.position + Vector2(12.0, 27.0), "Tidy Up +35", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Look.HEARTH)
 
-	var pop_font := ThemeDB.fallback_font
+	var pop_font := Look.font_bold()
 	for pop in _popups:
 		var t := clampf(float(pop.age) / maxf(float(pop.duration), 0.01), 0.0, 1.0)
 		var pos: Vector2 = pop.pos + Vector2(0.0, -32.0 * t)
 		var col: Color = pop.color
 		col.a = 1.0 - t
 		ci.draw_string(pop_font, pos + Vector2(-24, 0), str(pop.text), HORIZONTAL_ALIGNMENT_CENTER, 80, 18, col)
-
-
-func _draw_atmosphere(ci: CanvasItem, rid: String, rinfo: Dictionary, br: Rect2) -> void:
-	# Soft hearth / lamp glow pool when warm light fixtures are owned in this room.
-	var lit_count := 0
-	for iid in ["kitchen_hearth", "kitchen_kettle", "library_lamp", "cellar_lantern", "parlor_mantle"]:
-		if burrow.is_owned(iid):
-			for item in burrow.room_items(rid):
-				if str(item.id) == iid:
-					lit_count += 1
-					break
-	var hl: Array = rinfo.get("hearth_light", [])
-	if hl.size() >= 2:
-		var lp := br.position + Vector2(float(hl[0]) * br.size.x, float(hl[1]) * br.size.y)
-		var flicker := 0.88 + 0.12 * sin(_clock_t * 6.3) + 0.06 * cos(_clock_t * 11.7)
-		var base_alpha := (0.14 if lit_count > 0 else 0.05) * flicker
-		var r := br.size.x * (0.16 if lit_count > 0 else 0.12) * (0.97 + 0.03 * flicker)
-		Shapes.disc(ci, lp, r, Color(1.0, 0.72, 0.30, base_alpha * 0.40))
-		Shapes.disc(ci, lp, r * 0.56, Color(1.0, 0.80, 0.42, base_alpha * 0.65))
-
-	# Gently drifting warm dust motes across the cutaway interior.
-	for i in 14:
-		var fi := float(i)
-		var nx := fmod(0.18 + fi * 0.053 + _clock_t * (0.008 + fmod(fi * 0.003, 0.011)) + sin(_clock_t * 0.7 + fi) * 0.018, 0.68) + 0.14
-		var ny := 0.28 + fmod(fi * 0.11 + sin(_clock_t * 0.9 + fi * 1.4) * 0.04, 0.52)
-		var mp := br.position + Vector2(nx * br.size.x, ny * br.size.y)
-		var pulse := 0.25 + 0.20 * sin(_clock_t * 2.1 + fi * 1.9)
-		Shapes.disc(ci, mp, maxf(1.4, br.size.y * 0.0035), Color(Look.PLASTER, pulse))
-
-	# Kettle / tea steam wisps when kettle is owned or tea is active.
-	if burrow.is_owned("kitchen_kettle") and rid == "oak_kitchen":
-		var sp := br.position + Vector2(0.78 * br.size.x, 0.46 * br.size.y)
-		for w_i in 3:
-			var age := fmod(_clock_t * 0.55 + float(w_i) * 0.33, 1.0)
-			var wpos := sp + Vector2(sin(age * 6.0 + float(w_i)) * 6.0, -age * br.size.y * 0.07)
-			Shapes.disc(ci, wpos, br.size.y * (0.009 + 0.008 * age), Color(Look.PLASTER, (1.0 - age) * 0.22))
 
 
 func _draw_decor_piece(iid: String, slot_type: String, _label_name: String, slot: Dictionary, br: Rect2) -> void:

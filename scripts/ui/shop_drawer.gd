@@ -12,6 +12,7 @@ var room_id := "oak_kitchen"
 var _backdrop: ColorRect
 var _panel: PanelContainer
 var _title_lbl: Label
+var _coin_icon: TextureRect
 var _coins_lbl: Label
 var _list_box: VBoxContainer
 var _close_btn: Button
@@ -30,7 +31,7 @@ func _build_ui() -> void:
 	add_child(_backdrop)
 
 	_panel = PanelContainer.new()
-	_panel.add_theme_stylebox_override("panel", Look.make_box_style(Look.BARK, Look.HEARTH, 14, 3))
+	_panel.add_theme_stylebox_override("panel", Look.make_wood_plaque(Look.BARK, Look.HEARTH, 14, 3))
 	_backdrop.add_child(_panel)
 
 	var vbox := VBoxContainer.new()
@@ -45,14 +46,30 @@ func _build_ui() -> void:
 	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title_lbl.clip_text = true
 	_title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_title_lbl.add_theme_font_override("font", Look.font_bold())
 	_title_lbl.add_theme_color_override("font_color", Look.HEARTH)
 	_title_lbl.add_theme_font_size_override("font_size", 16 if Screen.portrait else 18)
 	header.add_child(_title_lbl)
 
+	var coin_plaque := PanelContainer.new()
+	coin_plaque.add_theme_stylebox_override("panel", Look.make_wood_plaque(Color("4c3120"), Color("a8743c"), 8, 2))
+	header.add_child(coin_plaque)
+
+	var chbox := HBoxContainer.new()
+	chbox.add_theme_constant_override("separation", 5)
+	coin_plaque.add_child(chbox)
+
+	_coin_icon = TextureRect.new()
+	_coin_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_coin_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_coin_icon.custom_minimum_size = Vector2(18, 18)
+	chbox.add_child(_coin_icon)
+
 	_coins_lbl = Label.new()
-	_coins_lbl.add_theme_color_override("font_color", Look.INK)
+	_coins_lbl.add_theme_font_override("font", Look.font_bold())
+	_coins_lbl.add_theme_color_override("font_color", Look.HEARTH)
 	_coins_lbl.add_theme_font_size_override("font_size", 16)
-	header.add_child(_coins_lbl)
+	chbox.add_child(_coins_lbl)
 
 	_close_btn = Button.new()
 	_close_btn.text = "Close"
@@ -97,7 +114,12 @@ func _rebuild_rows() -> void:
 			rname = str(r.name)
 			break
 	_title_lbl.text = "%s Decor" % rname
-	_coins_lbl.text = "Coins: %d" % burrow.coins
+	var c_tex := Look.ui_icon("coin")
+	var btn_coin := Look.ui_button_icon("coin", 16)
+	if _coin_icon:
+		_coin_icon.texture = c_tex
+		_coin_icon.visible = c_tex != null
+	_coins_lbl.text = "%d" % burrow.coins if c_tex != null else "Coins: %d" % burrow.coins
 
 	for ch in _list_box.get_children():
 		ch.queue_free()
@@ -107,14 +129,19 @@ func _rebuild_rows() -> void:
 		var iid := str(item.id)
 		var row := PanelContainer.new()
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_theme_stylebox_override("panel", Look.make_box_style(Look.PANEL, Look.PANEL_EDGE, 10, 1))
+		row.add_theme_stylebox_override("panel", Look.make_wood_plaque(Color("3b2417"), Color("78502e"), 10, 1))
 		_list_box.add_child(row)
 
 		var hbox := HBoxContainer.new()
-		hbox.add_theme_constant_override("separation", 6 if compact else 10)
+		hbox.add_theme_constant_override("separation", 8 if compact else 10)
 		row.add_child(hbox)
 
-		var thumb_sz := 34.0 if compact else 48.0
+		var thumb_sz := 40.0 if compact else 52.0
+		var thumb_box := PanelContainer.new()
+		thumb_box.add_theme_stylebox_override("panel", Look.make_parchment_plaque(8))
+		thumb_box.custom_minimum_size = Vector2(thumb_sz + 8.0, thumb_sz + 8.0)
+		hbox.add_child(thumb_box)
+
 		var tex := _thumb_for(iid)
 		if tex:
 			var tr := TextureRect.new()
@@ -122,44 +149,73 @@ func _rebuild_rows() -> void:
 			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			tr.custom_minimum_size = Vector2(thumb_sz, thumb_sz)
-			hbox.add_child(tr)
+			thumb_box.add_child(tr)
 		else:
 			var sw := ColorRect.new()
 			sw.color = BurrowView.DECOR_COLORS.get(str(item.slot), Look.HONEY)
 			sw.custom_minimum_size = Vector2(thumb_sz, thumb_sz)
-			hbox.add_child(sw)
+			thumb_box.add_child(sw)
 
 		var info := VBoxContainer.new()
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_theme_constant_override("separation", 3)
 		hbox.add_child(info)
 
 		var name_lbl := Label.new()
 		name_lbl.text = str(item.name)
 		name_lbl.clip_text = true
 		name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		name_lbl.add_theme_font_override("font", Look.font_bold())
 		name_lbl.add_theme_color_override("font_color", Look.INK)
-		name_lbl.add_theme_font_size_override("font_size", 13 if compact else Look.label_font_size(15))
+		name_lbl.add_theme_font_size_override("font_size", 14 if compact else Look.label_font_size(15))
 		info.add_child(name_lbl)
 
-		var stats_lbl := Label.new()
-		if compact:
-			stats_lbl.text = "C+%d  W+%d  P+%d" % [int(item.comfort), int(item.warmth), int(item.pantry)]
-		else:
-			stats_lbl.text = "Comfort +%d  Warmth +%d  Pantry +%d" % [int(item.comfort), int(item.warmth), int(item.pantry)]
-		stats_lbl.clip_text = true
-		stats_lbl.add_theme_color_override("font_color", Look.MUTED)
-		stats_lbl.add_theme_font_size_override("font_size", 12 if compact else 14)
-		info.add_child(stats_lbl)
+		var stats_row := HBoxContainer.new()
+		stats_row.add_theme_constant_override("separation", 8 if compact else 12)
+		info.add_child(stats_row)
+		for st in [
+			["comfort", "icon_comfort", Look.METER_COMFORT, int(item.comfort)],
+			["warmth", "icon_warmth", Look.METER_WARMTH, int(item.warmth)],
+			["pantry", "icon_pantry", Look.METER_PANTRY, int(item.pantry)],
+		]:
+			var val := int(st[3])
+			if val <= 0:
+				continue
+			var chip := HBoxContainer.new()
+			chip.add_theme_constant_override("separation", 3)
+			var st_tex := Look.ui_icon(st[1])
+			if st_tex:
+				var si := TextureRect.new()
+				si.texture = st_tex
+				si.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				si.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				si.custom_minimum_size = Vector2(15, 15)
+				chip.add_child(si)
+			else:
+				var dot := ColorRect.new()
+				dot.color = st[2]
+				dot.custom_minimum_size = Vector2(9, 9)
+				dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				chip.add_child(dot)
+			var sl := Label.new()
+			sl.text = "+%d" % val
+			sl.add_theme_color_override("font_color", Look.MUTED)
+			sl.add_theme_font_size_override("font_size", 12 if compact else 14)
+			chip.add_child(sl)
+			stats_row.add_child(chip)
 
 		var owned := burrow.is_owned(iid)
 		var can := burrow.can_buy(iid) == ""
 		var buy_btn := Button.new()
+		buy_btn.expand_icon = false
 		if owned:
 			buy_btn.text = "Owned"
 			buy_btn.disabled = true
 			Look.apply_button_style(buy_btn, false)
 		else:
-			buy_btn.text = "Buy %d" % int(item.cost)
+			buy_btn.text = "%d" % int(item.cost) if btn_coin != null else "Buy %d" % int(item.cost)
+			if btn_coin != null:
+				buy_btn.icon = btn_coin
 			buy_btn.disabled = not can
 			Look.apply_button_style(buy_btn, can)
 			buy_btn.pressed.connect(func() -> void: _on_buy(iid))

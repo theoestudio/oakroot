@@ -25,7 +25,7 @@ func _build_ui() -> void:
 	add_child(_backdrop)
 
 	_panel = PanelContainer.new()
-	_panel.add_theme_stylebox_override("panel", Look.make_box_style(Look.BARK, Look.HEARTH, 14, 3))
+	_panel.add_theme_stylebox_override("panel", Look.make_wood_plaque(Look.BARK, Look.HEARTH, 14, 3))
 	_backdrop.add_child(_panel)
 
 	var vbox := VBoxContainer.new()
@@ -39,6 +39,7 @@ func _build_ui() -> void:
 	var title := Label.new()
 	title.text = "More from Twinspear"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_override("font", Look.font_bold())
 	title.add_theme_color_override("font_color", Look.HEARTH)
 	title.add_theme_font_size_override("font_size", 18)
 	header.add_child(title)
@@ -115,6 +116,7 @@ func _rebuild_rows() -> void:
 
 		var t_lbl := Label.new()
 		t_lbl.text = str(g.title)
+		t_lbl.add_theme_font_override("font", Look.font_bold())
 		t_lbl.add_theme_color_override("font_color", Look.INK)
 		t_lbl.add_theme_font_size_override("font_size", Look.label_font_size(15))
 		info.add_child(t_lbl)

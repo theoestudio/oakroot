@@ -35,11 +35,34 @@ func _shot(shot_name: String) -> void:
 
 func _run() -> void:
 	await _wait(0.8)
-	# Grant coins and furnish Oak Root Kitchen with 3 starter pieces so the room looks lived-in.
+	var args := OS.get_cmdline_user_args()
+	if args.size() > 1 and args[1] == "rooms":
+		main.burrow.coins = 20000
+		for rid in ["oak_kitchen", "trunk_library", "cellar_pantry", "winter_parlor"]:
+			for item in main.burrow.room_items(rid):
+				main.burrow.buy(str(item.id))
+		for pair in [
+			["oak_kitchen", "room-01-kitchen"],
+			["trunk_library", "room-02-library"],
+			["cellar_pantry", "room-03-cellar"],
+			["winter_parlor", "room-04-parlor"],
+		]:
+			main.burrow.active_room = pair[0]
+			main.burrow_view.refresh()
+			main.burrow_hud.refresh()
+			await _wait(0.45)
+			await _shot(pair[1])
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
+		get_tree().quit()
+		return
+
+	# Grant coins and furnish Oak Root Kitchen with starter pieces so the room looks lived-in.
 	main.burrow.coins = 500
 	main.burrow.buy("kitchen_hearth")
 	main.burrow.buy("kitchen_rug")
 	main.burrow.buy("kitchen_table")
+	main.burrow.buy("kitchen_shelf")
 	main.show_burrow()
 	await _wait(0.5)
 	await _shot("01-burrow")

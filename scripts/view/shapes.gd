@@ -26,6 +26,7 @@ const ARC_STEP := 0.15
 
 static var _discs := {}  # size -> texture
 static var _rings := {}  # Vector2i(size, width in quarter texels) -> texture
+static var _glows := {}  # size -> soft radial falloff texture
 # Scratch arrays for draw_primitive, filled in place for each quad.
 static var _pts := PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 static var _cols := PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE])
@@ -50,6 +51,22 @@ static func ellipse(ci: CanvasItem, c: Vector2, rx: float, ry: float, color: Col
 	var s := _size_for(maxf(rx, ry))
 	var k := (s / 2.0) / (s / 2.0 - 1.0)
 	ci.draw_texture_rect(_disc_tex(s), Rect2(c.x - rx * k, c.y - ry * k, rx * k * 2.0, ry * k * 2.0), false, color)
+
+
+## A soft radial falloff light glow (alpha peaks at center and feathers to 0 at radius r).
+static func glow(ci: CanvasItem, c: Vector2, r: float, color: Color) -> void:
+	if r <= 0.0:
+		return
+	var s := _size_for(r)
+	ci.draw_texture_rect(_glow_tex(s), Rect2(c.x - r, c.y - r, r * 2.0, r * 2.0), false, color)
+
+
+## A soft elliptical falloff light glow (for floor bounce pools).
+static func glow_ellipse(ci: CanvasItem, c: Vector2, rx: float, ry: float, color: Color) -> void:
+	if rx <= 0.0 or ry <= 0.0:
+		return
+	var s := _size_for(maxf(rx, ry))
+	ci.draw_texture_rect(_glow_tex(s), Rect2(c.x - rx, c.y - ry, rx * 2.0, ry * 2.0), false, color)
 
 
 ## A circle's outline: a band `width` wide centered on radius r, as draw_arc draws it.
@@ -319,6 +336,15 @@ static func _disc_tex(s: int) -> Texture2D:
 		var rim := h - 1.0
 		t = _radial(s, [[0.0, 1.0], [(rim - 0.5) / h, 1.0], [(rim + 0.5) / h, 0.0]])
 		_discs[s] = t
+	return t
+
+
+## Soft multi-stop radial falloff light texture, fading smoothly to 0 at edge.
+static func _glow_tex(s: int) -> Texture2D:
+	var t: Texture2D = _glows.get(s)
+	if t == null:
+		t = _radial(s, [[0.0, 1.0], [0.22, 0.58], [0.55, 0.16], [0.85, 0.03], [1.0, 0.0]])
+		_glows[s] = t
 	return t
 
 

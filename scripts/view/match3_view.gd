@@ -24,6 +24,7 @@ var sim: LevelSim
 var instant_mode := false
 
 var _textures: Dictionary = {}
+var _board_frame_tex: Texture2D
 var _selected := Vector2i(-1, -1)
 var _pressing := false
 var _drag_cell := Vector2i(-1, -1)
@@ -66,6 +67,9 @@ func _load_textures() -> void:
 		var path := "res://art/tiles/%s.png" % n
 		if ResourceLoader.exists(path):
 			_textures[n] = load(path)
+	var frame_path := "res://art/ui/board_frame.png"
+	if ResourceLoader.exists(frame_path):
+		_board_frame_tex = load(frame_path)
 
 
 func bind_sim(p_sim: LevelSim) -> void:
@@ -577,13 +581,14 @@ func _draw() -> void:
 			if entry is Dictionary:
 				crack_map[(entry as Dictionary).pos] = float(active_step.age) / POP_CRACK_AT
 
-	# 1. Board background parchment, dirt layers, and stationary tiles.
+	# 1. Board background parchment, warm cell bevels, dirt layers, and stationary tiles.
 	for r in b.rows:
 		for c in b.cols:
 			var p := Vector2i(c, r)
 			var cell_rect := Rect2(br.position + Vector2(c * ts + 2.0, r * ts + 2.0), Vector2(ts - 4.0, ts - 4.0))
 			var bg := Look.PARCHMENT_A if (r + c) % 2 == 0 else Look.PARCHMENT_B
 			Shapes.rrect(self, cell_rect, bg, 6.0)
+			Shapes.rrect_line(self, cell_rect, Color(0.68, 0.54, 0.36, 0.42), 6.0, 1.0)
 
 			var dirt_hp := int(st.dirt[r][c])
 			if dirt_hp > 0:
@@ -637,6 +642,11 @@ func _draw() -> void:
 	if b.in_bounds(_selected):
 		var sr := Rect2(br.position + Vector2(_selected.x * ts + 3.0, _selected.y * ts + 3.0), Vector2(ts - 6.0, ts - 6.0))
 		Shapes.rrect_line(self, sr, Look.HEARTH, 8.0, 3.5)
+
+	if _board_frame_tex:
+		var fpad := br.size.x * 0.158
+		var frame_rect := Rect2(br.position - Vector2(fpad, fpad), br.size + Vector2(fpad * 2.0, fpad * 2.0))
+		draw_texture_rect(_board_frame_tex, frame_rect, false)
 
 	# 4. Blast rings, line beams, colorful crumbs, and spinning cracked tile chunks (tumble off-screen).
 	_draw_fx(br, ts)
@@ -705,6 +715,7 @@ func _draw_cell_piece(cell_rect: Rect2, ts: float, st: Dictionary, p: Vector2i, 
 
 func _draw_piece_direct(rect: Rect2, ts: float, kind: String, sp: String, extra_scale: Vector2) -> void:
 	var icon_rect := _scaled_aniso(rect, extra_scale)
+	Shapes.ellipse(self, icon_rect.get_center() + Vector2(0.0, ts * 0.27), ts * 0.25, ts * 0.08, Color(0.16, 0.09, 0.04, 0.16))
 	if sp == MatchBoard.SPECIAL_ACORN:
 		var pulse := 1.0 + 0.04 * sin(_pulse_t * 5.0 + rect.position.x * 0.05)
 		var pr := _scaled_rect(icon_rect, pulse)

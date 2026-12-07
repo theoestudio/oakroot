@@ -43,7 +43,12 @@ func _load_icons() -> void:
 
 func _build_ui() -> void:
 	_top_panel = PanelContainer.new()
-	_top_panel.add_theme_stylebox_override("panel", Look.make_box_style(Look.PANEL, Look.PANEL_EDGE, 0, 0))
+	var top_sb := Look.make_wood_plaque(Color("2b1b12"), Color("8b5d34"), 0, 0)
+	top_sb.border_width_bottom = 2
+	top_sb.shadow_size = 0
+	top_sb.content_margin_top = 5
+	top_sb.content_margin_bottom = 5
+	_top_panel.add_theme_stylebox_override("panel", top_sb)
 	add_child(_top_panel)
 
 	var top_hbox := HBoxContainer.new()
@@ -57,18 +62,31 @@ func _build_ui() -> void:
 	_back_btn.pressed.connect(func() -> void: back_pressed.emit())
 	top_hbox.add_child(_back_btn)
 
+	# Carved wood Moves plaque matching mockup's prominent counter box.
+	var moves_plaque := PanelContainer.new()
+	moves_plaque.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	moves_plaque.add_theme_stylebox_override("panel", Look.make_wood_plaque(Color("4c3120"), Color("a8743c"), 10, 2))
+	top_hbox.add_child(moves_plaque)
+
 	_moves_lbl = Label.new()
+	_moves_lbl.add_theme_font_override("font", Look.font_bold())
 	_moves_lbl.add_theme_color_override("font_color", Look.HEARTH)
 	_moves_lbl.add_theme_font_size_override("font_size", Look.label_font_size(18))
-	top_hbox.add_child(_moves_lbl)
+	moves_plaque.add_child(_moves_lbl)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_hbox.add_child(spacer)
 
+	# Parchment Goals plaque matching mockup's warm cream goal bar.
+	var goal_plaque := PanelContainer.new()
+	goal_plaque.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	goal_plaque.add_theme_stylebox_override("panel", Look.make_parchment_plaque(10))
+	top_hbox.add_child(goal_plaque)
+
 	_goals_box = HBoxContainer.new()
-	_goals_box.add_theme_constant_override("separation", 12)
-	top_hbox.add_child(_goals_box)
+	_goals_box.add_theme_constant_override("separation", 14)
+	goal_plaque.add_child(_goals_box)
 
 	var spacer2 := Control.new()
 	spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -91,7 +109,10 @@ func _build_ui() -> void:
 	top_hbox.add_child(_sound_btn)
 
 	_bottom_panel = PanelContainer.new()
-	_bottom_panel.add_theme_stylebox_override("panel", Look.make_box_style(Look.PANEL, Look.PANEL_EDGE, 0, 0))
+	var bot_sb := Look.make_wood_plaque(Color("2b1b12"), Color("8b5d34"), 0, 0)
+	bot_sb.border_width_top = 2
+	bot_sb.shadow_size = 0
+	_bottom_panel.add_theme_stylebox_override("panel", bot_sb)
 	add_child(_bottom_panel)
 
 	_bottom_lbl = Label.new()
@@ -108,7 +129,7 @@ func _build_ui() -> void:
 	add_child(_modal_bg)
 
 	_modal_panel = PanelContainer.new()
-	_modal_panel.add_theme_stylebox_override("panel", Look.make_box_style(Look.BARK, Look.HEARTH, 16, 3))
+	_modal_panel.add_theme_stylebox_override("panel", Look.make_wood_plaque(Look.BARK, Look.HEARTH, 16, 3))
 	_modal_bg.add_child(_modal_panel)
 
 	var mvbox := VBoxContainer.new()
@@ -117,6 +138,7 @@ func _build_ui() -> void:
 
 	_modal_title = Label.new()
 	_modal_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_modal_title.add_theme_font_override("font", Look.font_bold())
 	_modal_title.add_theme_color_override("font_color", Look.HEARTH)
 	_modal_title.add_theme_font_size_override("font_size", Look.label_font_size(24))
 	mvbox.add_child(_modal_title)
@@ -158,11 +180,11 @@ func refresh() -> void:
 	if _layout_btn:
 		_layout_btn.text = "View" if Look.is_portrait else Screen.label()
 	if _sound_btn:
-		_sound_btn.text = "Sfx: On" if Sfx.sound_on else "Sfx: Off"
+		_sound_btn.text = ("Sfx" if Sfx.sound_on else "Mute") if Look.is_portrait else ("Sfx: On" if Sfx.sound_on else "Sfx: Off")
 	if not sim:
 		return
 
-	_moves_lbl.text = "Moves: %d" % sim.moves_left
+	_moves_lbl.text = "%d" % sim.moves_left if Look.is_portrait else "Moves: %d" % sim.moves_left
 	var lname := str(sim.level_def.get("name", "Burrow Board"))
 	if Look.is_portrait:
 		_bottom_lbl.text = "Level %d: %s" % [sim.level_num, lname]
@@ -181,12 +203,14 @@ func refresh() -> void:
 			tr.texture = _goal_icons[icon_id]
 			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			tr.custom_minimum_size = Vector2(26, 26)
+			tr.custom_minimum_size = Vector2(28, 28)
 			chip.add_child(tr)
+		var rem := maxi(int(gs.target) - int(gs.current), 0)
 		var lbl := Label.new()
-		lbl.text = "Done" if gs.done else "%d/%d" % [int(gs.current), int(gs.target)]
-		lbl.add_theme_color_override("font_color", Look.GOOD if gs.done else Look.INK)
-		lbl.add_theme_font_size_override("font_size", Look.label_font_size(15))
+		lbl.text = "Done" if gs.done else "%d" % rem
+		lbl.add_theme_font_override("font", Look.font_bold())
+		lbl.add_theme_color_override("font_color", Color("336629") if gs.done else Look.INK_DARK)
+		lbl.add_theme_font_size_override("font_size", Look.label_font_size(16))
 		chip.add_child(lbl)
 		_goals_box.add_child(chip)
 

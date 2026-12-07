@@ -36,9 +36,11 @@ func _ready() -> void:
 	add_child(_ui_layer)
 
 	_burrow_root = Control.new()
+	_burrow_root.theme = Look.build_theme()
 	_ui_layer.add_child(_burrow_root)
 
 	_match3_root = Control.new()
+	_match3_root.theme = Look.build_theme()
 	_match3_root.visible = false
 	_ui_layer.add_child(_match3_root)
 
@@ -47,6 +49,7 @@ func _ready() -> void:
 	add_child(_overlay_layer)
 
 	_overlay_root = Control.new()
+	_overlay_root.theme = Look.build_theme()
 	_overlay_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_layer.add_child(_overlay_root)
 
