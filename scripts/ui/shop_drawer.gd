@@ -28,6 +28,7 @@ var _scroll: ScrollContainer
 var _list_grid: GridContainer
 var _close_btn: Button
 var _thumbs: Dictionary = {}
+var _name_lbls: Array[Label] = []
 var _last_cols := 0
 var _last_compact := false
 
@@ -46,7 +47,7 @@ func _input(event: InputEvent) -> void:
 
 func _build_ui() -> void:
 	_backdrop = ColorRect.new()
-	_backdrop.color = Color(0.08, 0.04, 0.02, 0.72)
+	_backdrop.color = Color(0.08, 0.04, 0.02, 0.84)
 	_backdrop.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			var mb: InputEventMouseButton = ev
@@ -205,7 +206,8 @@ func _rebuild_rows() -> void:
 	if not burrow or not data or not _list_grid:
 		return
 	var rname := burrow.room_name(room_id)
-	_title_lbl.text = rname if Look.is_portrait else ("%s Decor" % rname)
+	var short_rname := str(BurrowHud.ROOM_SHORT.get(room_id, rname))
+	_title_lbl.text = ("%s Decor" % short_rname) if Look.is_portrait else ("%s Decor" % rname)
 	var c_tex := Look.ui_icon("coin")
 	var btn_coin := Look.ui_button_icon("coin", 16)
 	if _coin_icon:
@@ -217,6 +219,7 @@ func _rebuild_rows() -> void:
 	for ch in _list_grid.get_children():
 		_list_grid.remove_child(ch)
 		ch.queue_free()
+	_name_lbls.clear()
 
 	var lp := _layout_params()
 	var cols := int(lp.cols)
@@ -287,6 +290,7 @@ func _rebuild_rows() -> void:
 		name_lbl.add_theme_color_override("font_color", Look.INK)
 		name_lbl.add_theme_font_size_override("font_size", 14 if compact else Look.label_font_size(15))
 		info.add_child(name_lbl)
+		_name_lbls.append(name_lbl)
 
 		var stats_row := HBoxContainer.new()
 		stats_row.add_theme_constant_override("separation", 6 if compact else 12)
@@ -448,14 +452,36 @@ func relayout() -> void:
 		else:
 			pw = maxf(280.0, sz.x - 16.0)
 			max_ph = maxf(220.0, sz.y - 24.0)
+		var hint_w := maxf(120.0, pw - 56.0)
 		if _prog_hint_lbl:
-			_prog_hint_lbl.custom_minimum_size = Vector2(maxf(120.0, pw - 56.0), 0.0)
+			_prog_hint_lbl.custom_minimum_size = Vector2(hint_w, 0.0)
+		var hint_h := Look.font_regular().get_multiline_string_size(_prog_hint_lbl.text, HORIZONTAL_ALIGNMENT_LEFT, hint_w, 13).y if _prog_hint_lbl else 18.0
+		var prog_h := ceilf(hint_h) + 38.0
+		var scroll_inner_w := pw - 48.0 - float(maxi(0, cols - 1)) * 10.0
+		var col_w := maxf(120.0, scroll_inner_w / float(maxi(1, cols)))
+		var name_w := maxf(84.0, col_w - (176.0 if compact else 204.0))
+		var thumb_box_h := 58.0 if compact else 68.0
+		var nfs := 14 if compact else Look.label_font_size(15)
+		var bold_f := Look.font_bold()
+		var card_heights: Array[float] = []
+		for nlbl in _name_lbls:
+			if is_instance_valid(nlbl):
+				nlbl.custom_minimum_size.x = name_w
+				var nh := ceilf(bold_f.get_multiline_string_size(nlbl.text, HORIZONTAL_ALIGNMENT_LEFT, name_w, nfs).y)
+				var card_h := maxf(thumb_box_h, maxf(nh + 24.0, 44.0)) + 20.0
+				card_heights.append(card_h)
+		var col_count := maxi(1, cols)
+		var row_count := ceili(float(card_heights.size()) / float(col_count))
 		var grid_h := 0.0
-		if _list_grid:
-			_list_grid.reset_size()
-			grid_h = _list_grid.get_combined_minimum_size().y + 6.0
+		for ri in row_count:
+			var row_h := 0.0
+			for ci in col_count:
+				var idx := ri * col_count + ci
+				if idx < card_heights.size():
+					row_h = maxf(row_h, card_heights[idx])
+			grid_h += row_h
+		grid_h += float(maxi(0, row_count - 1)) * 8.0 + 10.0
 		var header_h := _header_row.get_combined_minimum_size().y if _header_row else 44.0
-		var prog_h := _prog_panel.get_combined_minimum_size().y if _prog_panel else 52.0
 		var overhead := header_h + prog_h + 44.0
 		var want_scroll_h := clampf(grid_h, 110.0, maxf(110.0, max_ph - overhead))
 		if _scroll:

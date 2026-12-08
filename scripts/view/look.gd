@@ -127,7 +127,7 @@ static func build_theme() -> Theme:
 static func plan(view: Vector2, portrait: bool) -> void:
 	view_size = view
 	is_portrait = portrait
-	is_short_landscape = (not portrait) and (view.y < 500.0 or view.x < 860.0)
+	is_short_landscape = (not portrait) and (view.y < 500.0 or view.x < 920.0)
 	safe_bottom = 20.0 if portrait else 0.0
 	scale_k = clampf(minf(view.x, view.y) / 560.0, 0.88, 1.04)
 
@@ -156,14 +156,14 @@ static func plan(view: Vector2, portrait: bool) -> void:
 			bh = max_bh
 			bw = bh * target_aspect
 		var min_by := hud_rect.end.y + 104.0
-		var max_by := maxf(min_by, bottom_rect.position.y - bh - 142.0)
-		var slack := maxf(0.0, stage_h - (bh + 248.0))
-		var by := clampf(min_by + minf(64.0, slack * 0.36), min_by, max_by)
+		var max_by := maxf(min_by, bottom_rect.position.y - bh - 180.0)
+		var slack := maxf(0.0, stage_h - (bh + 284.0))
+		var by := clampf(min_by + minf(76.0, slack * 0.34), min_by, max_by)
 		burrow_rect = Rect2(Vector2(stage_rect.position.x + (stage_w - bw) * 0.5, by), Vector2(bw, bh))
 
 		# Match-3 portrait: 2-row header (nav + moves/goals), large >=44px board, slim footer above safe area.
 		var m_hud_h := 114.0
-		var m_bot_h := 48.0 + safe_bottom
+		var m_bot_h := 54.0 + safe_bottom
 		match3_hud_rect = Rect2(Vector2.ZERO, Vector2(view.x, m_hud_h))
 		match3_bottom_rect = Rect2(Vector2(0.0, view.y - m_bot_h), Vector2(view.x, m_bot_h))
 		match3_rail_left = Rect2()

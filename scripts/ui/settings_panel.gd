@@ -43,7 +43,7 @@ func _input(event: InputEvent) -> void:
 
 func _build_ui() -> void:
 	_backdrop = ColorRect.new()
-	_backdrop.color = Color(0.08, 0.04, 0.02, 0.74)
+	_backdrop.color = Color(0.08, 0.04, 0.02, 0.84)
 	_backdrop.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			var mb: InputEventMouseButton = ev

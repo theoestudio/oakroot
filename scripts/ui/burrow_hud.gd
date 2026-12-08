@@ -192,7 +192,7 @@ func _build_ui() -> void:
 		var key: String = m[0]
 		var mbox := HBoxContainer.new()
 		mbox.add_theme_constant_override("separation", 4)
-		mbox.custom_minimum_size.y = 40.0
+		mbox.custom_minimum_size.y = 44.0
 		mbox.tooltip_text = "%s (Click for details)" % m[1]
 		mbox.mouse_filter = Control.MOUSE_FILTER_STOP
 		mbox.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -592,11 +592,12 @@ func refresh() -> void:
 	var compact_rooms := portrait or sz.x < 1080.0
 	var lock_tex := Look.ui_button_icon("lock", 12 if portrait else 14)
 	var port_tab_w := floorf((minf(sz.x - 16.0, 420.0) - 22.0 - 18.0) / 4.0) if portrait else 0.0
-	var desk_room_w := 82.0 if mid_desk else 94.0
+	var desk_room_w := 72.0 if sz.x < 1080.0 else 84.0
 
 	if _rail_room_lbl:
 		var show_desk_room := (not portrait) and (not rail) and sz.x >= 960.0
 		_rail_room_lbl.visible = rail or show_desk_room
+		_rail_room_lbl.custom_minimum_size.x = 188.0 if (show_desk_room and sz.x >= 1120.0) else 0.0
 		var full_rname := str(ROOM_META.get(burrow.active_room, "Oakroot Burrow"))
 		var next_locked := burrow.next_locked_room()
 		var room_tip := full_rname
@@ -604,7 +605,7 @@ func refresh() -> void:
 			room_tip += " - Earn %d stars in %s for %s" % [int(next_locked.req_stars), str(next_locked.prev_room_name), str(next_locked.room_name)]
 		_rail_room_lbl.tooltip_text = room_tip
 		_rail_room_lbl.text = full_rname
-		_rail_room_lbl.add_theme_font_size_override("font_size", Look.label_font_size(16 if rail else 13))
+		_rail_room_lbl.add_theme_font_size_override("font_size", Look.label_font_size(16 if rail else (13 if sz.x < 1080.0 else 14)))
 
 	for rid in ROOM_ORDER:
 		var btn: Button = _room_btns[rid]
@@ -628,20 +629,17 @@ func refresh() -> void:
 				content_box.visible = true
 			if tlbl:
 				tlbl.text = ("! " + base_txt) if (not active and has_upkeep_here) else base_txt
-				tlbl.add_theme_font_size_override("font_size", Look.label_font_size(13 if (portrait or rail) else 14))
+				tlbl.add_theme_font_size_override("font_size", Look.label_font_size(13 if (portrait or rail or sz.x < 1080.0) else 14))
 				tlbl.add_theme_color_override("font_color", Look.INK_DARK if active else (Look.HEARTH if has_upkeep_here else Look.INK))
 			if pip_pill:
-				if active:
-					var active_pill := StyleBoxFlat.new()
-					active_pill.bg_color = Color("2b190e")
-					active_pill.set_corner_radius_all(6)
-					active_pill.content_margin_left = 5
-					active_pill.content_margin_right = 5
-					active_pill.content_margin_top = 1
-					active_pill.content_margin_bottom = 1
-					pip_pill.add_theme_stylebox_override("panel", active_pill)
-				else:
-					pip_pill.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+				var pip_sb := StyleBoxFlat.new()
+				pip_sb.bg_color = Color("2b190e") if active else Color(0.11, 0.06, 0.03, 0.52)
+				pip_sb.set_corner_radius_all(6)
+				pip_sb.content_margin_left = 5
+				pip_sb.content_margin_right = 5
+				pip_sb.content_margin_top = 1
+				pip_sb.content_margin_bottom = 1
+				pip_pill.add_theme_stylebox_override("panel", pip_sb)
 			if pips_box:
 				pips_box.visible = has_star_tex
 				if has_star_tex:
@@ -697,7 +695,7 @@ func refresh() -> void:
 		var shop_txt := ""
 		var shop_col := Look.INK
 		if aff_count > 0:
-			shop_txt = ("Shop %d" % aff_count) if narrow_rail else (("Shop (%d)" % aff_count) if short_act else ("Decor Shop (%d)" % aff_count))
+			shop_txt = ("Shop %d" % aff_count) if (narrow_rail or portrait) else (("Shop (%d)" % aff_count) if short_act else ("Decor Shop (%d)" % aff_count))
 			shop_col = Look.HEARTH
 		else:
 			shop_txt = "Shop" if short_act else "Decor Shop"
@@ -740,7 +738,7 @@ func refresh() -> void:
 		Look.apply_button_style(_play_btn, true, action_compact)
 		var short_play := portrait or rail
 		if resume_level > 0:
-			_play_btn.text = ("Lv %d" % resume_level) if narrow_rail else ("Resume Lv %d" % resume_level if short_play else "Resume Level %d" % resume_level)
+			_play_btn.text = ("Lv %d" % resume_level) if narrow_rail else (("Resume %d" % resume_level) if portrait else (("Resume Lv %d" % resume_level) if rail else ("Resume Level %d" % resume_level)))
 		else:
 			_play_btn.text = ("Lv %d" % burrow.current_level) if narrow_rail else ("Play Lv %d" % burrow.current_level if short_play else "Play Level %d" % burrow.current_level)
 		_play_btn.custom_minimum_size = Vector2(0.0, 44.0) if (portrait or rail) else Vector2(168.0 if mid_desk else 220.0, 44.0)
@@ -765,7 +763,7 @@ func _refresh_tea_button() -> void:
 	_last_tea_sec = sec
 	var tea_coins := int(data.burrow.get("economy", {}).get("tea_coins", 25)) if data else 25
 	var tea_ic := Look.ui_button_icon("icon_tea", 18)
-	var tea_fs := Look.label_font_size(14 if (portrait or rail) else 15)
+	var tea_fs := Look.label_font_size(13 if (portrait and Screen.view.x < 380.0) else (14 if (portrait or rail) else 15))
 	var tea_txt := ""
 	var tea_col := Look.INK
 	if sec <= 0:
@@ -856,13 +854,24 @@ func _position_portrait_cards() -> void:
 	_portrait_banner.size = Vector2(card_w, bh)
 	_portrait_banner.position = Vector2(card_x, maxf(Look.hud_rect.end.y + 8.0, Look.burrow_rect.position.y - bh - 10.0))
 
+	var upkeep_vis := _upkeep_btn != null and _upkeep_btn.visible
+	var compact_card := sz.y < 700.0 and upkeep_vis
+	var card_sb := _portrait_card.get_theme_stylebox("panel")
+	if card_sb is StyleBoxFlat:
+		var vm := 7.0 if compact_card else 12.0
+		card_sb.content_margin_top = vm
+		card_sb.content_margin_bottom = vm
+	if _portrait_card_vbox:
+		_portrait_card_vbox.add_theme_constant_override("separation", 3 if compact_card else 5)
+	if _portrait_companions_lbl:
+		_portrait_companions_lbl.add_theme_font_size_override("font_size", Look.label_font_size(13 if compact_card else 14))
 	if _portrait_hint_lbl:
+		_portrait_hint_lbl.add_theme_font_size_override("font_size", Look.label_font_size(12 if compact_card else 13))
 		_portrait_hint_lbl.custom_minimum_size = Vector2(card_w - 28.0, 0.0)
 	_portrait_card.custom_minimum_size = Vector2(card_w, 0.0)
 	_portrait_card.reset_size()
-	var upkeep_vis := _upkeep_btn != null and _upkeep_btn.visible
 	var avail_below := maxf(96.0, Look.bottom_rect.position.y - Look.burrow_rect.end.y - (70.0 if upkeep_vis else 18.0))
-	var ch := minf(maxf(96.0, _portrait_card.get_combined_minimum_size().y), avail_below)
+	var ch := minf(maxf(92.0, _portrait_card.get_combined_minimum_size().y), avail_below)
 	_portrait_card.size = Vector2(card_w, ch)
 	_portrait_card.position = Vector2(card_x, Look.burrow_rect.end.y + 10.0)
 
@@ -939,7 +948,7 @@ func relayout() -> void:
 		_meters_panel.visible = not portrait
 		if _top_row2:
 			_top_row2.visible = false
-		var bar_w := 36.0 if rail else (40.0 if sz.x < 1080.0 else 48.0)
+		var bar_w := 36.0 if rail else (30.0 if sz.x < 1080.0 else 42.0)
 		for pb: ProgressBar in _meter_bars.values():
 			pb.custom_minimum_size = Vector2(bar_w, 13.0)
 
@@ -1011,20 +1020,20 @@ func relayout() -> void:
 		_bottom_panel.size = Look.bottom_rect.size
 		var bot_sb := _bottom_panel.get_theme_stylebox("panel")
 		if bot_sb:
-			bot_sb.content_margin_top = 6
-			bot_sb.content_margin_bottom = 6 + roundi(Look.safe_bottom)
+			bot_sb.content_margin_top = 5
+			bot_sb.content_margin_bottom = 5 + roundi(Look.safe_bottom)
 			var bmx := 6 if portrait else 10
 			bot_sb.content_margin_left = bmx
 			bot_sb.content_margin_right = bmx
 	if _bottom_hbox:
-		_bottom_hbox.add_theme_constant_override("separation", 8 if portrait else 10)
+		_bottom_hbox.add_theme_constant_override("separation", 6 if (portrait and sz.x <= 410.0) else (8 if portrait else 10))
 		_bottom_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
 
 	if _portrait_banner and _portrait_card:
 		_portrait_banner.visible = portrait
 		_portrait_card.visible = portrait
 
-	var fs := Look.label_font_size(14 if (portrait or rail) else 15)
+	var fs := Look.label_font_size(13 if (portrait and sz.x < 380.0) else (14 if (portrait or rail) else 15))
 	if _coins_lbl:
 		_coins_lbl.add_theme_font_size_override("font_size", Look.label_font_size(16))
 	if _stars_fallback_lbl:
