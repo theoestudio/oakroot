@@ -169,12 +169,6 @@ func _build_ui() -> void:
 	_settings_btn.pressed.connect(func() -> void: settings_pressed.emit())
 	_top_row1.add_child(_settings_btn)
 
-	_rail_btns_box = HBoxContainer.new()
-	_rail_btns_box.add_theme_constant_override("separation", 6)
-	_rail_btns_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	_rail_btns_box.visible = false
-	_right_rail_vbox.add_child(_rail_btns_box)
-
 	_bottom_panel = PanelContainer.new()
 	_bottom_panel.add_theme_stylebox_override("panel", Look.make_bar_style(true, false))
 	add_child(_bottom_panel)
@@ -217,6 +211,12 @@ func _build_ui() -> void:
 	_right_rail_vbox.add_theme_constant_override("separation", 8)
 	_right_rail_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	_right_rail_panel.add_child(_right_rail_vbox)
+
+	_rail_btns_box = HBoxContainer.new()
+	_rail_btns_box.add_theme_constant_override("separation", 6)
+	_rail_btns_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_rail_btns_box.visible = false
+	_right_rail_vbox.add_child(_rail_btns_box)
 
 	# Win / Loss overlay modal.
 	_modal_bg = ColorRect.new()
@@ -389,7 +389,6 @@ func _render_goal_chips(statuses: Array) -> void:
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			tr.custom_minimum_size = Vector2(icon_sz, icon_sz)
 			chip.add_child(tr)
-		var rem := maxi(int(gs.target) - int(gs.current), 0)
 		var lbl := Label.new()
 		lbl.text = "Done" if bool(gs.done) else "%d" % rem
 		lbl.add_theme_font_override("font", Look.font_bold())
