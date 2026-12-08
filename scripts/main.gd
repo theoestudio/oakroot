@@ -111,12 +111,26 @@ func _mount_screens() -> void:
 	match3_view = Match3View.new()
 	_match3_root.add_child(match3_view)
 	match3_view.move_resolved.connect(on_level_move_resolved)
+	match3_view.hud_updated.connect(func(moves_left: int, goal_states: Array) -> void:
+		if match3_hud:
+			match3_hud.set_live_status(moves_left, goal_states)
+	)
+	match3_view.board_notice.connect(func(msg: String) -> void:
+		if toast_banner and mode == "match3":
+			toast_banner.show_toast(msg, 2.5)
+	)
 
 	match3_hud = Match3Hud.new()
 	match3_hud.z_index = 220
 	_match3_root.add_child(match3_hud)
 	match3_hud.back_pressed.connect(show_burrow)
 	match3_hud.retry_pressed.connect(func() -> void:
+		start_level(level_sim.level_num if level_sim else burrow.current_level)
+	)
+	match3_hud.next_level_pressed.connect(func() -> void:
+		start_level(burrow.current_level)
+	)
+	match3_hud.restart_pressed.connect(func() -> void:
 		start_level(level_sim.level_num if level_sim else burrow.current_level)
 	)
 
@@ -207,9 +221,12 @@ func show_burrow() -> void:
 	mode = "burrow"
 	_burrow_root.visible = true
 	_match3_root.visible = false
+	if toast_banner:
+		toast_banner.hide_banner()
 	if burrow_view:
 		burrow_view.refresh()
 	if burrow_hud:
+		burrow_hud.set_resume_level(saved_level_num())
 		burrow_hud.refresh()
 
 
@@ -251,6 +268,7 @@ func on_level_move_resolved(res: Dictionary) -> void:
 		var reward := burrow.record_level_win(level_sim.level_num, level_sim.moves_left)
 		clear_level_progress()
 		save_all()
+		Sfx.play("win")
 		if match3_hud:
 			match3_hud.show_win(reward)
 	elif level_sim and level_sim.lost:
@@ -259,7 +277,7 @@ func on_level_move_resolved(res: Dictionary) -> void:
 			match3_hud.show_loss()
 	else:
 		save_level_progress()
-	if res.get("ok", false):
+	if res.get("ok", false) and match3_view and match3_view.instant_mode:
 		Sfx.play("match" if res.get("cleared", 0) > 0 else "swap")
 
 
@@ -295,6 +313,11 @@ func clear_level_progress() -> void:
 	var p := ProjectSettings.globalize_path(_level_save_path())
 	if FileAccess.file_exists(_level_save_path()):
 		DirAccess.remove_absolute(p)
+
+
+func saved_level_num() -> int:
+	var sim := _load_level_progress()
+	return sim.level_num if sim else 0
 
 
 func _load_level_progress() -> LevelSim:

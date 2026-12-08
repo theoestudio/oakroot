@@ -175,6 +175,56 @@ func _all_goals_done() -> bool:
 	return true
 
 
+func has_pinecone_goal() -> bool:
+	for g in goals:
+		if str(g.type) == "drop_pinecone":
+			return true
+	return board != null and board.count_pinecones() > 0
+
+
+func remaining_goals_summary() -> String:
+	var parts: Array[String] = []
+	for gs in goal_status():
+		if bool(gs.done):
+			continue
+		var rem := maxi(int(gs.target) - int(gs.current), 0)
+		if rem <= 0:
+			continue
+		parts.append("%d %s" % [rem, _goal_noun(gs, rem)])
+	if parts.is_empty():
+		return ""
+	return "%s left" % ", ".join(parts)
+
+
+static func _goal_noun(gs: Dictionary, count: int) -> String:
+	var plural := count != 1
+	match str(gs.type):
+		"clear_dirt":
+			return "Dirt"
+		"break_jars":
+			return "Jam Jars" if plural else "Jam Jar"
+		"drop_pinecone":
+			return "Pinecones" if plural else "Pinecone"
+		"collect_tile":
+			match str(gs.tile):
+				"acorn":
+					return "Acorns" if plural else "Acorn"
+				"blackberry":
+					return "Blackberries" if plural else "Blackberry"
+				"honeycomb":
+					return "Honeycombs" if plural else "Honeycomb"
+				"button":
+					return "Buttons" if plural else "Button"
+				"teacup":
+					return "Teacups" if plural else "Teacup"
+				"lavender":
+					return "Lavenders" if plural else "Lavender"
+				var other:
+					var cap := other.capitalize()
+					return cap + "s" if plural else cap
+	return "Goals" if plural else "Goal"
+
+
 func to_dict() -> Dictionary:
 	return {
 		level_num = level_num,

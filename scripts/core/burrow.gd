@@ -233,7 +233,10 @@ func record_level_win(level_num: int, moves_left: int, coin_reward := -1) -> Dic
 	var econ: Dictionary = catalog.get("economy", {})
 	var base := int(econ.get("base_win_coins", 120))
 	var per_move := int(econ.get("move_bonus_coins", 12))
-	var gained := coin_reward if coin_reward >= 0 else base + maxi(moves_left, 0) * per_move
+	var clamped_moves := maxi(moves_left, 0)
+	var base_coins := coin_reward if coin_reward >= 0 else base
+	var move_bonus := 0 if coin_reward >= 0 else clamped_moves * per_move
+	var gained := base_coins + move_bonus
 	coins += gained
 	levels_cleared += 1
 	if level_num >= current_level:
@@ -248,10 +251,15 @@ func record_level_win(level_num: int, moves_left: int, coin_reward := -1) -> Dic
 
 	return {
 		coins_earned = gained,
+		base_coins = base_coins,
+		move_bonus = move_bonus,
+		moves_left = clamped_moves,
 		coins = coins,
 		current_level = current_level,
 		levels_cleared = levels_cleared,
 		upkeep_room = upkeep_triggered,
+		upkeep_room_name = room_name(upkeep_triggered) if upkeep_triggered != "" else "",
+		upkeep_coins = int(econ.get("upkeep_coins", 35)),
 	}
 
 

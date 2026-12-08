@@ -435,8 +435,12 @@ func _burrow() -> void:
 	check(b.can_buy("library_chair") == "room locked", "blocks purchases in locked rooms")
 
 	# Buy all 6 kitchen items after earning level coins; verify 2-star unlock of trunk_library and 3-star 100/100/100 meters.
-	b.record_level_win(1, 5)
-	b.record_level_win(2, 4)
+	var w1 := b.record_level_win(1, 5)
+	check(int(w1.base_coins) == 120 and int(w1.move_bonus) == 60 and int(w1.moves_left) == 5 and int(w1.coins_earned) == 180,
+		"record_level_win returns exact base_coins + move_bonus breakdown")
+	var w2 := b.record_level_win(2, 4)
+	check(str(w2.upkeep_room) == "oak_kitchen" and str(w2.upkeep_room_name) == "Oak Root Kitchen" and int(w2.upkeep_coins) > 0,
+		"record_level_win reports upkeep_room_name when upkeep triggers")
 	b.record_level_win(3, 6)
 	b.record_level_win(4, 3)
 	check(b.has_upkeep("oak_kitchen"), "upkeep triggers every 2 cleared levels")
@@ -547,6 +551,13 @@ func _level_sim_and_autopilot() -> void:
 				won_any = true
 				break
 		check(won_any, "Autopilot beats level %d (%s) cleanly" % [lvl, str(ldef.get("name", ""))])
+
+	check(not LevelSim.create(gd.get_level(1), 11).has_pinecone_goal(), "Level 1 does not trigger pinecone exit arrows")
+	check(LevelSim.create(gd.get_level(4), 11).has_pinecone_goal(), "Level 4 triggers pinecone exit arrows")
+	var s3 := LevelSim.create(gd.get_level(3), 12)
+	check(s3.remaining_goals_summary().contains("Jam Jar"), "remaining_goals_summary reports unfinished Jam Jar goals")
+	s3.progress.jars_broken = 99
+	check(s3.remaining_goals_summary() == "", "remaining_goals_summary returns empty string when goals done")
 
 	# Round-trip save/resume mid-level.
 	var s := LevelSim.create(gd.get_level(2), 42)
@@ -670,6 +681,13 @@ func _responsive_layout() -> void:
 	Look.plan(Vector2(360, 640), true)
 	check(Look.tile_size >= 44.0 and Look.burrow_rect.position.y >= Look.hud_rect.end.y + 100.0,
 		"360x640 minimum portrait preserves >= 44px tiles (%.1f) and room banner space" % Look.tile_size)
+
+	Look.plan(Vector2(1280, 720), false)
+	var frame_h_desktop := Look.board_rect.size.y / (1.0 - 0.154 - 0.154)
+	var frame_top_desktop := Look.board_rect.position.y - frame_h_desktop * 0.154
+	var frame_bot_desktop := frame_top_desktop + frame_h_desktop
+	check(frame_top_desktop >= Look.match3_hud_rect.end.y and frame_bot_desktop <= Look.match3_bottom_rect.position.y,
+		"1280x720 desktop oak-root frame fits inside top/bottom HUD clearance (%.1f..%.1f)" % [frame_top_desktop, frame_bot_desktop])
 
 	Look.plan(Vector2(996, 560), false)
 	check(not Look.is_short_landscape and not Look.match3_rail_mode and Look.tile_size >= 44.0,

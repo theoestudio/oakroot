@@ -8,8 +8,8 @@ const BG_TOP := Color("1a100b")
 const BARK := Color("3d281c")
 const OUTLINE := Color("2a1d15")
 const PLASTER := Color("f3e6cc")
-const PARCHMENT_A := Color("f3e6cc")
-const PARCHMENT_B := Color("e6d4b5")
+const PARCHMENT_A := Color("e4d0aa")
+const PARCHMENT_B := Color("d7bf94")
 const HEARTH := Color("e6a84c")
 const SAGE := Color("6f8a5b")
 const BLACKBERRY := Color("5c3566")
@@ -168,7 +168,7 @@ static func plan(view: Vector2, portrait: bool) -> void:
 		match3_rail_right = Rect2()
 
 		var m_stage_h := maxf(200.0, match3_bottom_rect.position.y - match3_hud_rect.end.y - 16.0)
-		var side := maxf(180.0, minf(view.x - 42.0, (m_stage_h - 8.0) / 1.32))
+		var side := maxf(180.0, minf(view.x - 42.0, maxf(315.0, (m_stage_h - 8.0) / 1.44)))
 		board_rect = Rect2(
 			Vector2((view.x - side) * 0.5, match3_hud_rect.end.y + 8.0 + (m_stage_h - side) * 0.5),
 			Vector2(side, side)
@@ -239,12 +239,12 @@ static func plan(view: Vector2, portrait: bool) -> void:
 		)
 
 		match3_hud_rect = Rect2(Vector2.ZERO, Vector2(view.x, 62.0))
-		match3_bottom_rect = Rect2(Vector2(0.0, view.y - 46.0), Vector2(view.x, 46.0))
+		match3_bottom_rect = Rect2(Vector2(0.0, view.y - 54.0), Vector2(view.x, 54.0))
 		match3_rail_left = Rect2()
 		match3_rail_right = Rect2()
 
 		var m_stage_h := maxf(200.0, match3_bottom_rect.position.y - match3_hud_rect.end.y - 16.0)
-		var side := maxf(180.0, minf((stage_w - 6.0) / 1.32, (m_stage_h - 6.0) / 1.32))
+		var side := maxf(180.0, minf((stage_w - 6.0) / 1.44, maxf(315.0, (m_stage_h - 6.0) / 1.44)))
 		board_rect = Rect2(
 			Vector2(pad + (stage_w - side) * 0.5, match3_hud_rect.end.y + 8.0 + (m_stage_h - side) * 0.5),
 			Vector2(side, side)

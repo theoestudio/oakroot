@@ -28,6 +28,7 @@ const ROOM_ORDER: Array[String] = ["oak_kitchen", "trunk_library", "cellar_pantr
 
 var data: GameData
 var burrow: Burrow
+var resume_level := 0
 
 var _top_panel: PanelContainer
 var _bottom_panel: PanelContainer
@@ -392,6 +393,13 @@ func bind(p_data: GameData, p_burrow: Burrow) -> void:
 	refresh()
 
 
+func set_resume_level(lvl: int) -> void:
+	var next_val := maxi(0, lvl)
+	if resume_level != next_val:
+		resume_level = next_val
+		refresh()
+
+
 func _reparent(ctrl: Control, target: Node) -> void:
 	if not ctrl or not target:
 		return
@@ -494,7 +502,11 @@ func refresh() -> void:
 		_more_btn.text = "More" if (portrait or rail) else "More Games"
 	if _play_btn:
 		Look.apply_button_style(_play_btn, true, action_compact)
-		_play_btn.text = "Play Lv %d" % burrow.current_level if ((portrait and sz.x < 390.0) or rail) else "Play Level %d" % burrow.current_level
+		var short_play := (portrait and sz.x < 390.0) or rail
+		if resume_level > 0:
+			_play_btn.text = "Resume Lv %d" % resume_level if short_play else "Resume Level %d" % resume_level
+		else:
+			_play_btn.text = "Play Lv %d" % burrow.current_level if short_play else "Play Level %d" % burrow.current_level
 
 	if portrait:
 		_refresh_portrait_cards(m)

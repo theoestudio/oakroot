@@ -78,10 +78,11 @@
       "margin": 4
     },
     "roots": {
-      "source": "specials_sheet.png",
-      "rect": [732, 408, 316, 316],
+      "source": "roots_repaint.png",
+      "rect": [60, 68, 892, 850],
+      "extra_scale": 0.37,
       "mode": "flood",
-      "clear_holes": {"tol": 20.0, "max_chroma": 20.0, "min_area": 18},
+      "clear_holes": {"tol": 22.0, "max_chroma": 22.0, "min_area": 18},
       "margin": 4
     },
     "jam_jar": {
