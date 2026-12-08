@@ -10,6 +10,7 @@ var mode := "burrow"  # "burrow" | "match3"
 var save_path := "user://save.json"
 
 var _bg_rect: ColorRect
+var _bg_tex: TextureRect
 var _ui_layer: CanvasLayer
 var _overlay_layer: CanvasLayer
 var _burrow_root: Control
@@ -22,6 +23,7 @@ var shop_drawer: ShopDrawer
 var match3_view: Match3View
 var match3_hud: Match3Hud
 var more_games_panel: MoreGamesPanel
+var settings_panel: SettingsPanel
 var toast_banner: ToastBanner
 
 
@@ -32,6 +34,15 @@ func _ready() -> void:
 	_bg_rect = ColorRect.new()
 	_bg_rect.color = Look.BG
 	add_child(_bg_rect)
+
+	var bg_tex := Look.ui_icon("woodland_bg")
+	if bg_tex:
+		_bg_tex = TextureRect.new()
+		_bg_tex.texture = bg_tex
+		_bg_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_bg_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		_bg_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_bg_tex)
 
 	_ui_layer = CanvasLayer.new()
 	add_child(_ui_layer)
@@ -107,6 +118,14 @@ func _mount_screens() -> void:
 	burrow_hud.upkeep_pressed.connect(_on_upkeep_pressed)
 	burrow_hud.play_pressed.connect(resume_or_start_level)
 	burrow_hud.more_pressed.connect(open_more_games)
+	burrow_hud.settings_pressed.connect(func() -> void:
+		if settings_panel:
+			settings_panel.open_panel(false)
+	)
+	burrow_hud.meter_tapped.connect(func(msg: String) -> void:
+		if toast_banner:
+			toast_banner.show_toast(msg, 2.8)
+	)
 
 	match3_view = Match3View.new()
 	_match3_root.add_child(match3_view)
@@ -124,6 +143,10 @@ func _mount_screens() -> void:
 	match3_hud.z_index = 220
 	_match3_root.add_child(match3_hud)
 	match3_hud.back_pressed.connect(show_burrow)
+	match3_hud.settings_pressed.connect(func() -> void:
+		if settings_panel:
+			settings_panel.open_panel(true)
+	)
 	match3_hud.retry_pressed.connect(func() -> void:
 		start_level(level_sim.level_num if level_sim else burrow.current_level)
 	)
@@ -138,9 +161,20 @@ func _mount_screens() -> void:
 	_overlay_root.add_child(shop_drawer)
 	shop_drawer.bind(data, burrow)
 	shop_drawer.item_purchased.connect(_on_item_purchased)
+	shop_drawer.purchase_blocked.connect(func(msg: String) -> void:
+		if toast_banner:
+			toast_banner.show_toast(msg, 2.4)
+	)
 
 	more_games_panel = MoreGamesPanel.new()
 	_overlay_root.add_child(more_games_panel)
+
+	settings_panel = SettingsPanel.new()
+	_overlay_root.add_child(settings_panel)
+	settings_panel.restart_pressed.connect(func() -> void:
+		if match3_hud:
+			match3_hud.request_restart()
+	)
 
 	toast_banner = ToastBanner.new()
 	toast_banner.z_index = 50
@@ -197,6 +231,9 @@ func _on_screen_changed() -> void:
 	if _bg_rect:
 		_bg_rect.position = Vector2.ZERO
 		_bg_rect.size = sz
+	if _bg_tex:
+		_bg_tex.position = Vector2.ZERO
+		_bg_tex.size = sz
 	for root in [_burrow_root, _match3_root, _overlay_root]:
 		if root:
 			root.position = Vector2.ZERO
@@ -213,6 +250,8 @@ func _on_screen_changed() -> void:
 		match3_hud.relayout()
 	if more_games_panel:
 		more_games_panel.relayout()
+	if settings_panel:
+		settings_panel.relayout()
 	if toast_banner:
 		toast_banner.relayout()
 
@@ -253,6 +292,8 @@ func _enter_match3(sim: LevelSim) -> void:
 	_match3_root.visible = true
 	if shop_drawer and shop_drawer.visible:
 		shop_drawer.close()
+	if settings_panel and settings_panel.visible:
+		settings_panel.close()
 	if toast_banner:
 		toast_banner.hide_banner()
 	if match3_view:

@@ -584,10 +584,18 @@ func _cutout_rig() -> void:
 	check(decor_ok, "all 24 decor sprites and 4 split front overlays exist in art/decor/")
 
 	var ui_ok := FileAccess.file_exists("res://fonts/NotoSerif-Regular.ttf") and FileAccess.file_exists("res://fonts/NotoSerif-Bold.ttf")
-	for uid in ["coin", "icon_comfort", "icon_warmth", "icon_pantry", "star_filled", "star_empty", "lock", "icon_tea", "icon_shop", "board_frame"]:
+	for uid in [
+		"coin", "icon_comfort", "icon_warmth", "icon_pantry",
+		"star_filled", "star_empty", "lock", "icon_tea", "icon_shop",
+		"icon_gear", "icon_external", "woodland_bg",
+		"panel_wood", "panel_parchment", "btn_wood", "btn_gold", "board_frame",
+	]:
 		if not FileAccess.file_exists("res://art/ui/%s.png" % uid):
 			ui_ok = false
-	check(ui_ok, "all 9 UI icons, board_frame.png, and bundled NotoSerif fonts exist")
+	check(ui_ok, "all UI icons, 9-slice chrome, woodland backdrop, board_frame.png, and fonts exist")
+	check(Look.make_inset_plaque() != null and Look.make_bar_style(false, true) != null \
+		and Look.make_wood_plaque() != null and Look.make_parchment_plaque() != null,
+		"Look UI style helpers return valid StyleBox instances cleanly")
 
 	for cid in ["hedgehog", "field_mouse", "badger", "squirrel", "dormouse", "little_owl"]:
 		var rig := CutoutRig.create(cid)

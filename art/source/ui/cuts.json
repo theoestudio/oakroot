@@ -15,7 +15,9 @@
       "margin": 4
     },
     "icon_warmth": {
-      "rect": [842, 54, 204, 202],
+      "source": "icons_repaint.png",
+      "rect": [74, 40, 365, 434],
+      "extra_scale": 0.50,
       "mode": "flood",
       "margin": 4
     },
@@ -30,9 +32,55 @@
       "margin": 4
     },
     "star_empty": {
-      "rect": [838, 281, 213, 207],
+      "source": "icons_repaint.png",
+      "rect": [555, 48, 427, 418],
+      "extra_scale": 0.52,
       "mode": "flood",
       "margin": 4
+    },
+    "icon_gear": {
+      "source": "icons_repaint.png",
+      "rect": [41, 553, 430, 430],
+      "extra_scale": 0.52,
+      "mode": "flood",
+      "clear_holes": {"tol": 22.0, "max_chroma": 20.0, "min_area": 30},
+      "margin": 4
+    },
+    "icon_external": {
+      "source": "icons_repaint.png",
+      "rect": [585, 577, 366, 373],
+      "extra_scale": 0.56,
+      "mode": "flood",
+      "clear_holes": {"tol": 22.0, "max_chroma": 20.0, "min_area": 30},
+      "margin": 4
+    },
+    "panel_wood": {
+      "source": "chrome_sheet.png",
+      "rect": [50, 92, 555, 298],
+      "extra_scale": 0.72,
+      "mode": "flood",
+      "margin": 2
+    },
+    "panel_parchment": {
+      "source": "chrome_sheet.png",
+      "rect": [660, 92, 555, 298],
+      "extra_scale": 0.72,
+      "mode": "flood",
+      "margin": 2
+    },
+    "btn_wood": {
+      "source": "chrome_sheet.png",
+      "rect": [48, 459, 556, 298],
+      "extra_scale": 0.66,
+      "mode": "flood",
+      "margin": 2
+    },
+    "btn_gold": {
+      "source": "chrome_sheet.png",
+      "rect": [660, 458, 556, 299],
+      "extra_scale": 0.66,
+      "mode": "flood",
+      "margin": 2
     },
     "lock": {
       "rect": [350, 510, 170, 212],

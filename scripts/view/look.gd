@@ -58,6 +58,7 @@ static var _font_bold: Font
 static var _theme: Theme
 static var _ui_icons: Dictionary = {}
 static var _btn_styles: Dictionary = {}
+static var _nine_bases: Dictionary = {}
 
 
 static func font_regular() -> Font:
@@ -239,7 +240,7 @@ static func plan(view: Vector2, portrait: bool) -> void:
 		)
 
 		match3_hud_rect = Rect2(Vector2.ZERO, Vector2(view.x, 62.0))
-		match3_bottom_rect = Rect2(Vector2(0.0, view.y - 54.0), Vector2(view.x, 54.0))
+		match3_bottom_rect = Rect2(Vector2(0.0, view.y - 46.0), Vector2(view.x, 46.0))
 		match3_rail_left = Rect2()
 		match3_rail_right = Rect2()
 
@@ -256,7 +257,69 @@ static func label_font_size(base := 16) -> int:
 	return maxi(12, roundi(float(base) * scale_k))
 
 
-static func make_wood_plaque(bg := Color("432b1d"), edge := Color("8b5d34"), radius := 10, border_w := 2) -> StyleBoxFlat:
+static func _make_nine_slice(tex_name: String, margin_h := 20.0, margin_v := 16.0, tint := Color.WHITE, pad_x := 14.0, pad_y := 8.0) -> StyleBoxTexture:
+	var tex: Texture2D = null
+	if _nine_bases.has(tex_name):
+		tex = _nine_bases[tex_name]
+	else:
+		tex = ui_icon(tex_name)
+		_nine_bases[tex_name] = tex
+	if tex == null:
+		return null
+	var sb := StyleBoxTexture.new()
+	sb.texture = tex
+	var safe_mh := minf(margin_h, float(tex.get_width()) * 0.32)
+	var safe_mv := minf(margin_v, float(tex.get_height()) * 0.34)
+	sb.texture_margin_left = safe_mh
+	sb.texture_margin_right = safe_mh
+	sb.texture_margin_top = safe_mv
+	sb.texture_margin_bottom = safe_mv
+	sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	sb.modulate_color = tint
+	sb.content_margin_left = pad_x
+	sb.content_margin_right = pad_x
+	sb.content_margin_top = pad_y
+	sb.content_margin_bottom = pad_y + 1.0
+	return sb
+
+
+static func make_bar_style(border_top := false, border_bottom := false) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("26170f")
+	sb.border_color = Color("9a6938")
+	sb.border_width_top = 2 if border_top else 0
+	sb.border_width_bottom = 2 if border_bottom else 0
+	sb.shadow_size = 0
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	return sb
+
+
+static func make_inset_plaque(bg := Color("1c1009"), edge := Color("694528"), radius := 10) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = edge
+	sb.border_width_top = 2
+	sb.border_width_left = 2
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.set_corner_radius_all(radius)
+	sb.shadow_size = 0
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	return sb
+
+
+static func make_wood_plaque(bg := Color("432b1d"), edge := Color("8b5d34"), radius := 10, border_w := 2) -> StyleBox:
+	if radius > 0:
+		var nine := _make_nine_slice("panel_wood", 26.0, 22.0, Color.WHITE, 16.0, 12.0)
+		if nine:
+			return nine
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = edge
@@ -275,7 +338,11 @@ static func make_wood_plaque(bg := Color("432b1d"), edge := Color("8b5d34"), rad
 	return sb
 
 
-static func make_parchment_plaque(radius := 10) -> StyleBoxFlat:
+static func make_parchment_plaque(radius := 10) -> StyleBox:
+	if radius > 0:
+		var nine := _make_nine_slice("panel_parchment", 24.0, 18.0, Color.WHITE, 16.0, 10.0)
+		if nine:
+			return nine
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color("efe0c2")
 	sb.border_color = Color("6b4428")
@@ -292,6 +359,50 @@ static func make_parchment_plaque(radius := 10) -> StyleBoxFlat:
 	sb.content_margin_top = 4
 	sb.content_margin_bottom = 5
 	return sb
+
+
+static func make_thumb_frame(radius := 8) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("f1e3c7")
+	sb.border_color = Color("7a502d")
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(radius)
+	sb.content_margin_left = 4
+	sb.content_margin_right = 4
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	return sb
+
+
+static func apply_scrollbar_theme(scroll: ScrollContainer) -> void:
+	if not scroll:
+		return
+	var vbar := scroll.get_v_scroll_bar()
+	if not vbar:
+		return
+	vbar.custom_minimum_size.x = 10.0
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color("1a0f09")
+	track.set_corner_radius_all(4)
+	track.content_margin_left = 2
+	track.content_margin_right = 2
+	var grab := StyleBoxFlat.new()
+	grab.bg_color = Color("8b5d34")
+	grab.border_color = Color("c48a46")
+	grab.set_border_width_all(1)
+	grab.set_corner_radius_all(5)
+	var grab_hov := StyleBoxFlat.new()
+	grab_hov.bg_color = Color("b87d3c")
+	grab_hov.border_color = HEARTH
+	grab_hov.set_border_width_all(1)
+	grab_hov.set_corner_radius_all(5)
+	var grab_press := StyleBoxFlat.new()
+	grab_press.bg_color = HEARTH
+	grab_press.set_corner_radius_all(5)
+	vbar.add_theme_stylebox_override("scroll", track)
+	vbar.add_theme_stylebox_override("grabber", grab)
+	vbar.add_theme_stylebox_override("grabber_highlight", grab_hov)
+	vbar.add_theme_stylebox_override("grabber_pressed", grab_press)
 
 
 static func make_box_style(bg: Color, border := PANEL_EDGE, radius := 10, border_w := 2) -> StyleBoxFlat:
@@ -312,39 +423,64 @@ static func _button_style_set(kind: String, compact: bool) -> Dictionary:
 	if _btn_styles.has(key):
 		return _btn_styles[key]
 
-	var pad_h := 6 if compact else 10
+	var pad_h := 11 if compact else 16
 	var set_dict: Dictionary = {}
-	match kind:
-		"prim":
-			var bg := BTN_PRIMARY
-			var hov := BTN_PRIMARY_HOVER
-			var edge := Color("593718")
-			set_dict = {
-				normal = make_wood_plaque(bg, edge, 10, 2),
-				hover = make_wood_plaque(hov, HEARTH, 10, 2),
-				pressed = make_wood_plaque(hov.darkened(0.14), HEARTH, 10, 2),
-				disabled = make_wood_plaque(Color(bg, 0.45), Color(edge, 0.42), 10, 1),
-			}
-		"lock":
-			set_dict = {
-				normal = make_wood_plaque(Color(Color("342117"), 0.78), Color(Color("6e4a2d"), 0.72), 10, 1),
-				hover = make_wood_plaque(Color(Color("452d1f"), 0.88), Color(Color("9a6a3d"), 0.85), 10, 1),
-				pressed = make_wood_plaque(Color(Color("2b1b12"), 0.90), HEARTH, 10, 1),
-				disabled = make_wood_plaque(Color(Color("342117"), 0.78), Color(Color("6e4a2d"), 0.72), 10, 1),
-			}
-		_:
-			var bg := Color("543726")
-			var hov := Color("6b4630")
-			var edge := Color("96663a")
-			set_dict = {
-				normal = make_wood_plaque(bg, edge, 10, 2),
-				hover = make_wood_plaque(hov, HEARTH, 10, 2),
-				pressed = make_wood_plaque(hov.darkened(0.14), HEARTH, 10, 2),
-				disabled = make_wood_plaque(Color(bg, 0.45), Color(edge, 0.42), 10, 1),
-			}
+	var has_tex := ui_icon("btn_gold") != null and ui_icon("btn_wood") != null
+	if has_tex:
+		match kind:
+			"prim":
+				set_dict = {
+					normal = _make_nine_slice("btn_gold", 20.0, 16.0, Color.WHITE, pad_h, 6.0),
+					hover = _make_nine_slice("btn_gold", 20.0, 16.0, Color(1.10, 1.07, 1.02), pad_h, 6.0),
+					pressed = _make_nine_slice("btn_gold", 20.0, 16.0, Color(0.84, 0.80, 0.74), pad_h, 6.0),
+					disabled = _make_nine_slice("btn_gold", 20.0, 16.0, Color(0.62, 0.56, 0.50, 0.58), pad_h, 6.0),
+				}
+			"lock":
+				set_dict = {
+					normal = _make_nine_slice("btn_wood", 20.0, 16.0, Color(0.68, 0.62, 0.58, 0.88), pad_h, 6.0),
+					hover = _make_nine_slice("btn_wood", 20.0, 16.0, Color(0.86, 0.80, 0.74, 0.96), pad_h, 6.0),
+					pressed = _make_nine_slice("btn_wood", 20.0, 16.0, Color(0.56, 0.50, 0.46, 0.92), pad_h, 6.0),
+					disabled = _make_nine_slice("btn_wood", 20.0, 16.0, Color(0.55, 0.50, 0.46, 0.65), pad_h, 6.0),
+				}
+			_:
+				set_dict = {
+					normal = _make_nine_slice("btn_wood", 20.0, 16.0, Color.WHITE, pad_h, 6.0),
+					hover = _make_nine_slice("btn_wood", 20.0, 16.0, Color(1.12, 1.09, 1.04), pad_h, 6.0),
+					pressed = _make_nine_slice("btn_wood", 20.0, 16.0, Color(0.84, 0.80, 0.76), pad_h, 6.0),
+					disabled = _make_nine_slice("btn_wood", 20.0, 16.0, Color(0.60, 0.56, 0.52, 0.58), pad_h, 6.0),
+				}
+	else:
+		match kind:
+			"prim":
+				var bg := BTN_PRIMARY
+				var hov := BTN_PRIMARY_HOVER
+				var edge := Color("593718")
+				set_dict = {
+					normal = _flat_btn(bg, edge, 10, 2),
+					hover = _flat_btn(hov, HEARTH, 10, 2),
+					pressed = _flat_btn(hov.darkened(0.14), HEARTH, 10, 2),
+					disabled = _flat_btn(Color(bg, 0.45), Color(edge, 0.42), 10, 1),
+				}
+			"lock":
+				set_dict = {
+					normal = _flat_btn(Color(Color("342117"), 0.78), Color(Color("6e4a2d"), 0.72), 10, 1),
+					hover = _flat_btn(Color(Color("452d1f"), 0.88), Color(Color("9a6a3d"), 0.85), 10, 1),
+					pressed = _flat_btn(Color(Color("2b1b12"), 0.90), HEARTH, 10, 1),
+					disabled = _flat_btn(Color(Color("342117"), 0.78), Color(Color("6e4a2d"), 0.72), 10, 1),
+				}
+			_:
+				var bg := Color("543726")
+				var hov := Color("6b4630")
+				var edge := Color("96663a")
+				set_dict = {
+					normal = _flat_btn(bg, edge, 10, 2),
+					hover = _flat_btn(hov, HEARTH, 10, 2),
+					pressed = _flat_btn(hov.darkened(0.14), HEARTH, 10, 2),
+					disabled = _flat_btn(Color(bg, 0.45), Color(edge, 0.42), 10, 1),
+				}
 
 	for sb_name: String in set_dict.keys():
-		var sb: StyleBoxFlat = set_dict[sb_name]
+		var sb: StyleBox = set_dict[sb_name]
 		sb.content_margin_left = pad_h
 		sb.content_margin_right = pad_h
 		sb.content_margin_top = 6
@@ -352,6 +488,21 @@ static func _button_style_set(kind: String, compact: bool) -> Dictionary:
 
 	_btn_styles[key] = set_dict
 	return set_dict
+
+
+static func _flat_btn(bg: Color, edge: Color, radius := 10, border_w := 2) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = edge
+	sb.border_width_left = border_w
+	sb.border_width_right = border_w
+	sb.border_width_top = border_w
+	sb.border_width_bottom = border_w + 1
+	sb.set_corner_radius_all(radius)
+	sb.shadow_color = Color(0.05, 0.02, 0.01, 0.40)
+	sb.shadow_size = 3
+	sb.shadow_offset = Vector2(0, 2)
+	return sb
 
 
 static func apply_button_style(btn: Button, primary := false, compact := false) -> void:

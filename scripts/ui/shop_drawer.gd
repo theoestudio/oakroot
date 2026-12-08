@@ -3,6 +3,7 @@ extends Control
 ## Scrollable decor catalog drawer for purchasing furniture in the active burrow room.
 
 signal item_purchased(res: Dictionary)
+signal purchase_blocked(message: String)
 signal closed
 
 var data: GameData
@@ -14,6 +15,13 @@ var _panel: PanelContainer
 var _title_lbl: Label
 var _coin_icon: TextureRect
 var _coins_lbl: Label
+var _prog_panel: PanelContainer
+var _prog_hbox: HBoxContainer
+var _prog_vbox: VBoxContainer
+var _prog_stars: Array[TextureRect] = []
+var _prog_stat_lbls: Dictionary = {}
+var _prog_stat_icons: Dictionary = {}
+var _prog_hint_lbl: Label
 var _scroll: ScrollContainer
 var _list_grid: GridContainer
 var _close_btn: Button
@@ -69,7 +77,7 @@ func _build_ui() -> void:
 	header.add_child(_title_lbl)
 
 	var coin_plaque := PanelContainer.new()
-	coin_plaque.add_theme_stylebox_override("panel", Look.make_wood_plaque(Color("4c3120"), Color("a8743c"), 8, 2))
+	coin_plaque.add_theme_stylebox_override("panel", Look.make_inset_plaque())
 	header.add_child(coin_plaque)
 
 	var chbox := HBoxContainer.new()
@@ -94,9 +102,59 @@ func _build_ui() -> void:
 	_close_btn.pressed.connect(close)
 	header.add_child(_close_btn)
 
+	_prog_panel = PanelContainer.new()
+	_prog_panel.add_theme_stylebox_override("panel", Look.make_inset_plaque(Color("22140c"), Color("6b4528"), 10))
+	vbox.add_child(_prog_panel)
+
+	_prog_vbox = VBoxContainer.new()
+	_prog_vbox.add_theme_constant_override("separation", 4)
+	_prog_panel.add_child(_prog_vbox)
+
+	_prog_hbox = HBoxContainer.new()
+	_prog_hbox.add_theme_constant_override("separation", 10)
+	_prog_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	_prog_vbox.add_child(_prog_hbox)
+
+	var stars_row := HBoxContainer.new()
+	stars_row.add_theme_constant_override("separation", 2)
+	_prog_hbox.add_child(stars_row)
+	for _si in 3:
+		var sr := TextureRect.new()
+		sr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		sr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		sr.custom_minimum_size = Vector2(16, 16)
+		stars_row.add_child(sr)
+		_prog_stars.append(sr)
+
+	for mkey in [["comfort", "icon_comfort"], ["warmth", "icon_warmth"], ["pantry", "icon_pantry"]]:
+		var mchip := HBoxContainer.new()
+		mchip.add_theme_constant_override("separation", 3)
+		var mi := TextureRect.new()
+		mi.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		mi.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		mi.custom_minimum_size = Vector2(15, 15)
+		mchip.add_child(mi)
+		_prog_stat_icons[mkey[0]] = mi
+		var ml := Label.new()
+		ml.add_theme_font_override("font", Look.font_bold())
+		ml.add_theme_color_override("font_color", Look.INK)
+		ml.add_theme_font_size_override("font_size", 13)
+		mchip.add_child(ml)
+		_prog_stat_lbls[mkey[0]] = ml
+		_prog_hbox.add_child(mchip)
+
+	_prog_hint_lbl = Label.new()
+	_prog_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_prog_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_prog_hint_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_prog_hint_lbl.add_theme_color_override("font_color", Look.MUTED)
+	_prog_hint_lbl.add_theme_font_size_override("font_size", 13)
+	_prog_vbox.add_child(_prog_hint_lbl)
+
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	Look.apply_scrollbar_theme(_scroll)
 	vbox.add_child(_scroll)
 
 	_list_grid = GridContainer.new()
@@ -141,6 +199,7 @@ func _rebuild_rows() -> void:
 		_coin_icon.texture = c_tex
 		_coin_icon.visible = c_tex != null
 	_coins_lbl.text = "%d" % burrow.coins if c_tex != null else "Coins: %d" % burrow.coins
+	_refresh_room_progress()
 
 	for ch in _list_grid.get_children():
 		_list_grid.remove_child(ch)
@@ -153,17 +212,30 @@ func _rebuild_rows() -> void:
 	_last_compact = compact
 	_list_grid.columns = cols
 
-	var thumb_sb := Look.make_parchment_plaque(8)
-	thumb_sb.content_margin_left = 4
-	thumb_sb.content_margin_right = 4
-	thumb_sb.content_margin_top = 4
-	thumb_sb.content_margin_bottom = 4
+	var thumb_sb := Look.make_thumb_frame(8)
+	var card_sb := Look.make_wood_plaque(Color("3b2417"), Color("78502e"), 10, 1)
+	card_sb.content_margin_left = 12
+	card_sb.content_margin_right = 12
+	card_sb.content_margin_top = 8
+	card_sb.content_margin_bottom = 8
 
-	for item in burrow.room_items(room_id):
+	var raw_items := burrow.room_items(room_id)
+	var sorted_entries: Array[Dictionary] = []
+	for idx in raw_items.size():
+		var it: Dictionary = raw_items[idx]
+		var it_id := str(it.id)
+		var prio := 2 if burrow.is_owned(it_id) else (0 if burrow.can_buy(it_id) == "" else 1)
+		sorted_entries.append({prio = prio, idx = idx, item = it})
+	sorted_entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a.prio) < int(b.prio) or (int(a.prio) == int(b.prio) and int(a.idx) < int(b.idx))
+	)
+
+	for entry in sorted_entries:
+		var item: Dictionary = entry.item
 		var iid := str(item.id)
 		var row := PanelContainer.new()
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_theme_stylebox_override("panel", Look.make_wood_plaque(Color("3b2417"), Color("78502e"), 10, 1))
+		row.add_theme_stylebox_override("panel", card_sb)
 		_list_grid.add_child(row)
 
 		var hbox := HBoxContainer.new()
@@ -242,21 +314,74 @@ func _rebuild_rows() -> void:
 
 		var owned := burrow.is_owned(iid)
 		var can := burrow.can_buy(iid) == ""
-		var buy_btn := Button.new()
-		buy_btn.expand_icon = false
+		var action_w := 76.0 if compact else 96.0
 		if owned:
-			buy_btn.text = "Owned"
-			buy_btn.disabled = true
-			Look.apply_button_style(buy_btn, false, compact)
-		else:
+			var owned_badge := PanelContainer.new()
+			owned_badge.add_theme_stylebox_override("panel", Look.make_inset_plaque(Color("222e1c"), Color("6f8a5b"), 8))
+			owned_badge.custom_minimum_size = Vector2(action_w, 44.0)
+			owned_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			var olbl := Label.new()
+			olbl.text = "Owned"
+			olbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			olbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			olbl.add_theme_font_override("font", Look.font_bold())
+			olbl.add_theme_color_override("font_color", Look.GOOD)
+			olbl.add_theme_font_size_override("font_size", 14 if compact else 15)
+			owned_badge.add_child(olbl)
+			hbox.add_child(owned_badge)
+		elif can:
+			var buy_btn := Button.new()
+			buy_btn.expand_icon = false
 			buy_btn.text = "%d" % int(item.cost) if btn_coin != null else "Buy %d" % int(item.cost)
 			if btn_coin != null:
 				buy_btn.icon = btn_coin
-			buy_btn.disabled = not can
-			Look.apply_button_style(buy_btn, can, compact)
+			Look.apply_button_style(buy_btn, true, compact)
+			buy_btn.custom_minimum_size.x = action_w
 			buy_btn.pressed.connect(func() -> void: _on_buy(iid))
-		buy_btn.custom_minimum_size.x = 76.0 if compact else 96.0
-		hbox.add_child(buy_btn)
+			hbox.add_child(buy_btn)
+		else:
+			var buy_btn := Button.new()
+			buy_btn.expand_icon = false
+			buy_btn.text = "%d" % int(item.cost) if btn_coin != null else "Buy %d" % int(item.cost)
+			if btn_coin != null:
+				buy_btn.icon = btn_coin
+			Look.apply_locked_button_style(buy_btn, compact)
+			buy_btn.add_theme_color_override("font_color", Color("e0a96d"))
+			buy_btn.add_theme_color_override("font_hover_color", Look.HEARTH)
+			buy_btn.custom_minimum_size.x = action_w
+			var need := maxi(1, int(item.cost) - burrow.coins)
+			var iname := str(item.name)
+			buy_btn.pressed.connect(func() -> void:
+				Sfx.play("invalid")
+				purchase_blocked.emit("Need %d more coins for %s" % [need, iname])
+			)
+			hbox.add_child(buy_btn)
+
+
+func _refresh_room_progress() -> void:
+	if not burrow:
+		return
+	var rm := burrow.room_meters(room_id)
+	var stars := int(rm.stars)
+	var sf := Look.ui_icon("star_filled")
+	var se := Look.ui_icon("star_empty")
+	for i in _prog_stars.size():
+		_prog_stars[i].texture = sf if i < stars else se
+		_prog_stars[i].visible = sf != null and se != null
+	for pair in [["comfort", "icon_comfort"], ["warmth", "icon_warmth"], ["pantry", "icon_pantry"]]:
+		var key: String = pair[0]
+		if _prog_stat_icons.has(key):
+			(_prog_stat_icons[key] as TextureRect).texture = Look.ui_icon(pair[1])
+		if _prog_stat_lbls.has(key):
+			(_prog_stat_lbls[key] as Label).text = "%d" % int(rm[key])
+	if _prog_hint_lbl:
+		var next_r := burrow.next_room_after(room_id)
+		if not next_r.is_empty() and not bool(next_r.unlocked):
+			_prog_hint_lbl.text = "Star %d/3 (%d%%) - Star %d unlocks %s" % [stars, int(rm.pct), int(next_r.req_stars), str(next_r.room_name)]
+		elif stars < 3:
+			_prog_hint_lbl.text = "Star %d/3 (%d%%) - Buy decor to reach 100%%" % [stars, int(rm.pct)]
+		else:
+			_prog_hint_lbl.text = "3/3 Stars Complete!"
 
 
 func _on_buy(iid: String) -> void:
@@ -305,14 +430,19 @@ func relayout() -> void:
 		else:
 			pw = maxf(280.0, sz.x - 16.0)
 			max_ph = maxf(220.0, sz.y - 24.0)
-		var grid_h := _list_grid.get_combined_minimum_size().y if _list_grid else 0.0
-		var overhead := 96.0
-		var want_scroll_h := clampf(grid_h + 6.0, 120.0, maxf(120.0, max_ph - overhead))
+		if _prog_hint_lbl:
+			_prog_hint_lbl.custom_minimum_size = Vector2(maxf(120.0, pw - 56.0), 0.0)
+		var grid_h := 0.0
+		if _list_grid:
+			_list_grid.reset_size()
+			grid_h = _list_grid.get_combined_minimum_size().y
+		var overhead := 164.0 if Look.is_portrait else 152.0
+		var want_scroll_h := clampf(grid_h + 4.0, 120.0, maxf(120.0, max_ph - overhead))
 		if _scroll:
 			_scroll.custom_minimum_size.y = want_scroll_h
 		_panel.custom_minimum_size = Vector2(pw, 0.0)
 		_panel.reset_size()
-		var ph := clampf(maxf(_panel.get_combined_minimum_size().y, want_scroll_h + overhead), 180.0, max_ph)
+		var ph := clampf(want_scroll_h + overhead, 180.0, max_ph)
 		_panel.size = Vector2(pw, ph)
 		_panel.position = Vector2((sz.x - pw) * 0.5, (sz.y - Look.safe_bottom - ph) * 0.5)
 	if _title_lbl:

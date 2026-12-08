@@ -6,6 +6,7 @@ signal back_pressed
 signal retry_pressed
 signal next_level_pressed
 signal restart_pressed
+signal settings_pressed
 
 var sim: LevelSim
 
@@ -13,12 +14,10 @@ var _top_panel: PanelContainer
 var _top_row1: HBoxContainer
 var _top_row2: HBoxContainer
 var _bottom_panel: PanelContainer
-var _bottom_hbox: HBoxContainer
 var _left_rail_panel: PanelContainer
 var _left_rail_vbox: VBoxContainer
 var _right_rail_panel: PanelContainer
 var _right_rail_vbox: VBoxContainer
-var _rail_util_row: HBoxContainer
 
 var _back_btn: Button
 var _level_lbl: Label
@@ -28,11 +27,8 @@ var _goal_plaque: PanelContainer
 var _goals_box: GridContainer
 var _sp1: Control
 var _sp2: Control
-var _layout_btn: Button
-var _sound_btn: Button
+var _settings_btn: Button
 var _bottom_lbl: Label
-var _guide_btn: Button
-var _restart_btn: Button
 
 var _modal_bg: ColorRect
 var _modal_panel: PanelContainer
@@ -41,12 +37,6 @@ var _modal_body: Label
 var _modal_primary: Button
 var _modal_secondary: Button
 var _modal_mode := "win"  # "win" | "loss" | "restart"
-
-var _guide_bg: ColorRect
-var _guide_panel: PanelContainer
-var _guide_scroll: ScrollContainer
-var _guide_title: Label
-var _guide_close: Button
 
 var _goal_icons: Dictionary = {}
 
@@ -61,20 +51,13 @@ func _ready() -> void:
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
-	if event.is_action_pressed("ui_cancel"):
-		if _guide_bg and _guide_bg.visible:
-			_guide_bg.visible = false
-			get_viewport().set_input_as_handled()
-		elif _modal_bg and _modal_bg.visible and _modal_mode == "restart":
-			_modal_bg.visible = false
-			get_viewport().set_input_as_handled()
+	if event.is_action_pressed("ui_cancel") and _modal_bg and _modal_bg.visible and _modal_mode == "restart":
+		_modal_bg.visible = false
+		get_viewport().set_input_as_handled()
 
 
 func _load_icons() -> void:
-	for id in [
-		"acorn", "blackberry", "honeycomb", "button", "teacup", "lavender", "pinecone",
-		"dirt_1", "jam_jar", "line_h", "ember_bomb", "golden_acorn", "roots",
-	]:
+	for id in ["acorn", "blackberry", "honeycomb", "button", "teacup", "lavender", "pinecone", "dirt_1", "jam_jar"]:
 		var path := "res://art/tiles/%s.png" % id
 		if ResourceLoader.exists(path):
 			_goal_icons[id] = load(path)
@@ -82,14 +65,7 @@ func _load_icons() -> void:
 
 func _build_ui() -> void:
 	_top_panel = PanelContainer.new()
-	var top_sb := Look.make_wood_plaque(Color("2b1b12"), Color("8b5d34"), 0, 0)
-	top_sb.border_width_bottom = 2
-	top_sb.shadow_size = 0
-	top_sb.content_margin_left = 8
-	top_sb.content_margin_right = 8
-	top_sb.content_margin_top = 6
-	top_sb.content_margin_bottom = 6
-	_top_panel.add_theme_stylebox_override("panel", top_sb)
+	_top_panel.add_theme_stylebox_override("panel", Look.make_bar_style(false, true))
 	add_child(_top_panel)
 
 	var top_vbox := VBoxContainer.new()
@@ -115,7 +91,7 @@ func _build_ui() -> void:
 
 	_moves_plaque = PanelContainer.new()
 	_moves_plaque.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_moves_plaque.add_theme_stylebox_override("panel", Look.make_wood_plaque(Color("4c3120"), Color("a8743c"), 10, 2))
+	_moves_plaque.add_theme_stylebox_override("panel", Look.make_inset_plaque())
 	_top_row1.add_child(_moves_plaque)
 
 	_moves_lbl = Label.new()
@@ -138,7 +114,13 @@ func _build_ui() -> void:
 
 	_goal_plaque = PanelContainer.new()
 	_goal_plaque.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_goal_plaque.add_theme_stylebox_override("panel", Look.make_parchment_plaque(10))
+	var gsb := Look.make_parchment_plaque(10)
+	gsb.content_margin_left = 18
+	gsb.content_margin_right = 18
+	gsb.content_margin_top = 8
+	gsb.content_margin_bottom = 8
+	_goal_plaque.add_theme_stylebox_override("panel", gsb)
+	_goal_plaque.custom_minimum_size = Vector2(88.0, 44.0)
 	_top_row1.add_child(_goal_plaque)
 
 	_goals_box = GridContainer.new()
@@ -152,37 +134,18 @@ func _build_ui() -> void:
 	_sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_top_row1.add_child(_sp2)
 
-	_layout_btn = Button.new()
-	Look.apply_button_style(_layout_btn, false)
-	_layout_btn.pressed.connect(func() -> void:
-		Screen.next_pref()
-		refresh()
-	)
-	_top_row1.add_child(_layout_btn)
-
-	_sound_btn = Button.new()
-	Look.apply_button_style(_sound_btn, false)
-	_sound_btn.pressed.connect(func() -> void:
-		Sfx.set_sound(not Sfx.sound_on)
-		refresh()
-	)
-	_top_row1.add_child(_sound_btn)
+	_settings_btn = Button.new()
+	Look.apply_button_style(_settings_btn, false, true)
+	_settings_btn.custom_minimum_size = Vector2(52, 44)
+	_settings_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_settings_btn.expand_icon = false
+	_settings_btn.tooltip_text = "Settings (Layout, Sound, Guide, Restart)"
+	_settings_btn.pressed.connect(func() -> void: settings_pressed.emit())
+	_top_row1.add_child(_settings_btn)
 
 	_bottom_panel = PanelContainer.new()
-	var bot_sb := Look.make_wood_plaque(Color("2b1b12"), Color("8b5d34"), 0, 0)
-	bot_sb.border_width_top = 2
-	bot_sb.shadow_size = 0
-	bot_sb.content_margin_left = 10
-	bot_sb.content_margin_right = 10
-	bot_sb.content_margin_top = 4
-	bot_sb.content_margin_bottom = 4
-	_bottom_panel.add_theme_stylebox_override("panel", bot_sb)
+	_bottom_panel.add_theme_stylebox_override("panel", Look.make_bar_style(true, false))
 	add_child(_bottom_panel)
-
-	_bottom_hbox = HBoxContainer.new()
-	_bottom_hbox.add_theme_constant_override("separation", 8)
-	_bottom_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	_bottom_panel.add_child(_bottom_hbox)
 
 	_bottom_lbl = Label.new()
 	_bottom_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -190,30 +153,11 @@ func _build_ui() -> void:
 	_bottom_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bottom_lbl.add_theme_color_override("font_color", Look.MUTED)
 	_bottom_lbl.add_theme_font_size_override("font_size", Look.label_font_size(14))
-	_bottom_hbox.add_child(_bottom_lbl)
-
-	_guide_btn = Button.new()
-	_guide_btn.text = "Rules"
-	_guide_btn.tooltip_text = "Open Oakroot booster and obstacle guide"
-	Look.apply_button_style(_guide_btn, false, true)
-	_guide_btn.pressed.connect(open_guide)
-	_bottom_hbox.add_child(_guide_btn)
-
-	_restart_btn = Button.new()
-	_restart_btn.text = "Restart"
-	_restart_btn.tooltip_text = "Restart this level from move 1"
-	Look.apply_button_style(_restart_btn, false, true)
-	_restart_btn.pressed.connect(_on_restart_pressed)
-	_bottom_hbox.add_child(_restart_btn)
-
-	_rail_util_row = HBoxContainer.new()
-	_rail_util_row.add_theme_constant_override("separation", 6)
-	_rail_util_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_bottom_panel.add_child(_bottom_lbl)
 
 	# Side rails for phone landscape Match-3 (e.g. 844x390 and forced 624x390).
 	_left_rail_panel = PanelContainer.new()
 	var lsb := Look.make_wood_plaque(Color("2b1b12"), Color("8b5d34"), 10, 2)
-	lsb.shadow_size = 0
 	lsb.content_margin_left = 8
 	lsb.content_margin_right = 8
 	lsb.content_margin_top = 8
@@ -229,7 +173,6 @@ func _build_ui() -> void:
 
 	_right_rail_panel = PanelContainer.new()
 	var rsb := Look.make_wood_plaque(Color("2b1b12"), Color("8b5d34"), 10, 2)
-	rsb.shadow_size = 0
 	rsb.content_margin_left = 8
 	rsb.content_margin_right = 8
 	rsb.content_margin_top = 8
@@ -288,98 +231,10 @@ func _build_ui() -> void:
 	_modal_secondary.pressed.connect(_on_modal_secondary)
 	mbtns.add_child(_modal_secondary)
 
-	# Oakroot Board Guide modal (boosters & obstacles).
-	_guide_bg = ColorRect.new()
-	_guide_bg.color = Color(0.08, 0.04, 0.02, 0.74)
-	_guide_bg.visible = false
-	_guide_bg.gui_input.connect(func(ev: InputEvent) -> void:
-		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-			var mb: InputEventMouseButton = ev
-			if _guide_panel and not _guide_panel.get_rect().has_point(mb.position):
-				_guide_bg.visible = false
-				accept_event()
-	)
-	add_child(_guide_bg)
-
-	_guide_panel = PanelContainer.new()
-	_guide_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_guide_panel.add_theme_stylebox_override("panel", Look.make_wood_plaque(Look.BARK, Look.HEARTH, 16, 3))
-	_guide_bg.add_child(_guide_panel)
-
-	var gvbox := VBoxContainer.new()
-	gvbox.add_theme_constant_override("separation", 10)
-	_guide_panel.add_child(gvbox)
-
-	_guide_title = Label.new()
-	_guide_title.text = "Boosters & Board Guide"
-	_guide_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_guide_title.add_theme_font_override("font", Look.font_bold())
-	_guide_title.add_theme_color_override("font_color", Look.HEARTH)
-	gvbox.add_child(_guide_title)
-
-	_guide_scroll = ScrollContainer.new()
-	_guide_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_guide_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	gvbox.add_child(_guide_scroll)
-
-	var guide_rows := VBoxContainer.new()
-	guide_rows.add_theme_constant_override("separation", 8)
-	guide_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_guide_scroll.add_child(guide_rows)
-
-	var guide_entries := [
-		["line_h", "Line Log (Match 4)", "Clears a whole row or column. Combine two for a cross!"],
-		["ember_bomb", "Ember Bomb (L or T)", "Blasts a 3x3 cluster twice when paired cleanly."],
-		["golden_acorn", "Golden Acorn (Match 5)", "Swap with any tile to clear every matching piece."],
-		["jam_jar", "Jam Jars", "Match tiles beside jars or hit with boosters to break."],
-		["roots", "Oak Roots", "Match the trapped tile's color to cut away the roots."],
-		["dirt_1", "Mossy Dirt", "Clear tiles directly over dirt (dark dirt needs 2 hits)."],
-		["pinecone", "Pinecones", "Clear tiles below pinecones to drop them out the bottom."],
-	]
-	for entry in guide_entries:
-		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", Look.make_box_style(Color("342014"), Color("7a502d"), 10, 1))
-		guide_rows.add_child(card)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		card.add_child(row)
-		var icon_id: String = entry[0]
-		if _goal_icons.has(icon_id):
-			var tr := TextureRect.new()
-			tr.texture = _goal_icons[icon_id]
-			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			tr.custom_minimum_size = Vector2(36, 36)
-			row.add_child(tr)
-		var txt_col := VBoxContainer.new()
-		txt_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		txt_col.add_theme_constant_override("separation", 2)
-		row.add_child(txt_col)
-		var name_lbl := Label.new()
-		name_lbl.text = entry[1]
-		name_lbl.add_theme_font_override("font", Look.font_bold())
-		name_lbl.add_theme_color_override("font_color", Look.HEARTH)
-		name_lbl.add_theme_font_size_override("font_size", Look.label_font_size(14))
-		txt_col.add_child(name_lbl)
-		var desc_lbl := Label.new()
-		desc_lbl.text = entry[2]
-		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		desc_lbl.add_theme_color_override("font_color", Look.INK)
-		desc_lbl.add_theme_font_size_override("font_size", Look.label_font_size(13))
-		txt_col.add_child(desc_lbl)
-
-	_guide_close = Button.new()
-	_guide_close.text = "Got It"
-	Look.apply_button_style(_guide_close, true)
-	_guide_close.pressed.connect(func() -> void: _guide_bg.visible = false)
-	gvbox.add_child(_guide_close)
-
 
 func bind_sim(p_sim: LevelSim) -> void:
 	sim = p_sim
 	_modal_bg.visible = false
-	if _guide_bg:
-		_guide_bg.visible = false
 	relayout()
 
 
@@ -396,28 +251,16 @@ func refresh() -> void:
 	var portrait := Look.is_portrait
 	var rail := Look.match3_rail_mode
 	var compact := portrait or rail or Screen.view.x < 1080.0
-	var compact_lbls := portrait or rail or Screen.view.x < 920.0
 
 	Look.apply_button_style(_back_btn, false, compact)
-	Look.apply_button_style(_layout_btn, false, compact)
-	Look.apply_button_style(_sound_btn, false, compact)
-	Look.apply_button_style(_guide_btn, false, true)
-	Look.apply_button_style(_restart_btn, false, true)
-	var btn_fs := Look.label_font_size(14 if compact else 15)
-	for btn in [_back_btn, _layout_btn, _sound_btn, _guide_btn, _restart_btn]:
-		if btn:
-			btn.add_theme_font_size_override("font_size", btn_fs)
-
-	if _layout_btn:
-		_layout_btn.text = Screen.short_label() if compact_lbls else Screen.label()
-		_layout_btn.tooltip_text = "Screen layout: %s (tap to switch)" % Screen.LABELS[Screen.pref]
-	if _sound_btn:
-		_sound_btn.text = ("Sfx" if Sfx.sound_on else "Mute") if compact_lbls else ("Sfx: On" if Sfx.sound_on else "Sfx: Off")
-	if _guide_btn:
-		_guide_btn.text = "?" if (portrait or rail) else "Rules"
-		_guide_btn.custom_minimum_size = Vector2(44.0, 44.0) if (portrait or rail) else Vector2(0.0, 44.0)
-	if _restart_btn:
-		_restart_btn.text = "Reset" if rail else ("Retry" if portrait else "Restart")
+	if _back_btn:
+		_back_btn.add_theme_font_size_override("font_size", Look.label_font_size(14 if compact else 15))
+	if _settings_btn:
+		Look.apply_button_style(_settings_btn, false, true)
+		_settings_btn.icon = Look.ui_button_icon("icon_gear", 22)
+		_settings_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_settings_btn.text = ""
+		_settings_btn.custom_minimum_size = Vector2(52.0, 44.0)
 	if not sim:
 		return
 
@@ -427,7 +270,7 @@ func refresh() -> void:
 	if rail:
 		_bottom_lbl.text = "%s\nMatch 4+ for boosters" % lname
 	elif portrait:
-		_bottom_lbl.text = "Level %d: %s" % [sim.level_num, lname]
+		_bottom_lbl.text = "Level %d: %s - Match 4+ for powerups" % [sim.level_num, lname]
 	else:
 		_bottom_lbl.text = "Level %d: %s - Match 4+ for powerups; swap with any tile or tap twice to fire" % [sim.level_num, lname]
 
@@ -489,10 +332,8 @@ func _goal_icon_id(gs: Dictionary) -> String:
 	return "acorn"
 
 
-func open_guide() -> void:
-	if _guide_bg:
-		_guide_bg.visible = true
-		_layout_modal()
+func request_restart() -> void:
+	_on_restart_pressed()
 
 
 func _on_restart_pressed() -> void:
@@ -581,19 +422,6 @@ func _layout_modal() -> void:
 		var mh := maxf(180.0, _modal_panel.get_combined_minimum_size().y)
 		_modal_panel.size = Vector2(mw, mh)
 		_modal_panel.position = Vector2((sz.x - mw) * 0.5, (sz.y - mh) * 0.5)
-	if _guide_bg:
-		_guide_bg.position = Vector2.ZERO
-		_guide_bg.size = sz
-	if _guide_panel:
-		var gw := minf(480.0, sz.x - 24.0)
-		var gh := minf(520.0, sz.y - 24.0 - Look.safe_bottom)
-		_guide_panel.custom_minimum_size = Vector2(gw, gh)
-		_guide_panel.size = Vector2(gw, gh)
-		_guide_panel.position = Vector2((sz.x - gw) * 0.5, (sz.y - Look.safe_bottom - gh) * 0.5)
-	if _guide_title:
-		_guide_title.add_theme_font_size_override("font_size", Look.label_font_size(20 if Look.is_portrait else 22))
-	if _guide_close:
-		Look.apply_button_style(_guide_close, true, Look.is_portrait or Look.match3_rail_mode)
 
 
 func relayout() -> void:
@@ -621,16 +449,12 @@ func relayout() -> void:
 			n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			_left_rail_vbox.move_child(n, i)
 
-		var right_nodes := [_level_lbl, _layout_btn, _sound_btn, _rail_util_row, _bottom_lbl]
+		var right_nodes := [_level_lbl, _settings_btn, _bottom_lbl]
 		for i in right_nodes.size():
 			var n: Control = right_nodes[i]
 			_reparent(n, _right_rail_vbox)
-			n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			n.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if n == _settings_btn else Control.SIZE_EXPAND_FILL
 			_right_rail_vbox.move_child(n, i)
-
-		for btn: Button in [_guide_btn, _restart_btn]:
-			_reparent(btn, _rail_util_row)
-			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 		_level_lbl.visible = true
 		_bottom_lbl.custom_minimum_size = Vector2(maxf(80.0, Look.match3_rail_right.size.x - 16.0), 0.0)
@@ -646,7 +470,7 @@ func relayout() -> void:
 		_bottom_panel.position = Look.match3_bottom_rect.position
 		_bottom_panel.size = Look.match3_bottom_rect.size
 
-		var row1_nodes := [_back_btn, _sp1, _level_lbl, _sp2, _layout_btn, _sound_btn]
+		var row1_nodes := [_back_btn, _sp1, _level_lbl, _sp2, _settings_btn]
 		for i in row1_nodes.size():
 			var n: Control = row1_nodes[i]
 			_reparent(n, _top_row1)
@@ -661,17 +485,12 @@ func relayout() -> void:
 			_top_row2.move_child(n, i)
 
 		_level_lbl.visible = true
-		_reparent(_bottom_lbl, _bottom_hbox)
-		_reparent(_guide_btn, _bottom_hbox)
-		_reparent(_restart_btn, _bottom_hbox)
-		_bottom_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_guide_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		_restart_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		_bottom_lbl.custom_minimum_size = Vector2(maxf(120.0, sz.x - 170.0), 0.0)
+		_reparent(_bottom_lbl, _bottom_panel)
+		_bottom_lbl.custom_minimum_size = Vector2(maxf(120.0, sz.x - 24.0), 0.0)
 		_bottom_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_bottom_lbl.clip_text = false
 
-		var bot_sb: StyleBoxFlat = _bottom_panel.get_theme_stylebox("panel")
+		var bot_sb := _bottom_panel.get_theme_stylebox("panel")
 		if bot_sb:
 			bot_sb.content_margin_top = 4
 			bot_sb.content_margin_bottom = 4 + roundi(Look.safe_bottom)
@@ -685,7 +504,7 @@ func relayout() -> void:
 		_bottom_panel.position = Look.match3_bottom_rect.position
 		_bottom_panel.size = Look.match3_bottom_rect.size
 
-		var row1_nodes := [_back_btn, _moves_plaque, _sp1, _goal_plaque, _sp2, _layout_btn, _sound_btn]
+		var row1_nodes := [_back_btn, _moves_plaque, _sp1, _goal_plaque, _sp2, _settings_btn]
 		for i in row1_nodes.size():
 			var n: Control = row1_nodes[i]
 			_reparent(n, _top_row1)
@@ -694,18 +513,13 @@ func relayout() -> void:
 
 		_top_row2.visible = false
 		_level_lbl.visible = false
-		_reparent(_bottom_lbl, _bottom_hbox)
-		_reparent(_guide_btn, _bottom_hbox)
-		_reparent(_restart_btn, _bottom_hbox)
-		_bottom_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_guide_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		_restart_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_reparent(_bottom_lbl, _bottom_panel)
 		_bottom_lbl.custom_minimum_size = Vector2.ZERO
 		_bottom_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_bottom_lbl.clip_text = true
 		_bottom_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
-		var bot_sb: StyleBoxFlat = _bottom_panel.get_theme_stylebox("panel")
+		var bot_sb := _bottom_panel.get_theme_stylebox("panel")
 		if bot_sb:
 			bot_sb.content_margin_top = 4
 			bot_sb.content_margin_bottom = 4

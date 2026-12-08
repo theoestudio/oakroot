@@ -72,6 +72,7 @@ func _build_ui() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	Look.apply_scrollbar_theme(scroll)
 	vbox.add_child(scroll)
 
 	_list_grid = GridContainer.new()
@@ -87,6 +88,8 @@ func _build_ui() -> void:
 
 	var follow_btn := Button.new()
 	follow_btn.text = "Follow Twinspear on Steam"
+	follow_btn.icon = Look.ui_button_icon("icon_external", 15)
+	follow_btn.expand_icon = false
 	Look.apply_button_style(follow_btn, true)
 	follow_btn.pressed.connect(func() -> void: OS.shell_open(str(MoreGames.FOLLOW.url)))
 	footer.add_child(follow_btn)
@@ -160,6 +163,8 @@ func _rebuild_rows() -> void:
 
 		var cta := Button.new()
 		cta.text = MoreGames.call_to_action(g)
+		cta.icon = Look.ui_button_icon("icon_external", 14)
+		cta.expand_icon = false
 		Look.apply_button_style(cta, not bool(g.free), stacked)
 		var game_copy := g
 		cta.pressed.connect(func() -> void: OS.shell_open(MoreGames.link(game_copy, "menu")))

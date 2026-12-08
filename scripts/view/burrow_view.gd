@@ -477,6 +477,23 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 
 	BurrowLight.draw_room_atmosphere(ci, rid, rinfo, br, burrow, _clock_t, _hearts)
 
+	var now_u := Burrow.now_unix()
+	for cid in burrow.unlocked_critters(rid):
+		if burrow.pet_cooldown_left(cid, now_u) <= 0.0:
+			var sc := _critter_screen_pos(cid, br) + Vector2(0.0, -maxf(20.0, br.size.y * 0.05))
+			var ph := _clock_t * 3.2 + float(cid.length()) * 1.1
+			var bob := sin(ph) * 2.5
+			var pulse := 0.5 + 0.5 * sin(ph * 1.4)
+			var pos := sc + Vector2(0.0, bob)
+			Shapes.glow(ci, pos, 11.0 + 3.0 * pulse, Color(Look.HEARTH, 0.24 + 0.14 * pulse))
+			var star_r := 6.0 + 1.5 * pulse
+			var pts := PackedVector2Array()
+			for k in 8:
+				var ang := (float(k) / 8.0) * TAU
+				var rad := star_r if k % 2 == 0 else star_r * 0.34
+				pts.append(pos + Vector2(cos(ang), sin(ang)) * rad)
+			Shapes.poly_around(ci, pos, pts, Color(1.0, 0.96, 0.78, 0.78 + 0.20 * pulse))
+
 	Shapes.rrect_line(ci, br.grow(3.5), Look.BARK, 13.0, 9.0)
 	Shapes.rrect_line(ci, br.grow(6.0), Look.OUTLINE, 14.0, 3.0)
 
