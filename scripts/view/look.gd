@@ -163,7 +163,7 @@ static func plan(view: Vector2, portrait: bool) -> void:
 
 		# Match-3 portrait: 2-row header (nav + moves/goals), large >=44px board, slim footer above safe area.
 		var m_hud_h := 114.0
-		var m_bot_h := 42.0 + safe_bottom
+		var m_bot_h := 48.0 + safe_bottom
 		match3_hud_rect = Rect2(Vector2.ZERO, Vector2(view.x, m_hud_h))
 		match3_bottom_rect = Rect2(Vector2(0.0, view.y - m_bot_h), Vector2(view.x, m_bot_h))
 		match3_rail_left = Rect2()
