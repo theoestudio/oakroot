@@ -145,6 +145,9 @@ func _mount_screens() -> void:
 	match3_hud.z_index = 220
 	_match3_root.add_child(match3_hud)
 	match3_hud.back_pressed.connect(show_burrow)
+	match3_hud.guide_pressed.connect(func() -> void:
+		_open_settings(true, true)
+	)
 	match3_hud.settings_pressed.connect(func() -> void:
 		_open_settings(true)
 	)

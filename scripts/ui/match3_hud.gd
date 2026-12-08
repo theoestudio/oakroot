@@ -6,6 +6,7 @@ signal back_pressed
 signal retry_pressed
 signal next_level_pressed
 signal restart_pressed
+signal guide_pressed
 signal settings_pressed
 
 var sim: LevelSim
@@ -29,7 +30,9 @@ var _goal_plaque: PanelContainer
 var _goals_box: GridContainer
 var _sp1: Control
 var _sp2: Control
+var _guide_btn: Button
 var _settings_btn: Button
+var _rail_btns_box: HBoxContainer
 var _bottom_lbl: Label
 
 var _modal_bg: ColorRect
@@ -149,6 +152,14 @@ func _build_ui() -> void:
 	_sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_top_row1.add_child(_sp2)
 
+	_guide_btn = Button.new()
+	_guide_btn.text = "?"
+	Look.apply_button_style(_guide_btn, false, true)
+	_guide_btn.custom_minimum_size = Vector2(44, 44)
+	_guide_btn.tooltip_text = "Boosters & Board Guide"
+	_guide_btn.pressed.connect(func() -> void: guide_pressed.emit())
+	_top_row1.add_child(_guide_btn)
+
 	_settings_btn = Button.new()
 	Look.apply_button_style(_settings_btn, false, true)
 	_settings_btn.custom_minimum_size = Vector2(48, 44)
@@ -157,6 +168,12 @@ func _build_ui() -> void:
 	_settings_btn.tooltip_text = "Settings (Layout, Sound, Guide, Restart)"
 	_settings_btn.pressed.connect(func() -> void: settings_pressed.emit())
 	_top_row1.add_child(_settings_btn)
+
+	_rail_btns_box = HBoxContainer.new()
+	_rail_btns_box.add_theme_constant_override("separation", 6)
+	_rail_btns_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_rail_btns_box.visible = false
+	_right_rail_vbox.add_child(_rail_btns_box)
 
 	_bottom_panel = PanelContainer.new()
 	_bottom_panel.add_theme_stylebox_override("panel", Look.make_bar_style(true, false))
@@ -277,6 +294,10 @@ func refresh() -> void:
 	Look.apply_button_style(_back_btn, false, compact)
 	if _back_btn:
 		_back_btn.add_theme_font_size_override("font_size", Look.label_font_size(14 if compact else 15))
+	if _guide_btn:
+		Look.apply_button_style(_guide_btn, false, true)
+		_guide_btn.text = "?"
+		_guide_btn.custom_minimum_size = Vector2(44.0, 44.0)
 	if _settings_btn:
 		Look.apply_button_style(_settings_btn, false, true)
 		_settings_btn.icon = Look.ui_button_icon("icon_gear", 22)
@@ -289,19 +310,53 @@ func refresh() -> void:
 	if _level_lbl:
 		_level_lbl.text = "Lv %d" % sim.level_num
 	var lname := str(sim.level_def.get("name", "Burrow Board"))
+	var mech_hint := _board_mechanic_hint()
 	if rail:
-		_bottom_lbl.text = "%s\nMatch 4+ for boosters" % lname
+		_bottom_lbl.text = "%s\n%s" % [lname, mech_hint]
 	elif portrait:
-		_bottom_lbl.text = "Level %d: %s - Match 4+ for powerups" % [sim.level_num, lname]
+		_bottom_lbl.text = "Lv %d: %s - %s" % [sim.level_num, lname, mech_hint]
 	else:
-		_bottom_lbl.text = "Level %d: %s - Match 4+ for powerups; swap with any tile or tap twice to fire" % [sim.level_num, lname]
+		_bottom_lbl.text = "Level %d: %s - %s" % [sim.level_num, lname, mech_hint]
 
 	set_live_status(sim.moves_left, sim.goal_status())
+
+
+func _board_mechanic_hint() -> String:
+	if not sim or not sim.board:
+		return "Match 4+ for boosters; swap or tap twice to fire"
+	var b := sim.board
+	var has_jars := false
+	var has_roots := false
+	var has_dirt := false
+	for r in b.rows:
+		for c in b.cols:
+			var p := Vector2i(c, r)
+			if b.has_jar(p):
+				has_jars = true
+			if b.has_roots(p):
+				has_roots = true
+			if b.dirt[r][c] > 0:
+				has_dirt = true
+	if has_jars and has_roots:
+		return "Match beside Jam Jars; match rooted tiles by color"
+	if has_jars:
+		return "Match tiles beside Jam Jars or blast with boosters"
+	if sim.has_pinecone_goal():
+		return "Clear tiles below Pinecones to drop them out the bottom"
+	if has_dirt:
+		return "Clear tiles over Mossy Dirt (dark dirt needs 2 hits)"
+	if has_roots:
+		return "Match trapped tiles with their own color to cut roots"
+	return "Match 4+ for boosters; swap or tap twice to fire"
 
 
 func set_live_status(moves_left: int, statuses: Array) -> void:
 	if _moves_lbl:
 		_moves_lbl.text = "Moves: %d" % moves_left
+		var low := moves_left > 0 and moves_left <= 5
+		_moves_lbl.add_theme_color_override("font_color", Color("ff705c") if low else Look.HEARTH)
+		if _moves_plaque:
+			_moves_plaque.add_theme_stylebox_override("panel", Look.make_inset_plaque(Color("1c1009"), Look.BERRY if low else Color("694528")))
 	if _goals_box:
 		_render_goal_chips(statuses)
 
@@ -323,6 +378,9 @@ func _render_goal_chips(statuses: Array) -> void:
 		var chip := HBoxContainer.new()
 		chip.add_theme_constant_override("separation", 4 if portrait else 5)
 		chip.alignment = BoxContainer.ALIGNMENT_CENTER
+		chip.mouse_filter = Control.MOUSE_FILTER_STOP
+		var rem := maxi(int(gs.target) - int(gs.current), 0)
+		chip.tooltip_text = _goal_chip_tooltip(gs, rem)
 		var icon_id := _goal_icon_id(gs)
 		if _goal_icons.has(icon_id):
 			var tr := TextureRect.new()
@@ -339,6 +397,19 @@ func _render_goal_chips(statuses: Array) -> void:
 		lbl.add_theme_font_size_override("font_size", Look.label_font_size(15 if portrait else 16))
 		chip.add_child(lbl)
 		_goals_box.add_child(chip)
+
+
+func _goal_chip_tooltip(gs: Dictionary, rem: int) -> String:
+	match str(gs.type):
+		"collect_tile":
+			return "Collect %s (%d left)" % [str(gs.tile).capitalize(), rem]
+		"clear_dirt":
+			return "Clear Mossy Dirt beneath matches (%d left)" % rem
+		"break_jars":
+			return "Break Jam Jars by matching beside them (%d left)" % rem
+		"drop_pinecone":
+			return "Drop Pinecones out the bottom (%d left)" % rem
+	return "Goal: %d left" % rem
 
 
 func _goal_icon_id(gs: Dictionary) -> String:
@@ -494,11 +565,17 @@ func relayout() -> void:
 			n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			_left_rail_vbox.move_child(n, i)
 
-		var right_nodes := [_level_lbl, _settings_btn, _bottom_lbl]
+		var right_nodes := [_level_lbl, _rail_btns_box, _bottom_lbl]
+		if _rail_btns_box:
+			_rail_btns_box.visible = true
+			if _guide_btn:
+				_reparent(_guide_btn, _rail_btns_box)
+			if _settings_btn:
+				_reparent(_settings_btn, _rail_btns_box)
 		for i in right_nodes.size():
 			var n: Control = right_nodes[i]
 			_reparent(n, _right_rail_vbox)
-			n.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if n == _settings_btn else Control.SIZE_EXPAND_FILL
+			n.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if n == _rail_btns_box else Control.SIZE_EXPAND_FILL
 			_right_rail_vbox.move_child(n, i)
 
 		_level_lbl.visible = true
@@ -519,7 +596,9 @@ func relayout() -> void:
 		_bottom_panel.position = Look.match3_bottom_rect.position
 		_bottom_panel.size = Look.match3_bottom_rect.size
 
-		var row1_nodes := [_back_btn, _sp1, _level_lbl, _sp2, _settings_btn]
+		if _rail_btns_box:
+			_rail_btns_box.visible = false
+		var row1_nodes := [_back_btn, _sp1, _level_lbl, _sp2, _guide_btn, _settings_btn]
 		for i in row1_nodes.size():
 			var n: Control = row1_nodes[i]
 			_reparent(n, _top_row1)
@@ -555,7 +634,9 @@ func relayout() -> void:
 		_bottom_panel.position = Look.match3_bottom_rect.position
 		_bottom_panel.size = Look.match3_bottom_rect.size
 
-		var row1_nodes := [_back_btn, _moves_plaque, _sp1, _settings_btn]
+		if _rail_btns_box:
+			_rail_btns_box.visible = false
+		var row1_nodes := [_back_btn, _moves_plaque, _sp1, _guide_btn, _settings_btn]
 		for i in row1_nodes.size():
 			var n: Control = row1_nodes[i]
 			_reparent(n, _top_row1)

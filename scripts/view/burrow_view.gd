@@ -329,12 +329,32 @@ func _process(delta: float) -> void:
 		_front_layer.queue_redraw()
 
 
+func _critter_hit_rect(cid: String, br: Rect2) -> Rect2:
+	var cpos := _critter_screen_pos(cid, br)
+	var top := _critter_head_top_pos(cid, br).y - 18.0
+	var hw := maxf(32.0, br.size.y * 0.09)
+	var bottom := cpos.y + hw * 0.85
+	if _actor_nodes.has(cid) and _actor_nodes[cid] is Node2D:
+		bottom = (_actor_nodes[cid] as Node2D).position.y + 10.0
+	return Rect2(cpos.x - hw, top, hw * 2.0, maxf(48.0, bottom - top))
+
+
 func _gui_input(event: InputEvent) -> void:
 	if not burrow or not data:
 		return
+	var br := Look.burrow_rect
+	if event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event
+		var hovering := false
+		if br.has_point(mm.position):
+			for cid in burrow.unlocked_critters(burrow.active_room):
+				if _critter_hit_rect(cid, br).has_point(mm.position):
+					hovering = true
+					break
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hovering else Control.CURSOR_ARROW
+		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		var mb: InputEventMouseButton = event
-		var br := Look.burrow_rect
 		if not br.has_point(mb.position):
 			return
 		var rid := burrow.active_room
@@ -343,7 +363,7 @@ func _gui_input(event: InputEvent) -> void:
 		for cid in burrow.unlocked_critters(rid):
 			var cpos := _critter_screen_pos(cid, br)
 			var hit_r := maxf(32.0, br.size.y * 0.11)
-			if mb.position.distance_to(cpos) <= hit_r:
+			if _critter_hit_rect(cid, br).has_point(mb.position):
 				var pres := burrow.pet_critter(cid, Burrow.now_unix())
 				if _actor_nodes.has(cid) and _actor_nodes[cid].has_method("react_pet"):
 					_actor_nodes[cid].react_pet()
@@ -355,6 +375,7 @@ func _gui_input(event: InputEvent) -> void:
 					Sfx.play("pet")
 					burrow_changed.emit()
 				else:
+					Sfx.play("swap")
 					add_hearts(cpos + Vector2(0, -hit_r * 0.55), 2)
 				queue_redraw()
 				accept_event()

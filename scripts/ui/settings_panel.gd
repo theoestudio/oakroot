@@ -131,15 +131,21 @@ func _build_ui() -> void:
 	Look.apply_scrollbar_theme(_guide_scroll)
 	_guide_box.add_child(_guide_scroll)
 
+	var guide_pad := MarginContainer.new()
+	guide_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	guide_pad.add_theme_constant_override("margin_right", 12)
+	guide_pad.add_theme_constant_override("margin_bottom", 6)
+	_guide_scroll.add_child(guide_pad)
+
 	var guide_rows := VBoxContainer.new()
 	guide_rows.add_theme_constant_override("separation", 8)
 	guide_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_guide_scroll.add_child(guide_rows)
+	guide_pad.add_child(guide_rows)
 
 	var guide_entries := [
 		["res://art/tiles/line_h.png", "Line Log (Match 4)", "Clears a whole row or column. Combine two for a cross!"],
-		["res://art/tiles/ember_bomb.png", "Ember Bomb (L or T)", "Blasts a 3x3 cluster twice when paired cleanly."],
-		["res://art/tiles/golden_acorn.png", "Golden Acorn (Match 5)", "Swap with any tile to clear every matching piece."],
+		["res://art/tiles/ember_bomb.png", "Ember Bomb (L or T)", "Blasts a 3x3 cluster. Pair two for a 5x5 blast, or pair with a Line Log for a wide cross!"],
+		["res://art/tiles/golden_acorn.png", "Golden Acorn (Match 5)", "Swap with any tile to clear that color, or pair with a booster to multiply it!"],
 		["res://art/tiles/jam_jar.png", "Jam Jars", "Match tiles beside jars or hit with boosters to break."],
 		["res://art/tiles/roots.png", "Oak Roots", "Match the trapped tile's color to cut away the roots."],
 		["res://art/tiles/dirt_1.png", "Mossy Dirt", "Clear tiles directly over dirt (dark dirt needs 2 hits)."],

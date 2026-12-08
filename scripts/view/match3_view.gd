@@ -345,6 +345,9 @@ func _gui_input(event: InputEvent) -> void:
 						board_notice.emit("Match this tile with its color to break the roots")
 					queue_redraw()
 					accept_event()
+			elif _selected != Vector2i(-1, -1):
+				_selected = Vector2i(-1, -1)
+				queue_redraw()
 		else:
 			_reset_idle()
 			if _pressing and _drag_cell != Vector2i(-1, -1):
@@ -398,7 +401,20 @@ func _release_drag() -> void:
 		_reset_drag()
 		_selected = Vector2i(-1, -1)
 		_try_swap(a, b, frac)
-	elif mag >= ts * 0.12:
+	elif _drag_dir != Vector2i.ZERO and _drag_neighbor == Vector2i(-1, -1) and mag >= ts * 0.08:
+		var target := _drag_cell + _drag_dir
+		_reset_drag()
+		_selected = Vector2i(-1, -1)
+		if sim.board.in_bounds(target) and not sim.board.is_swappable(target):
+			_wobble_cell = target
+			_wobble_t = 0.28
+			Sfx.play("invalid")
+			if sim.board.has_jar(target):
+				board_notice.emit("Match tiles beside Jam Jars to break them")
+			elif sim.board.has_roots(target):
+				board_notice.emit("Match rooted tiles with their color to cut roots")
+		queue_redraw()
+	elif mag >= ts * 0.22:
 		var rev_dir := _drag_dir
 		var start_frac := clampf(mag / ts, 0.0, 1.0)
 		var cell := _drag_cell

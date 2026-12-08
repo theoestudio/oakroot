@@ -54,6 +54,7 @@ var _star_rects: Array[TextureRect] = []
 var _stars_fallback_lbl: Label
 
 var _meters_panel: PanelContainer
+var _meter_boxes: Dictionary = {}   # key -> HBoxContainer
 var _meter_bars: Dictionary = {}    # key -> ProgressBar
 var _meter_icons: Dictionary = {}   # key -> TextureRect
 var _meter_dots: Dictionary = {}    # key -> ColorRect
@@ -172,7 +173,11 @@ func _build_ui() -> void:
 	# Recessed meters tray (tap any meter to inspect current room stats).
 	_meters_panel = PanelContainer.new()
 	_meters_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_meters_panel.add_theme_stylebox_override("panel", Look.make_inset_plaque())
+	var mp_norm := Look.make_inset_plaque()
+	var mp_hov := Look.make_inset_plaque(Color("24150c"), Look.HEARTH)
+	_meters_panel.add_theme_stylebox_override("panel", mp_norm)
+	_meters_panel.mouse_entered.connect(func() -> void: _meters_panel.add_theme_stylebox_override("panel", mp_hov))
+	_meters_panel.mouse_exited.connect(func() -> void: _meters_panel.add_theme_stylebox_override("panel", mp_norm))
 	_top_hbox.add_child(_meters_panel)
 
 	var meters_hbox := HBoxContainer.new()
@@ -188,13 +193,17 @@ func _build_ui() -> void:
 		var mbox := HBoxContainer.new()
 		mbox.add_theme_constant_override("separation", 4)
 		mbox.custom_minimum_size.y = 40.0
-		mbox.tooltip_text = m[1]
+		mbox.tooltip_text = "%s (Click for details)" % m[1]
 		mbox.mouse_filter = Control.MOUSE_FILTER_STOP
+		mbox.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		mbox.mouse_entered.connect(func() -> void: _meters_panel.add_theme_stylebox_override("panel", mp_hov))
+		mbox.mouse_exited.connect(func() -> void: _meters_panel.add_theme_stylebox_override("panel", mp_norm))
 		mbox.gui_input.connect(func(ev: InputEvent) -> void:
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				_inspect_meter(key)
 				accept_event()
 		)
+		_meter_boxes[key] = mbox
 
 		var mi := TextureRect.new()
 		mi.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -564,7 +573,10 @@ func refresh() -> void:
 		var val := int(m[key])
 		var pb: ProgressBar = _meter_bars[key]
 		pb.value = val
-		pb.tooltip_text = "%s: %d / 100" % [pair[1], val]
+		var tip := "%s: %d / 100 (Click for details)" % [pair[1], val]
+		pb.tooltip_text = tip
+		if _meter_boxes.has(key):
+			(_meter_boxes[key] as Control).tooltip_text = tip
 		var ic_tex := Look.ui_icon(pair[2])
 		var tr: TextureRect = _meter_icons[key]
 		var dot: ColorRect = _meter_dots[key]
@@ -583,9 +595,16 @@ func refresh() -> void:
 	var desk_room_w := 82.0 if mid_desk else 94.0
 
 	if _rail_room_lbl:
-		_rail_room_lbl.visible = rail
-		_rail_room_lbl.text = str(ROOM_META.get(burrow.active_room, "Oakroot Burrow"))
-		_rail_room_lbl.add_theme_font_size_override("font_size", Look.label_font_size(16))
+		var show_desk_room := (not portrait) and (not rail) and sz.x >= 960.0
+		_rail_room_lbl.visible = rail or show_desk_room
+		var full_rname := str(ROOM_META.get(burrow.active_room, "Oakroot Burrow"))
+		var next_locked := burrow.next_locked_room()
+		var room_tip := full_rname
+		if not next_locked.is_empty():
+			room_tip += " - Earn %d stars in %s for %s" % [int(next_locked.req_stars), str(next_locked.prev_room_name), str(next_locked.room_name)]
+		_rail_room_lbl.tooltip_text = room_tip
+		_rail_room_lbl.text = full_rname
+		_rail_room_lbl.add_theme_font_size_override("font_size", Look.label_font_size(16 if rail else 13))
 
 	for rid in ROOM_ORDER:
 		var btn: Button = _room_btns[rid]
@@ -601,15 +620,16 @@ func refresh() -> void:
 			btn.text = ""
 			btn.icon = null
 			var active := rid == burrow.active_room
+			var has_upkeep_here := burrow.has_upkeep(rid)
 			Look.apply_button_style(btn, active, compact_rooms)
 			btn.custom_minimum_size = Vector2(port_tab_w if portrait else 0.0, 44.0) if (portrait or rail) else Vector2(desk_room_w, 44.0)
-			btn.tooltip_text = str(ROOM_META.get(rid, base_txt))
+			btn.tooltip_text = str(ROOM_META.get(rid, base_txt)) + (" - Ready to Tidy Up!" if has_upkeep_here else "")
 			if content_box:
 				content_box.visible = true
 			if tlbl:
-				tlbl.text = base_txt
+				tlbl.text = ("! " + base_txt) if (not active and has_upkeep_here) else base_txt
 				tlbl.add_theme_font_size_override("font_size", Look.label_font_size(13 if (portrait or rail) else 14))
-				tlbl.add_theme_color_override("font_color", Look.INK_DARK if active else Look.INK)
+				tlbl.add_theme_color_override("font_color", Look.INK_DARK if active else (Look.HEARTH if has_upkeep_here else Look.INK))
 			if pip_pill:
 				if active:
 					var active_pill := StyleBoxFlat.new()
@@ -924,7 +944,7 @@ func relayout() -> void:
 			pb.custom_minimum_size = Vector2(bar_w, 13.0)
 
 	if _top_spacer:
-		_top_spacer.visible = not rail
+		_top_spacer.visible = not rail and (portrait or sz.x < 960.0)
 
 	# Room buttons: portrait banner / landscape left rail / desktop top bar.
 	var r_parent: Node = _portrait_rooms_box if portrait else (_left_rail_vbox if rail else _top_hbox)
@@ -934,7 +954,7 @@ func relayout() -> void:
 		_reparent(btn, r_parent)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if (portrait or rail) else Control.SIZE_SHRINK_CENTER
 		if not portrait and not rail:
-			_top_hbox.move_child(btn, mini(4 + i, _top_hbox.get_child_count() - 1))
+			_top_hbox.move_child(btn, mini(5 + i, _top_hbox.get_child_count() - 1))
 	if portrait and _top_hbox and _more_btn:
 		_reparent(_more_btn, _top_hbox)
 		_more_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER

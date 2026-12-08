@@ -132,6 +132,8 @@ func _build_ui() -> void:
 	for mkey in [["comfort", "icon_comfort"], ["warmth", "icon_warmth"], ["pantry", "icon_pantry"]]:
 		var mchip := HBoxContainer.new()
 		mchip.add_theme_constant_override("separation", 3)
+		mchip.mouse_filter = Control.MOUSE_FILTER_STOP
+		mchip.tooltip_text = str(mkey[0]).capitalize()
 		var mi := TextureRect.new()
 		mi.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		mi.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -299,6 +301,8 @@ func _rebuild_rows() -> void:
 				continue
 			var chip := HBoxContainer.new()
 			chip.add_theme_constant_override("separation", 3)
+			chip.mouse_filter = Control.MOUSE_FILTER_STOP
+			chip.tooltip_text = "%s +%d" % [str(st[0]).capitalize(), val]
 			var st_tex := Look.ui_icon(st[1])
 			if st_tex:
 				var si := TextureRect.new()
@@ -379,10 +383,21 @@ func _refresh_room_progress() -> void:
 			(_prog_stat_lbls[key] as Label).text = "%d" % int(rm[key])
 	if _prog_hint_lbl:
 		var next_r := burrow.next_room_after(room_id)
+		var locked_r := burrow.next_locked_room()
 		if not next_r.is_empty() and not bool(next_r.unlocked):
-			_prog_hint_lbl.text = "Star %d/3 (%d%%) - Star %d unlocks %s" % [stars, int(rm.pct), int(next_r.req_stars), str(next_r.room_name)]
+			_prog_hint_lbl.text = "Star %d/3 (%d%%) - Stars at 30/65/100%% (Star %d unlocks %s)" % [
+				stars, int(rm.pct), int(next_r.req_stars), str(next_r.room_name)
+			]
+		elif stars < 3 and not locked_r.is_empty():
+			_prog_hint_lbl.text = "Star %d/3 (%d%%, thresholds 30/65/100%%) - Earn %d* in %s for %s" % [
+				stars, int(rm.pct), int(locked_r.req_stars), str(locked_r.prev_room_name), str(locked_r.room_name)
+			]
 		elif stars < 3:
-			_prog_hint_lbl.text = "Star %d/3 (%d%%) - Buy decor to reach 100%%" % [stars, int(rm.pct)]
+			_prog_hint_lbl.text = "Star %d/3 (%d%%) - Stars at 30/65/100%%" % [stars, int(rm.pct)]
+		elif not locked_r.is_empty():
+			_prog_hint_lbl.text = "3/3 Stars Complete! Earn %d* in %s for %s" % [
+				int(locked_r.req_stars), str(locked_r.prev_room_name), str(locked_r.room_name)
+			]
 		else:
 			_prog_hint_lbl.text = "3/3 Stars Complete!"
 
