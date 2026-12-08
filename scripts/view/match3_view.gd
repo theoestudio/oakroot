@@ -474,8 +474,9 @@ func _enqueue_resolution_events(res: Dictionary) -> void:
 				wave_type = etype,
 				cascade = int(ev.get("cascade", 1)),
 				cells = ev.get("cleared_tiles", []),
-				origin = ev.get("origin", Vector2i(-1, -1)),
+				origin = ev.get("origin", ev.get("b", Vector2i(-1, -1))),
 				special = str(ev.get("special", "")),
+				combo_kind = str(ev.get("kind", "")),
 				jars_broken = ev.get("jars_broken", []),
 				post_state = ev.get("post_state", {}),
 				popped = false,
@@ -589,6 +590,13 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 	var cascade := int(step.get("cascade", 1))
 	var cells: Array = step.get("cells", [])
 
+	if stype == "combo":
+		var ck := str(step.get("combo_kind", ""))
+		var org_c: Vector2i = step.get("origin", Vector2i(-1, -1))
+		if org_c.x >= 0 and ck in ["line_line", "line_bomb"]:
+			var oc_c := br.position + Vector2((org_c.x + 0.5) * ts, (org_c.y + 0.5) * ts)
+			_beams.append({origin = oc_c, dir = MatchBoard.SPECIAL_LINE_H, age = 0.0, duration = 0.24})
+			_beams.append({origin = oc_c, dir = MatchBoard.SPECIAL_LINE_V, age = 0.0, duration = 0.24})
 	if sp in [MatchBoard.SPECIAL_BOMB, MatchBoard.SPECIAL_ACORN] or stype == "combo":
 		Sfx.play("bomb")
 		_shake_t = 0.16
@@ -626,8 +634,9 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 		elif not was_root and base_kind in MatchBoard.TILES:
 			cur_by_kind[base_kind] = int(cur_by_kind.get(base_kind, 0)) + 1
 
-		_blasts.append({pos = p, age = 0.0, duration = 0.24, col = TILE_COLORS.get(kind, Look.HEARTH)})
-		_spawn_shatter_for_cell(center, ts, kind, kind)
+		var burst_col: Color = Color("6b4928") if was_root else TILE_COLORS.get(kind, Look.HEARTH)
+		_blasts.append({pos = p, age = 0.0, duration = 0.24, col = burst_col})
+		_spawn_shatter_for_cell(center, ts, kind, "roots" if was_root else kind)
 
 	_vis_progress["cleared_by_kind"] = cur_by_kind
 	if wave_jars > 0:
@@ -642,13 +651,14 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 
 
 func _spawn_shatter_for_cell(center: Vector2, ts: float, _tex_id: String, kind: String) -> void:
-	var col: Color = TILE_COLORS.get(kind, Look.HEARTH)
+	var is_roots := (kind == "roots")
+	var col: Color = Color("6b4928") if is_roots else TILE_COLORS.get(kind, Look.HEARTH)
 	_bursts.append({
 		pos = center,
 		age = 0.0,
-		duration = 0.26,
-		col = col,
-		r = ts * 0.56,
+		duration = 0.22 if is_roots else 0.26,
+		col = Look.SAGE if is_roots else col,
+		r = ts * (0.42 if is_roots else 0.56),
 		rot = _rng.randf_range(0.0, PI * 0.25),
 	})
 
@@ -656,7 +666,7 @@ func _spawn_shatter_for_cell(center: Vector2, ts: float, _tex_id: String, kind: 
 		var ang := (float(pi) / 11.0) * TAU + _rng.randf_range(-0.22, 0.22)
 		var spd := _rng.randf_range(75.0, 210.0)
 		var pick := _rng.randf()
-		var pcol := col if pick < 0.52 else (Color("fff3d4") if pick < 0.80 else Look.HEARTH)
+		var pcol := (Look.BARK if pick < 0.55 else Look.SAGE) if is_roots else (col if pick < 0.52 else (Color("fff3d4") if pick < 0.80 else Look.HEARTH))
 		_particles.append({
 			pos = center + Vector2(cos(ang), sin(ang)) * (ts * 0.10),
 			vel = Vector2(cos(ang) * spd, sin(ang) * spd - 95.0),
@@ -770,7 +780,7 @@ func _draw() -> void:
 	var crack_map := {}
 	if not active_step.is_empty() and str(active_step.type) == "pop" and not bool(active_step.get("popped", false)):
 		for entry: Variant in active_step.get("cells", []):
-			if entry is Dictionary:
+			if entry is Dictionary and not bool((entry as Dictionary).get("was_root", false)):
 				crack_map[(entry as Dictionary).pos] = float(active_step.age) / POP_CRACK_AT
 
 	var show_hint := not is_animating() and _selected == Vector2i(-1, -1) and _hint_pair.size() == 2 and _idle_t >= IDLE_HINT_DELAY
@@ -889,14 +899,16 @@ func _draw() -> void:
 	elif not _board_frame_tex:
 		pass
 	else:
-		# Subtle moss tufts on corners of slim mobile carved-wood frame.
-		for corner_off in [
+		# Crisp brass corner studs framing the carved wooden mobile board trim.
+		for corner_pt in [
 			Vector2(br.position.x - 4.0, br.position.y - 4.0),
 			Vector2(br.end.x + 4.0, br.position.y - 4.0),
 			Vector2(br.position.x - 4.0, br.end.y + 4.0),
 			Vector2(br.end.x + 4.0, br.end.y + 4.0),
 		]:
-			Shapes.glow(self, corner_off, 10.0, Color(Look.SAGE, 0.42))
+			Shapes.disc(self, corner_pt, 5.0, Look.OUTLINE)
+			Shapes.disc(self, corner_pt, 3.3, Look.HONEY)
+			Shapes.disc(self, corner_pt + Vector2(-0.8, -0.8), 1.3, Look.HEARTH)
 
 	# 4. Starburst clear flashes, beams, shrinking debris particles, and glints.
 	_draw_fx(br, ts)
@@ -939,7 +951,10 @@ func _draw_falling_moves(br: Rect2, ts: float, st: Dictionary, active_step: Dict
 		if rect.get_center().y < br.position.y - ts * 0.35:
 			continue
 		var stretch := Vector2(1.0 - grav * 0.05, 1.0 + grav * 0.07) if u < 0.96 else Vector2(1.10, 0.90)
-		_draw_piece_direct(rect.grow(-ts * 0.08), ts, str(mv.kind), str(mv.special), stretch)
+		var tint := Color.WHITE
+		if to_p.y >= sim.board.rows:
+			tint.a = clampf(1.0 - maxf(0.0, u - 0.72) / 0.28, 0.0, 1.0)
+		_draw_piece_direct(rect.grow(-ts * 0.08), ts, str(mv.kind), str(mv.special), stretch, tint)
 
 
 func _can_fit_woven_frame(br: Rect2) -> bool:

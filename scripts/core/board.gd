@@ -82,10 +82,26 @@ func _non_matching_choices(c: int, r: int, current_row: Array[String]) -> Array[
 	var blocked: Array[String] = []
 	if c >= 2 and current_row[c - 1] != "" and current_row[c - 1] == current_row[c - 2]:
 		blocked.append(current_row[c - 1])
+	if c + 2 < current_row.size() and current_row[c + 1] != "" and current_row[c + 1] == current_row[c + 2]:
+		var right_t: String = current_row[c + 1]
+		if not right_t in blocked:
+			blocked.append(right_t)
+	if c >= 1 and c + 1 < current_row.size() and current_row[c - 1] != "" and current_row[c - 1] == current_row[c + 1]:
+		var mid_h: String = current_row[c - 1]
+		if not mid_h in blocked:
+			blocked.append(mid_h)
 	if r >= 2 and grid[r - 1][c] != "" and grid[r - 1][c] == grid[r - 2][c]:
 		var up: String = grid[r - 1][c]
 		if not up in blocked:
 			blocked.append(up)
+	if r + 2 < grid.size() and grid[r + 1][c] != "" and grid[r + 1][c] == grid[r + 2][c]:
+		var down_t: String = grid[r + 1][c]
+		if not down_t in blocked:
+			blocked.append(down_t)
+	if r >= 1 and r + 1 < grid.size() and grid[r - 1][c] != "" and grid[r - 1][c] == grid[r + 1][c]:
+		var mid_v: String = grid[r - 1][c]
+		if not mid_v in blocked:
+			blocked.append(mid_v)
 	var out: Array[String] = []
 	for t in tile_types:
 		if not t in blocked:
@@ -679,6 +695,8 @@ func _settle_and_refill(cascade: int, events: Array[Dictionary], stats: Dictiona
 
 	var max_passes := rows * cols + 8
 	var any_exited := false
+	var exit_moves: Array[Dictionary] = []
+	var drop_events: Array[Dictionary] = []
 
 	for _pass in max_passes:
 		var settled_inner := true
@@ -717,15 +735,24 @@ func _settle_and_refill(cascade: int, events: Array[Dictionary], stats: Dictiona
 			if straight.is_empty() and top_spawns.is_empty() and diag.is_empty():
 				break
 
-		# Check bottom row for pinecone goal drops.
+		# Check bottom row for pinecone goal drops; record exit falls before clearing.
 		var exited := false
 		for c in cols:
 			if grid[rows - 1][c] == TILE_PINECONE:
+				var from_p: Vector2i = origins[rows - 1][c]
+				if from_p == Vector2i(-1, -1):
+					from_p = Vector2i(c, rows - 1)
+				exit_moves.append({
+					from = from_p,
+					to = Vector2i(c, rows),
+					kind = TILE_PINECONE,
+					special = SPECIAL_NONE,
+				})
 				grid[rows - 1][c] = ""
 				special[rows - 1][c] = SPECIAL_NONE
 				origins[rows - 1][c] = Vector2i(-1, -1)
 				stats.pinecones_dropped += 1
-				events.append({
+				drop_events.append({
 					type = "dropped_pinecone",
 					cascade = cascade,
 					pos = Vector2i(c, rows - 1),
@@ -765,6 +792,7 @@ func _settle_and_refill(cascade: int, events: Array[Dictionary], stats: Dictiona
 					kind = grid[r][c],
 					special = special[r][c],
 				})
+	visual_moves.append_array(exit_moves)
 	if not visual_moves.is_empty() or any_exited:
 		events.append({
 			type = "settled",
@@ -772,6 +800,7 @@ func _settle_and_refill(cascade: int, events: Array[Dictionary], stats: Dictiona
 			moves = visual_moves,
 			state = _visual_snapshot(),
 		})
+	events.append_array(drop_events)
 
 
 func _visual_snapshot() -> Dictionary:
@@ -1078,7 +1107,28 @@ func _reshuffle() -> void:
 				continue
 			var choices := _non_matching_choices(c, r, grid[r])
 			grid[r][c] = choices[rng.randi_range(0, choices.size() - 1)]
-	if find_valid_moves().is_empty() and slots.size() >= 4 and tile_types.size() >= 2:
+	if (not find_matches().is_empty() or find_valid_moves().is_empty()) and slots.size() >= 4 and tile_types.size() >= 2:
+		var mruns := find_matches()
+		if not mruns.is_empty():
+			for run: Dictionary in mruns:
+				for mp: Vector2i in run.get("cells", []):
+					if not is_swappable(mp) or special_at(mp) != SPECIAL_NONE or tile_at(mp) == TILE_PINECONE:
+						continue
+					var orig_k := str(grid[mp.y][mp.x])
+					var fixed_cell := false
+					for cand in tile_types:
+						grid[mp.y][mp.x] = cand
+						if find_matches().is_empty():
+							fixed_cell = true
+							break
+					if not fixed_cell:
+						grid[mp.y][mp.x] = orig_k
+					if find_matches().is_empty():
+						break
+				if find_matches().is_empty():
+					break
+			if find_matches().is_empty() and not find_valid_moves().is_empty():
+				return
 		for r in rows - 1:
 			for c in cols - 2:
 				var p0 := Vector2i(c, r)
@@ -1090,14 +1140,26 @@ func _reshuffle() -> void:
 						and special_at(p2) == SPECIAL_NONE and special_at(p3) == SPECIAL_NONE \
 						and tile_at(p0) != TILE_PINECONE and tile_at(p1) != TILE_PINECONE \
 						and tile_at(p2) != TILE_PINECONE and tile_at(p3) != TILE_PINECONE:
-					var k0 := tile_types[0]
-					var k1 := tile_types[1]
-					grid[p0.y][p0.x] = k0
-					grid[p1.y][p1.x] = k0
-					grid[p2.y][p2.x] = k1
-					grid[p3.y][p3.x] = k0
-					if find_matches().is_empty() and not find_valid_moves().is_empty():
-						return
+					var o0 := str(grid[p0.y][p0.x])
+					var o1 := str(grid[p1.y][p1.x])
+					var o2 := str(grid[p2.y][p2.x])
+					var o3 := str(grid[p3.y][p3.x])
+					for i0 in tile_types.size():
+						for i1 in tile_types.size():
+							if i1 == i0:
+								continue
+							var k0 := tile_types[i0]
+							var k1 := tile_types[i1]
+							grid[p0.y][p0.x] = k0
+							grid[p1.y][p1.x] = k0
+							grid[p2.y][p2.x] = k1
+							grid[p3.y][p3.x] = k0
+							if find_matches().is_empty() and not find_valid_moves().is_empty():
+								return
+					grid[p0.y][p0.x] = o0
+					grid[p1.y][p1.x] = o1
+					grid[p2.y][p2.x] = o2
+					grid[p3.y][p3.x] = o3
 
 
 func to_dict() -> Dictionary:

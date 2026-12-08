@@ -220,7 +220,7 @@ func _build_ui() -> void:
 
 	# Win / Loss overlay modal.
 	_modal_bg = ColorRect.new()
-	_modal_bg.color = Color(0.08, 0.04, 0.02, 0.72)
+	_modal_bg.color = Color(0.08, 0.04, 0.02, 0.84)
 	_modal_bg.visible = false
 	_modal_bg.gui_input.connect(func(ev: InputEvent) -> void:
 		if _modal_mode == "restart" and ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
@@ -619,8 +619,8 @@ func relayout() -> void:
 
 		var bot_sb := _bottom_panel.get_theme_stylebox("panel")
 		if bot_sb:
-			bot_sb.content_margin_top = 4
-			bot_sb.content_margin_bottom = 4 + roundi(Look.safe_bottom)
+			bot_sb.content_margin_top = 8
+			bot_sb.content_margin_bottom = 5 + roundi(Look.safe_bottom)
 	else:
 		_left_rail_panel.visible = false
 		_right_rail_panel.visible = false
@@ -635,7 +635,7 @@ func relayout() -> void:
 
 		if _rail_btns_box:
 			_rail_btns_box.visible = false
-		var row1_nodes := [_back_btn, _moves_plaque, _sp1, _guide_btn, _settings_btn]
+		var row1_nodes := [_back_btn, _level_lbl, _moves_plaque, _sp1, _guide_btn, _settings_btn]
 		for i in row1_nodes.size():
 			var n: Control = row1_nodes[i]
 			_reparent(n, _top_row1)
@@ -648,7 +648,7 @@ func relayout() -> void:
 			_goal_plaque.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 
 		_top_row2.visible = false
-		_level_lbl.visible = false
+		_level_lbl.visible = true
 		_reparent(_bottom_lbl, _bottom_panel)
 		_bottom_lbl.custom_minimum_size = Vector2.ZERO
 		_bottom_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
