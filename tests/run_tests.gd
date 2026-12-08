@@ -803,6 +803,24 @@ func _rig_and_decor_compositing() -> void:
 				shelf_box.position.x, shelf_box.end.x, shelf_box.position.y
 			]
 		)
+		var herbs_box := _decor_norm_rect("kitchen_herbs", kitchen_slots.get("kitchen_herbs", {}))
+		check(
+			herbs_box.position.x >= 0.178 and herbs_box.end.x <= 0.274 and herbs_box.position.y >= 0.405,
+			"kitchen_herbs stays inside left plaster wall bay below wall beam (%.3f..%.3f, top=%.3f)" % [
+				herbs_box.position.x, herbs_box.end.x, herbs_box.position.y
+			]
+		)
+		var kettle_slot: Dictionary = kitchen_slots.get("kitchen_kettle", {})
+		var kettle_box := _decor_norm_rect("kitchen_kettle", kettle_slot)
+		check(
+			kettle_box.position.x >= 0.755 and kettle_box.end.x <= 0.822 \
+			and kettle_box.end.y >= 0.520 and kettle_box.end.y <= 0.534 \
+			and float(kettle_slot.get("w", 1.0)) <= 0.042 \
+			and str(kettle_slot.get("shadow", "")) == "mantel",
+			"kitchen_kettle is proportional, inside chimney stonework, and grounded on mantel (%.3f..%.3f, bot=%.3f)" % [
+				kettle_box.position.x, kettle_box.end.x, kettle_box.end.y
+			]
+		)
 
 		var parlor_slots: Dictionary = rooms.get("winter_parlor", {}).get("slots", {})
 		var seat_box := _decor_norm_rect("parlor_seat", parlor_slots.get("parlor_seat", {}))
