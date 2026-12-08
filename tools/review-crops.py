@@ -36,12 +36,14 @@ BURROW_H = 578.0
 def build_rig_crops(repo_root: str, rigs_dir: str, out_path: str) -> None:
     idle_path = os.path.join(rigs_dir, "rig-key-01-idle.png")
     wad_path = os.path.join(rigs_dir, "rig-key-02-waddle.png")
+    sip_path = os.path.join(rigs_dir, "rig-key-04-sip_tea.png")
     if not os.path.exists(idle_path) or not os.path.exists(wad_path):
         print(f"SKIP rig crops: missing keyframes in {rigs_dir}")
         return
 
     im_idle = Image.open(idle_path)
     im_wad = Image.open(wad_path)
+    im_sip = Image.open(sip_path) if os.path.exists(sip_path) else None
     w, h = im_idle.size
     pad_x = max(18.0, min(40.0, w * 0.032))
     top_y = 74.0
@@ -49,8 +51,9 @@ def build_rig_crops(repo_root: str, rigs_dir: str, out_path: str) -> None:
     card_w = (w - pad_x * 2.0 - gap * 2.0) / 3.0
     card_h = (h - top_y - pad_x * 0.8 - gap) * 0.5
 
+    cols = 5 if im_sip is not None else 4
     tile_w, tile_h = 340, 260
-    sheet = Image.new("RGB", (tile_w * 4, tile_h * len(CAST)), (25, 18, 14))
+    sheet = Image.new("RGB", (tile_w * cols, tile_h * len(CAST)), (25, 18, 14))
     draw = ImageDraw.Draw(sheet)
 
     for i, cid in enumerate(CAST):
@@ -62,12 +65,15 @@ def build_rig_crops(repo_root: str, rigs_dir: str, out_path: str) -> None:
         full_box = (int(cx - 95), int(fy - 175), int(cx + 95), int(fy + 25))
         leg_box = (int(cx - 60), int(fy - 70), int(cx + 60), int(fy + 22))
         prop_box = (int(cx - 58), int(fy - 115), int(cx + 68), int(fy - 18))
-        for j, (src, box, tag) in enumerate([
+        views = [
             (im_idle, full_box, f"{cid} idle full"),
             (im_idle, leg_box, f"{cid} idle LEGS 3x"),
             (im_wad, leg_box, f"{cid} waddle LEGS 3x"),
             (im_idle, prop_box, f"{cid} idle PROP 3x"),
-        ]):
+        ]
+        if im_sip is not None:
+            views.append((im_sip, prop_box, f"{cid} sip_tea CUP 3x"))
+        for j, (src, box, tag) in enumerate(views):
             clamped = (
                 max(0, box[0]),
                 max(0, box[1]),

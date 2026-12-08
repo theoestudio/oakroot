@@ -622,10 +622,25 @@ func _cutout_rig() -> void:
 		rig.step_anim("happy_hop", 0.4, false)
 		check(rig.active_in_group("face") == "face_happy", "%s switches face group on happy_hop" % cid)
 		rig.step_anim("sip_tea", 0.2, false)
-		check(rig.active_in_group("prop") == "prop_teacup", "%s switches prop group to teacup on sip_tea" % cid)
+		var expected_tea_prop := "prop_mug" if cid == "dormouse" else "prop_teacup"
+		check(rig.active_in_group("prop") == expected_tea_prop,
+			"%s holds %s on sip_tea without swapping cup types" % [cid, expected_tea_prop])
 		rig.set_facing(-1)
 		check(is_equal_approx(rig.skeleton.scale.x, -1.0), "%s flips facing scale.x to -1" % cid)
 		rig.free()
+
+		var sip_rig := CutoutRig.create(cid)
+		sip_rig.step_anim("idle", 1.0, false)
+		var idle_af_rot := (sip_rig.bones["arm_front"] as Bone2D).rotation
+		sip_rig.step_anim("sip_tea", 1.016, false)
+		var enter_af_rot := (sip_rig.bones["arm_front"] as Bone2D).rotation
+		check(sip_rig.active_in_group("prop") == expected_tea_prop,
+			"%s keeps %s across live idle->sip_tea transition" % [cid, expected_tea_prop])
+		check(absf(enter_af_rot - idle_af_rot) < 0.15,
+			"%s idle->sip_tea starts smoothly instead of snapping (drot=%.3f)" % [
+				cid, absf(enter_af_rot - idle_af_rot)
+			])
+		sip_rig.free()
 
 	# Verify BurrowActor anchor roaming, tag preference when owned, pet bounce, and tea summon.
 	burrow.coins = 500
@@ -776,13 +791,54 @@ func _rig_and_decor_compositing() -> void:
 		if cid == "hedgehog":
 			check(fr_bot >= fl_bot,
 				"hedgehog near foot_r lands at or below far foot_l (%.2f >= %.2f)" % [fr_bot, fl_bot])
+		var arm_p: Dictionary = parts_map.get("arm_front", {})
+		var tea_p: Dictionary = parts_map.get("prop_teacup", {})
+		check(int(tea_p.get("z", 99)) < int(arm_p.get("z", 0)),
+			"%s prop_teacup renders behind arm_front grip so handle sits in paw (z=%d < %d)" % [
+				cid, int(tea_p.get("z", 99)), int(arm_p.get("z", 0))
+			])
+		if cid == "dormouse":
+			var mug_p: Dictionary = parts_map.get("prop_mug", {})
+			check(int(mug_p.get("z", 99)) < int(arm_p.get("z", 0)),
+				"dormouse prop_mug renders behind arm_front grip (z=%d < %d)" % [
+					int(mug_p.get("z", 99)), int(arm_p.get("z", 0))
+				])
 		if cid in ["squirrel", "badger"]:
 			var prop_name := "prop_jam_jar" if cid == "squirrel" else "prop_book"
 			var prop_p: Dictionary = parts_map.get(prop_name, {})
-			var arm_p: Dictionary = parts_map.get("arm_front", {})
 			check(int(prop_p.get("z", 99)) < int(arm_p.get("z", 0)),
 				"%s %s renders behind arm_front grip (z=%d < %d)" % [
 					cid, prop_name, int(prop_p.get("z", 99)), int(arm_p.get("z", 0))
+				])
+
+	for cup_path in [
+		"res://art/characters/field_mouse/prop_teacup.png",
+		"res://art/characters/dormouse/prop_mug.png",
+	]:
+		var cup_img := Image.load_from_file(ProjectSettings.globalize_path(cup_path))
+		check(cup_img != null and not cup_img.is_empty(), "%s loads for handle orientation guard" % cup_path)
+		if cup_img != null and not cup_img.is_empty():
+			var cw := cup_img.get_width()
+			var ch := cup_img.get_height()
+			var hole_x_sum := 0.0
+			var hole_n := 0
+			for cy in ch:
+				var lo := -1
+				var hi := -1
+				for cx in cw:
+					if cup_img.get_pixel(cx, cy).a > 0.5:
+						if lo < 0:
+							lo = cx
+						hi = cx
+				if lo >= 0 and hi > lo + 1:
+					for cx in range(lo + 1, hi):
+						if cup_img.get_pixel(cx, cy).a < 0.25:
+							hole_x_sum += float(cx)
+							hole_n += 1
+			var mean_norm_x := (hole_x_sum / maxf(float(hole_n), 1.0)) / maxf(float(cw), 1.0)
+			check(hole_n >= 6 and mean_norm_x < 0.35,
+				"%s handle loop faces -X toward critter paw (holes=%d, mean_x=%.3f)" % [
+					cup_path.get_file(), hole_n, mean_norm_x
 				])
 
 	# Decor compositing guard: verify firebox cavity containment, shelf plaster bay fit,
