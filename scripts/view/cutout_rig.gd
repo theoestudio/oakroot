@@ -112,6 +112,14 @@ var _phase := 0.0
 var _shadow_rx := 20.0
 var _shadow_ry := 6.0
 var _shadow: _PartDraw
+var _prev_state := ""
+var _last_t := -1.0
+var _state_enter_t := 0.0
+var _blend_t := 1.0
+var _prev_bone_pos: Dictionary = {}
+var _prev_bone_rot: Dictionary = {}
+var _prop_swap_t := 1.0
+var _last_prop_part := ""
 
 
 class _PartDraw extends Node2D:
@@ -345,6 +353,27 @@ func set_facing(dir: int) -> void:
 func step_anim(state: String, t: float, blink := false, prop_override := "") -> void:
 	if not skeleton:
 		return
+	var dt := (t - _last_t) if (_last_t >= 0.0 and t >= _last_t) else -1.0
+	if _prev_state != "" and state != _prev_state and dt >= 0.0 and dt <= 0.25:
+		for bname: String in bones:
+			var prev_b: Bone2D = bones[bname]
+			_prev_bone_pos[bname] = prev_b.position
+			_prev_bone_rot[bname] = prev_b.rotation
+		_blend_t = 0.0
+		_state_enter_t = t
+	elif _prev_state == "" or dt < 0.0 or dt > 0.25:
+		_state_enter_t = 0.0
+		_blend_t = 1.0
+		_prop_swap_t = 1.0
+		_prev_bone_pos.clear()
+		_prev_bone_rot.clear()
+
+	if dt > 0.0 and dt <= 0.25:
+		_blend_t = minf(1.0, _blend_t + dt / 0.16)
+		_prop_swap_t = minf(1.0, _prop_swap_t + dt / 0.18)
+	_prev_state = state
+	_last_t = t
+
 	for bname: String in bones:
 		var bone: Bone2D = bones[bname]
 		bone.position = rest_pos[bname]
@@ -355,6 +384,7 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 	var lean := 0.0
 	var jiggle := 0.0
 	var amp := 0.016
+	var sip_lift := 0.0
 	_hop_lift = 0.0
 	_is_seated = (state == "sit_read")
 
@@ -393,17 +423,27 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 			squash = 0.03
 			lean = 0.03
 		"sip_tea":
-			var lift := 0.5 - 0.5 * cos(p_t * 2.4)
+			var sip_t := maxf(0.0, t - _state_enter_t)
+			sip_lift = 0.5 - 0.5 * cos(sip_t * 2.4)
 			_pose_bone("root", Vector2(0.0, 1.0), 0.0)
-			_pose_bone("torso", Vector2(0.0, lift * 1.0), -2.0 * lift, Vector2(1.02, 0.98))
-			_pose_bone("head", Vector2(1.0, lift * 1.2), 6.0 * lift)
+			_pose_bone("torso", Vector2(0.0, sip_lift * 1.0), -2.0 * sip_lift, Vector2(1.02, 0.98))
+			_pose_bone("head", Vector2(1.0, sip_lift * 1.2), 6.0 * sip_lift)
 			_pose_bone("tail", Vector2.ZERO, sin(p_t * 2.6) * 7.0)
-			_pose_bone("arm_back", Vector2.ZERO, 6.0)
-			_pose_bone("arm_front", Vector2(2.0 * lift, -1.5 * lift), -22.0 * lift - 6.0)
-			_pose_bone("prop", Vector2(2.0, -1.0 * lift), 10.0 * lift)
+			if bones.has("arm_back"):
+				var ab: Bone2D = bones["arm_back"]
+				ab.position = rest_pos["arm_back"]
+				ab.rotation = deg_to_rad(6.0)
+			if bones.has("arm_front"):
+				var af: Bone2D = bones["arm_front"]
+				var af_rest_deg := rad_to_deg(float(rest_rot.get("arm_front", 0.0)))
+				var lift_span := 16.0 if af_rest_deg < -10.0 else 22.0
+				var base_deg := minf(af_rest_deg - 4.0, -6.0)
+				af.position = (rest_pos["arm_front"] as Vector2) + Vector2(1.5 * sip_lift, -1.5 * sip_lift)
+				af.rotation = deg_to_rad(base_deg - lift_span * sip_lift)
+			_pose_bone("prop", Vector2.ZERO, 12.0 * sip_lift)
 			_pose_bone("foot_l", Vector2.ZERO, 0.0)
 			_pose_bone("foot_r", Vector2(1.0, 0.0), 0.0)
-			squash = 0.02 * lift
+			squash = 0.02 * sip_lift
 		"happy_hop":
 			var arc := absf(sin(p_t * 6.5))
 			var bounce := sin(p_t * 6.5)
@@ -443,6 +483,14 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 			_pose_bone("foot_r", Vector2.ZERO, 0.0)
 			squash = breath * 0.025
 
+	if _blend_t < 1.0 and not _prev_bone_pos.is_empty():
+		var bk := smoothstep(0.0, 1.0, _blend_t)
+		for bname: String in bones:
+			if _prev_bone_pos.has(bname):
+				var bone: Bone2D = bones[bname]
+				bone.position = (_prev_bone_pos[bname] as Vector2).lerp(bone.position, bk)
+				bone.rotation = lerp_angle(float(_prev_bone_rot[bname]), bone.rotation, bk)
+
 	for mat: ShaderMaterial in wobble_mats:
 		mat.set_shader_parameter("anim_time", t)
 		mat.set_shader_parameter("squash", squash)
@@ -451,12 +499,12 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 		mat.set_shader_parameter("phase", _phase)
 		mat.set_shader_parameter("wobble_amp", amp)
 
-	_update_groups(state, t, blink, prop_override)
+	_update_groups(state, t, blink, prop_override, sip_lift, dt)
 	if _shadow:
 		_shadow.queue_redraw()
 
 
-func _update_groups(state: String, t: float, blink: bool, prop_override: String) -> void:
+func _update_groups(state: String, _t: float, blink: bool, prop_override: String, sip_lift := 0.0, dt := -1.0) -> void:
 	if groups.has("face"):
 		var fpart := "face_neutral"
 		if state == "sleep" or blink:
@@ -464,14 +512,14 @@ func _update_groups(state: String, t: float, blink: bool, prop_override: String)
 		elif state == "happy_hop":
 			fpart = "face_happy"
 		elif state == "sip_tea":
-			fpart = "face_sip" if fmod(t + _phase, 2.0) < 0.9 else "face_happy"
+			fpart = "face_sip" if sip_lift > 0.55 else "face_happy"
 		if parts.has(fpart):
 			show_only("face", fpart)
 
 	if groups.has("prop"):
 		var target_prop := prop_override if prop_override != "" else default_prop
 		if state == "sip_tea":
-			target_prop = "teacup"
+			target_prop = "mug" if default_prop == "mug" else "teacup"
 		elif state == "sit_read":
 			target_prop = "book"
 		elif state == "sleep":
@@ -479,7 +527,16 @@ func _update_groups(state: String, t: float, blink: bool, prop_override: String)
 		var pp := "prop_%s" % target_prop
 		if not parts.has(pp):
 			pp = "prop_none"
+		if _last_prop_part != "" and pp != _last_prop_part:
+			if dt >= 0.0 and dt <= 0.25:
+				_prop_swap_t = minf(1.0, dt / 0.18)
+			else:
+				_prop_swap_t = 1.0
+		_last_prop_part = pp
 		show_only("prop", pp)
+		if bones.has("prop") and _prop_swap_t < 1.0:
+			var psc := smoothstep(0.0, 1.0, _prop_swap_t)
+			(bones["prop"] as Bone2D).scale = Vector2(psc, psc)
 
 
 func _pose_bone(bname: String, dpos: Vector2, drot_deg := 0.0, scl := Vector2.ONE) -> void:

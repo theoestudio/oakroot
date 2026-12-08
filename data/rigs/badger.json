@@ -28,7 +28,7 @@
     {"name": "arm_front", "bone": "arm_front", "tex": "arm_front.png", "offset": [9.0, 12.0], "scale": 1.05, "z": 5},
     {"name": "prop_none", "bone": "prop", "tex": ""},
     {"name": "prop_book", "bone": "prop", "tex": "prop_book.png", "offset": [3.0, 1.0], "rot": 10.0, "scale": 0.78, "z": 4},
-    {"name": "prop_teacup", "bone": "prop", "tex": "res://art/characters/field_mouse/prop_teacup.png", "offset": [2.0, -2.0], "rot": 2.0, "scale": 0.96, "z": 4}
+    {"name": "prop_teacup", "bone": "prop", "tex": "res://art/characters/field_mouse/prop_teacup.png", "offset": [11.5, 6.5], "rot": 2.0, "scale": 0.96, "z": 4}
   ],
   "groups": {
     "face": ["face_neutral", "face_blink", "face_happy", "face_sip"],
