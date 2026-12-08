@@ -12,8 +12,8 @@
     "face_sip": {"rect": [1159, 101, 182, 187], "mode": "flood", "margin": 4},
     "arm_back": {"rect": [124, 426, 154, 239], "mode": "flood", "margin": 4},
     "arm_front": {"rect": [356, 425, 193, 277], "mode": "flood", "margin": 4},
-    "foot_l": {"rect": [666, 537, 83, 62], "mode": "flood", "margin": 4},
-    "foot_r": {"rect": [863, 537, 83, 60], "mode": "flood", "margin": 4},
+    "foot_l": {"rect": [666, 537, 83, 62], "mode": "flood", "margin": 4, "extend_top": {"px": 20, "sample_row": 5, "dx_per_row": -0.35}},
+    "foot_r": {"rect": [863, 537, 83, 60], "mode": "flood", "margin": 4, "extend_top": {"px": 20, "sample_row": 5, "dx_per_row": -0.35}},
     "prop_lantern": {
       "rect": [1101, 470, 70, 149],
       "mode": "flood",

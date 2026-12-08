@@ -18,7 +18,7 @@
     },
     "arm_back": {"rect": [205, 574, 81, 162], "mode": "flood", "margin": 4},
     "arm_front": {"rect": [497, 575, 97, 155], "mode": "flood", "margin": 4},
-    "foot_l": {"rect": [795, 630, 90, 67], "mode": "flood", "margin": 4},
-    "foot_r": {"rect": [1067, 630, 92, 61], "mode": "flood", "margin": 4}
+    "foot_l": {"rect": [795, 630, 90, 67], "mode": "flood", "margin": 4, "extend_top": {"px": 22, "sample_row": 4, "dx_per_row": 0.0}},
+    "foot_r": {"rect": [1067, 630, 92, 61], "mode": "flood", "margin": 4, "extend_top": {"px": 26, "sample_row": 4, "dx_per_row": 0.0}}
   }
 }

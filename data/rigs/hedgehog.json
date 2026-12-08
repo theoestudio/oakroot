@@ -12,14 +12,14 @@
     {"name": "arm_back", "parent": "torso", "pos": [10.0, -11.0], "length": 18.0},
     {"name": "arm_front", "parent": "torso", "pos": [-9.0, -11.0], "length": 18.0},
     {"name": "prop", "parent": "arm_front", "pos": [18.0, 9.0], "length": 16.0},
-    {"name": "foot_l", "parent": "root", "pos": [5.0, -12.0], "length": 12.0},
-    {"name": "foot_r", "parent": "root", "pos": [-3.0, -12.0], "length": 12.0}
+    {"name": "foot_l", "parent": "root", "pos": [5.0, -15.5], "length": 12.0},
+    {"name": "foot_r", "parent": "root", "pos": [-3.0, -15.5], "length": 12.0}
   ],
   "parts": [
     {"name": "back_dome", "bone": "torso", "tex": "back_dome.png", "offset": [-10.0, -4.0], "z": -1, "wobble": true, "anchor_y": 0.85, "wobble_amp": 0.012},
     {"name": "arm_back", "bone": "arm_back", "tex": "arm_back.png", "offset": [7.0, 6.0], "z": -3},
-    {"name": "foot_l", "bone": "foot_l", "tex": "foot_l.png", "offset": [2.0, 4.0], "z": -2},
-    {"name": "foot_r", "bone": "foot_r", "tex": "foot_r.png", "offset": [3.0, 4.0], "z": 0},
+    {"name": "foot_l", "bone": "foot_l", "tex": "foot_l.png", "offset": [2.0, 5.1], "z": -2},
+    {"name": "foot_r", "bone": "foot_r", "tex": "foot_r.png", "offset": [3.0, 5.2], "z": 2},
     {"name": "torso", "bone": "torso", "tex": "torso.png", "offset": [0.0, -2.0], "z": 1, "wobble": true, "anchor_y": 0.86, "wobble_amp": 0.014},
     {"name": "face_neutral", "bone": "head", "tex": "face_neutral.png", "offset": [4.0, -12.0], "z": 3},
     {"name": "face_blink", "bone": "head", "tex": "face_blink.png", "offset": [4.0, -12.0], "z": 3},

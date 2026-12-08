@@ -341,6 +341,167 @@ def keep_below_polyline(img: Image.Image, pts: list[list[float]]) -> Image.Image
     return Image.fromarray(arr, mode="RGBA")
 
 
+def extend_top(img: Image.Image, cfg: dict) -> Image.Image:
+    """Extend a limb cross-section upward so joints stay tucked inside torso or clothing hems."""
+    px = int(cfg.get("px", 0))
+    if px <= 0:
+        return img
+    sample_row = int(cfg.get("sample_row", 4))
+    dx_per_row = float(cfg.get("dx_per_row", 0.0))
+    arr = np.asarray(img)
+    h, w, _ = arr.shape
+    ys = np.where(arr[:, :, 3] > 128)[0]
+    if len(ys) == 0:
+        return img
+    top_y = int(ys.min())
+    src_y = min(h - 1, top_y + sample_row)
+    src_row = arr[src_y].astype(np.float32)
+    xs_out = np.arange(w, dtype=np.float32)
+    out = np.zeros((h + px, w, 4), dtype=np.uint8)
+    out[px + src_y :, :, :] = arr[src_y:, :, :]
+    for out_y in range(0, px + src_y):
+        dist = (px + src_y) - out_y
+        shift = dx_per_row * float(dist)
+        if abs(shift) < 1e-4:
+            out[out_y] = arr[src_y]
+        else:
+            src_x = xs_out - shift
+            for ch in range(4):
+                out[out_y, :, ch] = np.clip(
+                    np.round(np.interp(src_x, xs_out, src_row[:, ch], left=0.0, right=0.0)),
+                    0,
+                    255,
+                ).astype(np.uint8)
+    return Image.fromarray(out, mode="RGBA")
+
+
+def blend_hip_cap(img: Image.Image, cfg: dict) -> Image.Image:
+    """Extend a furry thigh cap upward and feather its upper contour into the matching belly fur."""
+    px = int(cfg.get("px", 0))
+    feather_px = int(cfg.get("feather_px", 0))
+    strip_outline_px = int(cfg.get("strip_upper_outline_px", 0))
+    if px <= 0 and feather_px <= 0 and strip_outline_px <= 0:
+        return img
+
+    arr = np.asarray(img).copy()
+    h, w, _ = arr.shape
+    top_half = arr[: max(1, h // 2)]
+    cream_mask = (
+        (top_half[:, :, 3] > 200)
+        & (top_half[:, :, 0] > 180)
+        & (top_half[:, :, 1] > 150)
+        & (top_half[:, :, 2] > 110)
+    )
+    if np.any(cream_mask):
+        cream_rgb = np.median(top_half[cream_mask][:, :3], axis=0).astype(np.float32)
+    else:
+        cream_rgb = np.array([234.0, 211.0, 177.0], dtype=np.float32)
+
+    # Locate the widest full-thigh reference row in 25%..40% of sprite height (above the cuff).
+    r0 = min(h - 1, max(0, int(round(h * 0.25))))
+    r1 = min(h, max(r0 + 1, int(round(h * 0.40)) + 1))
+    ref_y = r0
+    best_span = -1
+    lx, rx = 0, w - 1
+    for ry in range(r0, r1):
+        nz = np.where(arr[ry, :, 3] > 128)[0]
+        if len(nz) > 0:
+            span = int(nz.max()) - int(nz.min()) + 1
+            if span > best_span:
+                best_span = span
+                ref_y = ry
+                lx, rx = int(nz.min()), int(nz.max())
+
+    # Build a smooth horizontal fur profile across [lx, rx] matching left cel shadow and right cream.
+    ref_row = arr[ref_y].copy()
+    fur_profile = np.zeros((w, 4), dtype=np.uint8)
+    fur_xs = [
+        x for x in range(lx, rx + 1)
+        if ref_row[x, 3] > 200 and float(np.mean(ref_row[x, :3])) > 130.0
+    ]
+    shadow_rgb = np.median(ref_row[fur_xs[: max(1, len(fur_xs) // 4)], :3], axis=0).astype(np.float32) if fur_xs else cream_rgb
+    main_rgb = np.median(ref_row[fur_xs[len(fur_xs) // 2 :], :3], axis=0).astype(np.float32) if fur_xs else cream_rgb
+    raw_xs = np.array(fur_xs, dtype=np.float32) if fur_xs else np.array([lx, rx], dtype=np.float32)
+    raw_rgb = ref_row[fur_xs, :3].astype(np.float32) if fur_xs else np.stack([shadow_rgb, main_rgb], axis=0)
+    span_w = max(float(rx - lx), 1.0)
+    for x in range(lx, rx + 1):
+        # Smoothly blend sampled interior fur so vertical streaks dissolve cleanly.
+        t = float(x - lx) / span_w
+        base_col = shadow_rgb if t < 0.28 else (cream_rgb if t > 0.42 else shadow_rgb * (1.0 - (t - 0.28) / 0.14) + cream_rgb * ((t - 0.28) / 0.14))
+        interp_col = np.array([np.interp(float(x), raw_xs, raw_rgb[:, c]) for c in range(3)], dtype=np.float32)
+        fur_profile[x, :3] = np.clip(np.round(0.6 * base_col + 0.4 * interp_col), 0, 255).astype(np.uint8)
+        fur_profile[x, 3] = 255
+
+    # Keep crisp outer outline on fur_profile when not stripping upper outlines (e.g. back leg).
+    if strip_outline_px <= 0:
+        for edge_x in range(lx, min(lx + 2, rx + 1)):
+            if ref_row[edge_x, 3] > 128 and float(np.mean(ref_row[edge_x, :3])) < 130.0:
+                fur_profile[edge_x] = ref_row[edge_x]
+        for edge_x in range(max(lx, rx - 1), rx + 1):
+            if ref_row[edge_x, 3] > 128 and float(np.mean(ref_row[edge_x, :3])) < 130.0:
+                fur_profile[edge_x] = ref_row[edge_x]
+
+    out = np.zeros((h + px, w, 4), dtype=np.uint8)
+    out[px:, :, :] = arr
+
+    # Record per-column original top opaque y so we can heal the 2px anti-aliased top seam.
+    orig_top_y = np.full(w, h, dtype=np.int32)
+    for x in range(w):
+        nz_y = np.where(arr[:, x, 3] > 20)[0]
+        if len(nz_y) > 0:
+            orig_top_y[x] = int(nz_y.min())
+
+    # Fill extended top px rows, diagonally clipped upper corners, and the 2px top AA seam between lx and rx.
+    fill_end_y = px + ref_y
+    for y in range(0, fill_end_y):
+        if y < px:
+            out[y] = fur_profile
+        else:
+            orig_y = y - px
+            for x in range(lx, rx + 1):
+                a_val = int(out[y, x, 3])
+                luma = float(np.mean(out[y, x, :3])) if a_val > 0 else 0.0
+                on_top_seam = (orig_y <= orig_top_y[x] + 2) and (luma < 200.0 or a_val < 252)
+                is_inner = (x > lx + 2) and (x < rx - 2)
+                if a_val < 248 or (on_top_seam and (strip_outline_px > 0 or is_inner)):
+                    out[y, x] = fur_profile[x]
+
+    # Optionally erase dark hip outlines within the top strip_outline_px rows so thighs merge into the belly.
+    if strip_outline_px > 0:
+        sy_end = min(out.shape[0], strip_outline_px)
+        for y in range(0, sy_end):
+            nz = np.where(out[y, :, 3] > 20)[0]
+            if len(nz) == 0:
+                continue
+            row_l, row_r = int(nz.min()), int(nz.max())
+            # Trim stray pixels protruding outside [lx, rx] above ref_y.
+            if row_l < lx:
+                out[y, row_l:lx] = 0
+                row_l = lx
+            if row_r > rx:
+                out[y, rx + 1 : row_r + 1] = 0
+                row_r = rx
+            for x in range(row_l, row_r + 1):
+                if out[y, x, 3] > 20 and float(np.mean(out[y, x, :3])) < 145.0:
+                    out[y, x, :3] = fur_profile[x, :3]
+                    out[y, x, 3] = 255
+            # Apply 2px soft alpha feather on upper side edges so overlap dissolves cleanly into torso.
+            if y < sy_end - 2 and (row_r - row_l) >= 8:
+                out[y, row_l, 3] = int(round(out[y, row_l, 3] * 0.35))
+                out[y, row_l + 1, 3] = int(round(out[y, row_l + 1, 3] * 0.72))
+                out[y, row_r - 1, 3] = int(round(out[y, row_r - 1, 3] * 0.72))
+                out[y, row_r, 3] = int(round(out[y, row_r, 3] * 0.35))
+
+    # Feather top edge alpha over feather_px rows for invisible blend over torso belly.
+    if feather_px > 0:
+        fy_end = min(out.shape[0], feather_px)
+        for y in range(0, fy_end):
+            k = float(y + 1) / float(fy_end + 1)
+            out[y, :, 3] = np.clip(np.round(out[y, :, 3].astype(np.float32) * k), 0, 255).astype(np.uint8)
+
+    return Image.fromarray(out, mode="RGBA")
+
+
 def render_procedural_wheel(kind: str, size: int, hub_ratio: float = 0.54) -> Image.Image:
     """Render a 4x-supersampled side-view circular wheel part and downsample with LANCZOS."""
     ss = 4
@@ -512,6 +673,10 @@ def run_manifest(manifest_path: str, contact_out: str | None) -> None:
             im = keep_above_polyline(im, spec["keep_above_polyline"])
         if "keep_below_polyline" in spec:
             im = keep_below_polyline(im, spec["keep_below_polyline"])
+        if "extend_top" in spec:
+            im = extend_top(im, spec["extend_top"])
+        if "blend_hip_cap" in spec:
+            im = blend_hip_cap(im, spec["blend_hip_cap"])
         pad_pct = float(spec.get("pad_pct", 0.0))
         if pad_pct > 0.0:
             im = pad_percent(im, pad_pct)
