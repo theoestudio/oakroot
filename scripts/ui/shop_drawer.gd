@@ -175,6 +175,8 @@ func open_for_room(p_room_id: String) -> void:
 	visible = true
 	_rebuild_rows()
 	relayout()
+	if _close_btn and DisplayServer.get_name() != "headless":
+		_close_btn.grab_focus.call_deferred()
 
 
 func close() -> void:

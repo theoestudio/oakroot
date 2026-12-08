@@ -6,6 +6,7 @@ signal restart_pressed
 signal closed
 
 var _in_match3 := false
+var _allow_restart := true
 var _showing_guide := false
 
 var _backdrop: ColorRect
@@ -181,10 +182,13 @@ func _build_ui() -> void:
 	_guide_box.add_child(_guide_back_btn)
 
 
-func open_panel(in_match3: bool, start_guide := false) -> void:
+func open_panel(in_match3: bool, start_guide := false, allow_restart := true) -> void:
 	_in_match3 = in_match3
+	_allow_restart = allow_restart
 	visible = true
 	_set_guide_mode(start_guide)
+	if _close_btn and DisplayServer.get_name() != "headless":
+		_close_btn.grab_focus.call_deferred()
 
 
 func close() -> void:
@@ -219,7 +223,7 @@ func refresh() -> void:
 	if _sound_btn:
 		_sound_btn.text = "Sound Effects: On" if Sfx.sound_on else "Sound Effects: Off"
 	if _restart_btn:
-		_restart_btn.visible = _in_match3
+		_restart_btn.visible = _in_match3 and _allow_restart
 
 
 func relayout() -> void:

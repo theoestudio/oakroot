@@ -486,6 +486,18 @@ static func _button_style_set(kind: String, compact: bool) -> Dictionary:
 		sb.content_margin_top = 5
 		sb.content_margin_bottom = 6
 
+	var focus_sb := StyleBoxFlat.new()
+	focus_sb.bg_color = Color(0, 0, 0, 0)
+	focus_sb.border_color = HEARTH
+	focus_sb.set_border_width_all(2)
+	focus_sb.set_corner_radius_all(10)
+	focus_sb.set_expand_margin_all(1)
+	focus_sb.content_margin_left = pad_h
+	focus_sb.content_margin_right = pad_h
+	focus_sb.content_margin_top = 5
+	focus_sb.content_margin_bottom = 6
+	set_dict["focus"] = focus_sb
+
 	_btn_styles[key] = set_dict
 	return set_dict
 
@@ -508,7 +520,7 @@ static func _flat_btn(bg: Color, edge: Color, radius := 10, border_w := 2) -> St
 static func apply_button_style(btn: Button, primary := false, compact := false) -> void:
 	var set_dict := _button_style_set("prim" if primary else "sec", compact)
 	var fg := INK_DARK if primary else INK
-	for sb_name: String in ["normal", "hover", "pressed", "disabled"]:
+	for sb_name: String in ["normal", "hover", "pressed", "disabled", "focus"]:
 		btn.add_theme_stylebox_override(sb_name, set_dict[sb_name])
 	btn.add_theme_color_override("font_color", fg)
 	btn.add_theme_color_override("font_hover_color", fg)
@@ -525,7 +537,7 @@ static func apply_button_style(btn: Button, primary := false, compact := false) 
 
 static func apply_locked_button_style(btn: Button, compact := false) -> void:
 	var set_dict := _button_style_set("lock", compact)
-	for sb_name: String in ["normal", "hover", "pressed", "disabled"]:
+	for sb_name: String in ["normal", "hover", "pressed", "disabled", "focus"]:
 		btn.add_theme_stylebox_override(sb_name, set_dict[sb_name])
 	btn.add_theme_color_override("font_color", Color(MUTED, 0.78))
 	btn.add_theme_color_override("font_hover_color", INK)

@@ -19,6 +19,7 @@ func _init() -> void:
 	_level_sim_and_autopilot()
 	_cutout_rig()
 	_responsive_layout()
+	_ui_flow_and_state()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -704,6 +705,22 @@ func _responsive_layout() -> void:
 		"desktop typography preserves distinct 14 < 16 < 18 steps (%d < %d < %d)" % [
 			Look.label_font_size(14), Look.label_font_size(16), Look.label_font_size(18)
 		])
+
+
+func _ui_flow_and_state() -> void:
+	var btn := Button.new()
+	Look.apply_button_style(btn, false)
+	var focus_sb := btn.get_theme_stylebox("focus")
+	check(focus_sb is StyleBoxFlat and (focus_sb as StyleBoxFlat).border_color == Look.HEARTH,
+		"buttons use warm gold HEARTH focus outline instead of engine blue")
+	btn.free()
+
+	var gd := GameData.load_all()
+	var b := Burrow.create(gd.burrow)
+	var prev_coins := b.coins
+	var r1 := b.record_level_win(1, 3)
+	check(b.coins == prev_coins + int(r1.coins_earned) and b.current_level == 2,
+		"record_level_win grants level coins and advances current_level cleanly")
 
 
 func _set_row_vals(b: MatchBoard, row: int, vals: Array) -> void:

@@ -6,6 +6,7 @@ extends Control
 var _backdrop: ColorRect
 var _panel: PanelContainer
 var _title_lbl: Label
+var _close_btn: Button
 var _list_grid: GridContainer
 var _http: HTTPRequest
 var _games: Array[Dictionary] = []
@@ -63,11 +64,11 @@ func _build_ui() -> void:
 	_title_lbl.add_theme_font_size_override("font_size", 18)
 	header.add_child(_title_lbl)
 
-	var close_btn := Button.new()
-	close_btn.text = "Close"
-	Look.apply_button_style(close_btn, false, true)
-	close_btn.pressed.connect(close)
-	header.add_child(close_btn)
+	_close_btn = Button.new()
+	_close_btn.text = "Close"
+	Look.apply_button_style(_close_btn, false, true)
+	_close_btn.pressed.connect(close)
+	header.add_child(_close_btn)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -114,6 +115,8 @@ func open_panel() -> void:
 	visible = true
 	_rebuild_rows()
 	relayout()
+	if _close_btn and DisplayServer.get_name() != "headless":
+		_close_btn.grab_focus.call_deferred()
 
 
 func close() -> void:

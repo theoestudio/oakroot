@@ -8,6 +8,8 @@ var burrow: Burrow
 var level_sim: LevelSim
 var mode := "burrow"  # "burrow" | "match3"
 var save_path := "user://save.json"
+var _pending_match3_reward: Dictionary = {}
+var _level_outcome_committed := false
 
 var _bg_rect: ColorRect
 var _bg_tex: TextureRect
@@ -119,8 +121,7 @@ func _mount_screens() -> void:
 	burrow_hud.play_pressed.connect(resume_or_start_level)
 	burrow_hud.more_pressed.connect(open_more_games)
 	burrow_hud.settings_pressed.connect(func() -> void:
-		if settings_panel:
-			settings_panel.open_panel(false)
+		_open_settings(false)
 	)
 	burrow_hud.meter_tapped.connect(func(msg: String) -> void:
 		if toast_banner:
@@ -129,6 +130,7 @@ func _mount_screens() -> void:
 
 	match3_view = Match3View.new()
 	_match3_root.add_child(match3_view)
+	match3_view.move_committed.connect(_on_level_move_committed)
 	match3_view.move_resolved.connect(on_level_move_resolved)
 	match3_view.hud_updated.connect(func(moves_left: int, goal_states: Array) -> void:
 		if match3_hud:
@@ -144,8 +146,7 @@ func _mount_screens() -> void:
 	_match3_root.add_child(match3_hud)
 	match3_hud.back_pressed.connect(show_burrow)
 	match3_hud.settings_pressed.connect(func() -> void:
-		if settings_panel:
-			settings_panel.open_panel(true)
+		_open_settings(true)
 	)
 	match3_hud.retry_pressed.connect(func() -> void:
 		start_level(level_sim.level_num if level_sim else burrow.current_level)
@@ -154,7 +155,12 @@ func _mount_screens() -> void:
 		start_level(burrow.current_level)
 	)
 	match3_hud.restart_pressed.connect(func() -> void:
+		if level_sim and (level_sim.won or level_sim.lost):
+			return
+		var was_fresh := level_sim != null and level_sim.moves_left == level_sim.moves_total
 		start_level(level_sim.level_num if level_sim else burrow.current_level)
+		if was_fresh and toast_banner:
+			toast_banner.show_toast("Board restarted", 1.8)
 	)
 
 	shop_drawer = ShopDrawer.new()
@@ -172,6 +178,8 @@ func _mount_screens() -> void:
 	settings_panel = SettingsPanel.new()
 	_overlay_root.add_child(settings_panel)
 	settings_panel.restart_pressed.connect(func() -> void:
+		if level_sim and (level_sim.won or level_sim.lost):
+			return
 		if match3_hud:
 			match3_hud.request_restart()
 	)
@@ -257,7 +265,10 @@ func _on_screen_changed() -> void:
 
 
 func show_burrow() -> void:
+	if match3_view:
+		match3_view.flush_pending()
 	mode = "burrow"
+	_close_all_overlays()
 	_burrow_root.visible = true
 	_match3_root.visible = false
 	if toast_banner:
@@ -287,13 +298,12 @@ func resume_or_start_level() -> void:
 
 func _enter_match3(sim: LevelSim) -> void:
 	level_sim = sim
+	_level_outcome_committed = false
+	_pending_match3_reward = {}
 	mode = "match3"
 	_burrow_root.visible = false
 	_match3_root.visible = true
-	if shop_drawer and shop_drawer.visible:
-		shop_drawer.close()
-	if settings_panel and settings_panel.visible:
-		settings_panel.close()
+	_close_all_overlays()
 	if toast_banner:
 		toast_banner.hide_banner()
 	if match3_view:
@@ -302,33 +312,64 @@ func _enter_match3(sim: LevelSim) -> void:
 		match3_hud.bind_sim(level_sim)
 
 
+func _on_level_move_committed(_res: Dictionary) -> void:
+	if not level_sim or _level_outcome_committed:
+		return
+	if level_sim.won:
+		_level_outcome_committed = true
+		_pending_match3_reward = burrow.record_level_win(level_sim.level_num, level_sim.moves_left)
+		clear_level_progress()
+		save_all()
+	elif level_sim.lost:
+		_level_outcome_committed = true
+		clear_level_progress()
+	else:
+		save_level_progress()
+
+
 func on_level_move_resolved(res: Dictionary) -> void:
+	if mode != "match3":
+		return
+	_on_level_move_committed(res)
 	if match3_hud:
 		match3_hud.refresh()
 	if level_sim and level_sim.won:
-		var reward := burrow.record_level_win(level_sim.level_num, level_sim.moves_left)
-		clear_level_progress()
-		save_all()
 		Sfx.play("win")
 		if match3_hud:
-			match3_hud.show_win(reward)
+			match3_hud.show_win(_pending_match3_reward, burrow)
 	elif level_sim and level_sim.lost:
-		clear_level_progress()
 		if match3_hud:
 			match3_hud.show_loss()
-	else:
-		save_level_progress()
 	if res.get("ok", false) and match3_view and match3_view.instant_mode:
 		Sfx.play("match" if res.get("cleared", 0) > 0 else "swap")
 
 
+func _close_all_overlays(except_ctrl: Control = null) -> void:
+	if shop_drawer and shop_drawer != except_ctrl and shop_drawer.visible:
+		shop_drawer.close()
+	if settings_panel and settings_panel != except_ctrl and settings_panel.visible:
+		settings_panel.close()
+	if more_games_panel and more_games_panel != except_ctrl and more_games_panel.visible:
+		more_games_panel.close()
+
+
+func _open_settings(in_match3: bool, start_guide := false) -> void:
+	if not settings_panel:
+		return
+	_close_all_overlays(settings_panel)
+	var allow_restart := level_sim != null and not level_sim.won and not level_sim.lost
+	settings_panel.open_panel(in_match3, start_guide, allow_restart)
+
+
 func open_shop() -> void:
 	if shop_drawer:
+		_close_all_overlays(shop_drawer)
 		shop_drawer.open_for_room(burrow.active_room)
 
 
 func open_more_games() -> void:
 	if more_games_panel:
+		_close_all_overlays(more_games_panel)
 		more_games_panel.open_panel()
 
 

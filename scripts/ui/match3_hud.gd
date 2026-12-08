@@ -85,6 +85,7 @@ func _build_ui() -> void:
 
 	_back_btn = Button.new()
 	_back_btn.text = "Burrow"
+	_back_btn.tooltip_text = "Return to Burrow (progress saved)"
 	Look.apply_button_style(_back_btn, false)
 	_back_btn.pressed.connect(func() -> void: back_pressed.emit())
 	_top_row1.add_child(_back_btn)
@@ -190,6 +191,13 @@ func _build_ui() -> void:
 	_modal_bg = ColorRect.new()
 	_modal_bg.color = Color(0.08, 0.04, 0.02, 0.72)
 	_modal_bg.visible = false
+	_modal_bg.gui_input.connect(func(ev: InputEvent) -> void:
+		if _modal_mode == "restart" and ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			var mb: InputEventMouseButton = ev
+			if _modal_panel and not _modal_panel.get_rect().has_point(mb.position):
+				_modal_bg.visible = false
+				accept_event()
+	)
 	add_child(_modal_bg)
 
 	_modal_panel = PanelContainer.new()
@@ -333,10 +341,14 @@ func _goal_icon_id(gs: Dictionary) -> String:
 
 
 func request_restart() -> void:
+	if sim and (sim.won or sim.lost):
+		return
 	_on_restart_pressed()
 
 
 func _on_restart_pressed() -> void:
+	if sim and (sim.won or sim.lost):
+		return
 	if sim and sim.moves_left < sim.moves_total and not sim.won and not sim.lost:
 		_modal_mode = "restart"
 		_modal_title.text = "Restart Level %d?" % sim.level_num
@@ -346,11 +358,13 @@ func _on_restart_pressed() -> void:
 		_modal_secondary.visible = true
 		_modal_bg.visible = true
 		relayout()
+		if _modal_primary and DisplayServer.get_name() != "headless":
+			_modal_primary.grab_focus.call_deferred()
 	else:
 		restart_pressed.emit()
 
 
-func show_win(reward: Dictionary) -> void:
+func show_win(reward: Dictionary, p_burrow: Burrow = null) -> void:
 	_modal_mode = "win"
 	_modal_title.text = "Level %d Cleared!" % (sim.level_num if sim else 1)
 	var earned := int(reward.get("coins_earned", 120))
@@ -364,6 +378,17 @@ func show_win(reward: Dictionary) -> void:
 		]
 	else:
 		msg = "Earned +%d coins (%d base)." % [earned, base]
+	var total_coins := p_burrow.coins if p_burrow else int(reward.get("coins", 0))
+	if total_coins > 0 or p_burrow:
+		var line := "Total coins: %d" % total_coins
+		if p_burrow:
+			var aff := 0
+			for item in p_burrow.room_items(p_burrow.active_room):
+				if p_burrow.can_buy(str(item.id)) == "":
+					aff += 1
+			if aff > 0:
+				line += " - %d decor ready in Burrow!" % aff
+		msg += "\n" + line
 	if str(reward.get("upkeep_room", "")) != "":
 		msg += "\n%s is ready to tidy up (+%d coins)!" % [
 			str(reward.get("upkeep_room_name", "Your burrow")),
@@ -375,6 +400,8 @@ func show_win(reward: Dictionary) -> void:
 	_modal_secondary.visible = true
 	_modal_bg.visible = true
 	relayout()
+	if _modal_primary and DisplayServer.get_name() != "headless":
+		_modal_primary.grab_focus.call_deferred()
 
 
 func show_loss() -> void:
@@ -390,6 +417,8 @@ func show_loss() -> void:
 	_modal_secondary.visible = true
 	_modal_bg.visible = true
 	relayout()
+	if _modal_primary and DisplayServer.get_name() != "headless":
+		_modal_primary.grab_focus.call_deferred()
 
 
 func _on_modal_primary() -> void:

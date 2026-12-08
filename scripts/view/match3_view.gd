@@ -3,6 +3,7 @@ extends Control
 ## Interactive 7x7 match-3 board with live tile dragging, starburst clear FX,
 ## soft special halos, live HUD progress events, and gravity-accelerated drops.
 
+signal move_committed(res: Dictionary)
 signal move_resolved(res: Dictionary)
 signal hud_updated(moves_left: int, goal_states: Array)
 signal board_notice(message: String)
@@ -116,6 +117,24 @@ func is_animating() -> bool:
 	return not _anim_queue.is_empty()
 
 
+func flush_pending() -> Dictionary:
+	_reset_drag()
+	_display_state.clear()
+	_anim_queue.clear()
+	_landing_bounces.clear()
+	_blasts.clear()
+	_beams.clear()
+	_bursts.clear()
+	_particles.clear()
+	_shake_t = 0.0
+	_wobble_t = 0.0
+	_wobble_cell = Vector2i(-1, -1)
+	var flushed := _pending_res
+	_pending_res = {}
+	queue_redraw()
+	return flushed
+
+
 func _reset_drag() -> void:
 	_pressing = false
 	_drag_cell = Vector2i(-1, -1)
@@ -130,6 +149,8 @@ func _reset_idle() -> void:
 
 
 func _process(delta: float) -> void:
+	if not is_visible_in_tree():
+		return
 	_pulse_t += delta
 	var dirty := _has_specials() or (sim != null and sim.has_pinecone_goal())
 
@@ -493,6 +514,7 @@ func _try_activate(cell: Vector2i) -> void:
 		_pending_res = res
 		hud_updated.emit(int(res.moves_left), _vis_goal_status())
 		_enqueue_resolution_events(res)
+		move_committed.emit(res)
 	queue_redraw()
 
 
@@ -524,6 +546,7 @@ func _try_swap(a: Vector2i, b: Vector2i, drag_frac := 0.0) -> void:
 			duration = swap_dur,
 		})
 		_enqueue_resolution_events(res)
+		move_committed.emit(res)
 	else:
 		_display_state = pre_snapshot
 		Sfx.play("invalid")
