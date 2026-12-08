@@ -5,11 +5,11 @@
   "scale": 0.75,
   "parts": {
     "kitchen_hearth": {
-      "source": "repaints_b.png",
-      "rect": [198, 194, 293, 491],
+      "source": "repaints_c.png",
+      "rect": [767, 190, 534, 425],
       "mode": "flood",
-      "tolerance": 28.0,
-      "clear_holes": {"tol": 26.0, "max_chroma": 22.0, "min_area": 18},
+      "tolerance": 26.0,
+      "clear_holes": {"tol": 24.0, "max_chroma": 20.0, "min_area": 14},
       "margin": 4
     },
     "kitchen_rug": {
@@ -19,9 +19,10 @@
       "margin": 4
     },
     "kitchen_shelf": {
-      "source": "kitchen_sheet.png",
-      "rect": [975, 90, 357, 222],
+      "source": "repaints_c.png",
+      "rect": [68, 236, 617, 300],
       "mode": "flood",
+      "tolerance": 26.0,
       "margin": 4
     },
     "kitchen_table": {
