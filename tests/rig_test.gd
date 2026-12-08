@@ -137,7 +137,7 @@ func _capture_sequence() -> void:
 		var sidx := f / FRAMES_PER_STATE
 		var sname := CutoutRig.STATES[sidx]
 		state_idx = sidx
-		var local_t := float(f % FRAMES_PER_STATE) / 24.0 + 0.12
+		var local_t := (float(f % FRAMES_PER_STATE) / 11.0) * 1.45 + 0.12 if sname == "sip_tea" else (float(f % FRAMES_PER_STATE) / 24.0 + 0.12)
 		var blink := (f % FRAMES_PER_STATE) == 9 and sname == "idle"
 		_apply_pose(sname, local_t, blink)
 		queue_redraw()

@@ -202,6 +202,30 @@ func _match_board() -> void:
 	check(dead.find_matches().is_empty() and dead.find_valid_moves().is_empty(), "crafted dead board truly has zero valid moves")
 	dead._reshuffle()
 	check(dead.find_matches().is_empty() and not dead.find_valid_moves().is_empty(), "reshuffle restores >= 1 valid move without matches")
+	var reshuffle_ok := true
+	for rseed in [1, 7, 19, 31, 47, 61, 89, 113]:
+		var d2 := MatchBoard.create(5, 5, rseed)
+		for rr in 5:
+			_set_row_vals(d2, rr, pat[rr])
+		d2._reshuffle()
+		if not d2.find_matches().is_empty() or d2.find_valid_moves().is_empty():
+			reshuffle_ok = false
+			break
+	check(reshuffle_ok, "reshuffle fallback never spawns initial matches across multiple seeds")
+	var jars_3 := MatchBoard.create(5, 5, 17, ["acorn", "blackberry", "honeycomb"])
+	for jr in [3, 4]:
+		for jc in 5:
+			jars_3.set_jar(Vector2i(jc, jr), 1)
+	var pat3 := [
+		["acorn", "acorn", "blackberry", "blackberry", "acorn"],
+		["acorn", "acorn", "blackberry", "blackberry", "honeycomb"],
+		["blackberry", "honeycomb", "honeycomb", "acorn", "acorn"],
+	]
+	for rr in 3:
+		_set_row_vals(jars_3, rr, pat3[rr])
+	check(jars_3.find_matches().is_empty() and jars_3.find_valid_moves().is_empty(), "constrained 3-color board with fixed bottom jam jars starts deadlocked")
+	jars_3._reshuffle()
+	check(jars_3.find_matches().is_empty() and not jars_3.find_valid_moves().is_empty(), "constrained 3-color reshuffle restores >= 1 valid move without leaving matches")
 
 	# 7. Serialization round-trip preserves grid, RNG state, and subsequent swap identically.
 	var orig := MatchBoard.create(7, 7, 777)
@@ -400,6 +424,22 @@ func _match_specials_and_blockers() -> void:
 	bp.set_tile(Vector2i(2, 4), "button")
 	var rbp := bp.swap(Vector2i(2, 3), Vector2i(2, 4))
 	check(rbp.ok and rbp.pinecones_dropped == 1 and bp.count_pinecones() == 0, "pinecone drops to bottom row and exits board")
+	var settled_idx := -1
+	var drop_idx := -1
+	var exit_move_ok := false
+	var evs: Array = rbp.get("events", [])
+	for ei in evs.size():
+		var ev: Dictionary = evs[ei]
+		var et := str(ev.get("type", ""))
+		if et == "settled":
+			for mv in ev.get("moves", []):
+				var to_c: Vector2i = mv.get("to", Vector2i(-1, -1))
+				if to_c.y == bp.rows:
+					settled_idx = ei
+					exit_move_ok = true
+		elif et == "dropped_pinecone" and drop_idx < 0:
+			drop_idx = ei
+	check(exit_move_ok and settled_idx >= 0 and drop_idx > settled_idx, "pinecone exit move (to.y==rows) emits in settled before dropped_pinecone")
 
 	# 6. Serialization round-trip preserves blockers and specials.
 	var bs := _blank_board(5, 5, 110)
@@ -1046,6 +1086,64 @@ func _rig_and_decor_compositing() -> void:
 		"BurrowView wall shadows use silhouette draw_texture_rect instead of generic glow_ellipse"
 	)
 
+	var slots_cfg: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/room_slots.json"))
+	var rooms_d: Dictionary = slots_cfg.get("rooms", {})
+	var lib_d: Dictionary = rooms_d.get("trunk_library", {}).get("slots", {})
+	var lamp_box := _decor_norm_rect("library_lamp", lib_d.get("library_lamp", {}))
+	var chair_box := _decor_norm_rect("library_chair", lib_d.get("library_chair", {}))
+	check(not lamp_box.intersects(chair_box) and chair_box.end.x <= 0.765,
+		"trunk_library lamp and armchair stay separated and clear of right wall bark (lamp=%.3f..%.3f, chair=%.3f..%.3f)" % [
+			lamp_box.position.x, lamp_box.end.x, chair_box.position.x, chair_box.end.x
+		])
+
+	var parlor_d: Dictionary = rooms_d.get("winter_parlor", {}).get("slots", {})
+	var mantle_slot: Dictionary = parlor_d.get("parlor_mantle", {})
+	check(str(mantle_slot.get("shadow", "")) == "mantel" and float(mantle_slot.get("w", 1.0)) <= 0.080,
+		"winter_parlor mantle clock uses mantel shadow and fits above hearth (w=%.3f)" % float(mantle_slot.get("w", 0.0)))
+	var gram_box := _decor_norm_rect("parlor_gramophone", parlor_d.get("parlor_gramophone", {}))
+	var parlor_sofa_box := _decor_norm_rect("parlor_sofa", parlor_d.get("parlor_sofa", {}))
+	check(not gram_box.intersects(parlor_sofa_box),
+		"winter_parlor gramophone and sofa do not overlap (sofa_r=%.3f, gram_l=%.3f)" % [
+			parlor_sofa_box.end.x, gram_box.position.x
+		])
+
+	var light_src := FileAccess.get_file_as_string("res://scripts/view/light.gd")
+	var lit_idx := light_src.find("var lit_count")
+	var lit_end := light_src.find("lit_count > 0", lit_idx) if lit_idx >= 0 else -1
+	var lit_block := light_src.substr(lit_idx, lit_end - lit_idx) if (lit_idx >= 0 and lit_end > lit_idx) else ""
+	check(
+		lit_block != "" and not lit_block.contains("kitchen_kettle") \
+		and light_src.contains("is_owned(\"kitchen_hearth\")") and light_src.contains("is_owned(\"kitchen_kettle\")"),
+		"BurrowLight excludes unlit kettle from glow count and gates kettle steam on owned hearth"
+	)
+
+	for cid in ["hedgehog", "field_mouse", "badger", "squirrel", "dormouse", "little_owl"]:
+		var rig_j: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/rigs/%s.json" % cid))
+		var book_z := 999
+		var arm_z := -999
+		for sp: Dictionary in rig_j.get("parts", []):
+			var sname := str(sp.get("name", ""))
+			if sname == "prop_book":
+				book_z = int(sp.get("z", 0))
+			elif sname == "arm_front":
+				arm_z = int(sp.get("z", 0))
+		check(book_z < arm_z, "%s prop_book z (%d) stays behind arm_front z (%d)" % [cid, book_z, arm_z])
+
+	var badger_torso := Image.load_from_file(ProjectSettings.globalize_path("res://art/characters/badger/torso.png"))
+	check(badger_torso != null and not badger_torso.is_empty(), "badger torso.png loads for armhole color check")
+	if badger_torso != null and not badger_torso.is_empty():
+		var dark_armhole := 0
+		for by in range(66, 93):
+			for bx in range(46, 61):
+				var c := badger_torso.get_pixel(bx, by)
+				if c.a > 0.5 and (c.r + c.g + c.b) / 3.0 < 0.35 and (c.r - c.b) < 0.08:
+					dark_armhole += 1
+		check(dark_armhole == 0, "badger torso shoulder armhole recolored cleanly into brown tones (dark_px=%d)" % dark_armhole)
+
+	var m3_hud_src := FileAccess.get_file_as_string("res://scripts/ui/match3_hud.gd")
+	check(m3_hud_src.contains("Color(0.08, 0.04, 0.02, 0.84)"),
+		"Match3Hud modal backdrop uses unified 0.84 alpha")
+
 
 func _decor_norm_rect(iid: String, slot: Dictionary) -> Rect2:
 	var x := float(slot.get("x", 0.5))
@@ -1074,6 +1172,10 @@ func _responsive_layout() -> void:
 	Look.plan(Vector2(800, 500), false)
 	check(Look.is_short_landscape and Look.burrow_rail_mode and Look.match3_rail_mode,
 		"800x500 narrow desktop enables rail mode cleanly instead of overflowing bars")
+
+	Look.plan(Vector2(900, 520), false)
+	check(Look.is_short_landscape and Look.burrow_rail_mode,
+		"900x520 narrow desktop enables burrow rail mode instead of crowding top HUD")
 
 	Look.plan(Vector2(360, 640), true)
 	var avail_below_360 := Look.bottom_rect.position.y - Look.burrow_rect.end.y
