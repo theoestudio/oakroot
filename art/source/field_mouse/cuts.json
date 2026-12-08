@@ -13,6 +13,7 @@
     "prop_teacup": {
       "rect": [987, 372, 123, 84],
       "mode": "flood",
+      "flip_h": true,
       "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 14},
       "margin": 4
     },

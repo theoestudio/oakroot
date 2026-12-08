@@ -17,6 +17,7 @@
     "prop_mug": {
       "rect": [925, 595, 119, 103],
       "mode": "flood",
+      "flip_h": true,
       "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 14},
       "margin": 4
     }
