@@ -8,7 +8,7 @@
     "face_blink": {"rect": [434, 41, 201, 176], "mode": "flood", "margin": 4},
     "face_happy": {"rect": [756, 42, 201, 174], "mode": "flood", "margin": 4},
     "face_sip": {"rect": [1075, 42, 202, 174], "mode": "flood", "margin": 4},
-    "torso": {"rect": [96, 251, 216, 278], "mode": "flood", "margin": 4, "pad_pct": 0.22},
+    "torso": {"rect": [96, 251, 216, 278], "mode": "flood", "margin": 4, "pad_pct": 0.22, "recolor_oval": {"cx": 54.5, "cy": 79.0, "rx": 12.2, "ry": 21.0, "x_min": 43, "x_max": 66, "y_min": 59, "y_max": 100, "max_rb": 26.0, "max_lum": 95.0, "rgb_left": [116, 80, 47], "rgb_right": [136, 95, 57]}},
     "arm_back": {"rect": [485, 286, 94, 215], "mode": "flood", "margin": 4},
     "arm_front": {"rect": [790, 298, 152, 167], "mode": "flood", "margin": 4},
     "tail": {"rect": [1133, 344, 92, 83], "mode": "flood", "margin": 4, "pad_pct": 0.22},

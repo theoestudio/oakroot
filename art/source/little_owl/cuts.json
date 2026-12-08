@@ -18,6 +18,7 @@
       "rect": [1101, 470, 70, 149],
       "mode": "flood",
       "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 14},
+      "tint_grey_panes": {"x_min": 6, "x_max": 28, "y_min": 40, "y_max": 63, "lum_min": 88.0, "lum_max": 232.0, "max_chroma": 34.0},
       "margin": 4
     }
   }

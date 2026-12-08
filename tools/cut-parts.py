@@ -516,28 +516,6 @@ def darken_fringe(img: Image.Image) -> Image.Image:
     return Image.fromarray(arr, mode="RGBA")
 
 
-def perspective_wall(img: Image.Image, cfg: dict) -> Image.Image:
-    """Warp a frontal wall sprite into a vertical-preserving 3D trapezoid matching a receding wall."""
-    slope_y = float(cfg.get("slope_y", 0.0))
-    right_scale = float(cfg.get("right_scale", 1.0))
-    if abs(slope_y) < 1e-4 and abs(right_scale - 1.0) < 1e-4:
-        return img
-    w, h = img.size
-    dy_top = int(round(w * slope_y))
-    h_right = int(round(h * right_scale))
-    out_h = max(h, dy_top + h_right)
-    src_pts = [(0.0, 0.0), (float(w), 0.0), (float(w), float(h)), (0.0, float(h))]
-    dst_pts = [(0.0, 0.0), (float(w), float(dy_top)), (float(w), float(dy_top + h_right)), (0.0, float(h))]
-    matrix: list[list[float]] = []
-    rhs: list[float] = []
-    for (x, y), (u, v) in zip(dst_pts, src_pts):
-        matrix.append([x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y])
-        matrix.append([0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y])
-        rhs.extend([u, v])
-    coeffs = np.linalg.solve(np.array(matrix, dtype=np.float64), np.array(rhs, dtype=np.float64)).tolist()
-    return img.transform((w, out_h), Image.Transform.PERSPECTIVE, coeffs, resample=Image.Resampling.BICUBIC)
-
-
 def unmatte_white_fringe(img: Image.Image, cfg: dict) -> Image.Image:
     """Clear trapped neutral white paper pockets in outer fringe columns and un-premultiply white halo edges."""
     arr = np.asarray(img).copy()
@@ -620,6 +598,113 @@ def _warp_clean(img: Image.Image, out_w: int, out_h: int, dst_pts: list[tuple[fl
     out = rgb_im.convert("RGBA")
     out.putalpha(a_im)
     return out
+
+
+def perspective_wall(img: Image.Image, cfg: dict) -> Image.Image:
+    """Warp a frontal wall sprite into a vertical-preserving 3D trapezoid matching a receding wall."""
+    slope_y = float(cfg.get("slope_y", 0.0))
+    right_scale = float(cfg.get("right_scale", 1.0))
+    if abs(slope_y) < 1e-4 and abs(right_scale - 1.0) < 1e-4:
+        return img
+    w, h = img.size
+    dy_top = int(round(w * slope_y))
+    h_right = int(round(h * right_scale))
+    out_h = max(h, dy_top + h_right)
+    dst_pts = [(0.0, 0.0), (float(w), float(dy_top)), (float(w), float(dy_top + h_right)), (0.0, float(h))]
+    return _warp_clean(img, w, out_h, dst_pts)
+
+
+def rotate_image(img: Image.Image, deg: float) -> Image.Image:
+    """Rotate sprite smoothly with dilated RGB channels so edges never halo."""
+    if abs(deg) < 1e-3:
+        return img
+    padded = _dilate_transparent_rgb(img, 4)
+    rgb_im = padded.convert("RGB").rotate(deg, resample=Image.Resampling.BILINEAR, expand=True)
+    a_im = padded.getchannel("A").rotate(deg, resample=Image.Resampling.BILINEAR, expand=True)
+    out = rgb_im.convert("RGBA")
+    out.putalpha(a_im)
+    return out
+
+
+def tint_grey_panes(img: Image.Image, cfg: dict) -> Image.Image:
+    """Replace flat neutral grey glass pane fills inside a lantern with warm amber candle glow."""
+    arr = np.asarray(img).copy()
+    h, w = arr.shape[:2]
+    y_min = int(cfg.get("y_min", 0))
+    y_max = int(cfg.get("y_max", h - 1))
+    x_min = int(cfg.get("x_min", 0))
+    x_max = int(cfg.get("x_max", w - 1))
+    lum_min = float(cfg.get("lum_min", 88.0))
+    lum_max = float(cfg.get("lum_max", 232.0))
+    max_chroma = float(cfg.get("max_chroma", 32.0))
+    rgb = arr[:, :, :3].astype(np.float32)
+    alpha = arr[:, :, 3]
+    lum = np.mean(rgb, axis=2)
+    chr_ = np.max(rgb, axis=2) - np.min(rgb, axis=2)
+    ys, xs = np.mgrid[0:h, 0:w]
+    pane = (
+        (ys >= y_min)
+        & (ys <= y_max)
+        & (xs >= x_min)
+        & (xs <= x_max)
+        & (alpha > 160)
+        & (lum > lum_min)
+        & (lum < lum_max)
+        & (chr_ < max_chroma)
+    )
+    if np.any(pane):
+        cy = 0.5 * (y_min + y_max)
+        cx = w * 0.5
+        dist = np.sqrt(((xs - cx) / max(w * 0.35, 1.0)) ** 2 + ((ys - cy) / max((y_max - y_min) * 0.55, 1.0)) ** 2)
+        center_k = np.clip(1.0 - dist * 0.55, 0.0, 1.0)
+        shade_k = np.clip((lum - lum_min) / max(lum_max - lum_min, 1.0), 0.25, 1.0)
+        k = np.clip(center_k * 0.65 + shade_k * 0.35, 0.0, 1.0)
+        amber = np.array([224.0, 162.0, 68.0], dtype=np.float32)
+        candle = np.array([254.0, 234.0, 166.0], dtype=np.float32)
+        tinted = amber[None, None, :] * (1.0 - k[..., None]) + candle[None, None, :] * k[..., None]
+        arr[pane, :3] = np.clip(np.round(tinted[pane]), 0, 255).astype(np.uint8)
+    return Image.fromarray(arr, mode="RGBA")
+
+
+def recolor_oval(img: Image.Image, cfg: dict) -> Image.Image:
+    """Blend a dark interior oval (e.g. a sleeveless armhole socket) into neighboring garment tones."""
+    arr = np.asarray(img).copy()
+    h, w = arr.shape[:2]
+    cx = float(cfg.get("cx", w * 0.5))
+    cy = float(cfg.get("cy", h * 0.5))
+    rx = max(float(cfg.get("rx", 8.0)), 1.0)
+    ry = max(float(cfg.get("ry", 8.0)), 1.0)
+    x_min = int(cfg.get("x_min", 0))
+    x_max = int(cfg.get("x_max", w - 1))
+    y_min = int(cfg.get("y_min", 0))
+    y_max = int(cfg.get("y_max", h - 1))
+    max_rb = float(cfg.get("max_rb", 26.0))
+    max_lum = float(cfg.get("max_lum", 95.0))
+    rgb_left = np.array(cfg.get("rgb_left", [116, 80, 47]), dtype=np.float32)
+    rgb_right = np.array(cfg.get("rgb_right", [136, 95, 57]), dtype=np.float32)
+
+    rgb = arr[:, :, :3].astype(np.float32)
+    alpha = arr[:, :, 3]
+    rb = rgb[:, :, 0] - rgb[:, :, 2]
+    lum = np.mean(rgb, axis=2)
+    ys, xs = np.mgrid[0:h, 0:w]
+    d = np.sqrt(((xs - cx) / rx) ** 2 + ((ys - cy) / ry) ** 2)
+    region = (
+        (ys >= y_min)
+        & (ys <= y_max)
+        & (xs >= x_min)
+        & (xs <= x_max)
+        & (alpha > 160)
+        & (d <= 1.0)
+        & ((rb < max_rb) | (lum < max_lum))
+    )
+    if np.any(region):
+        t = np.clip((xs - x_min) / max(float(x_max - x_min), 1.0), 0.0, 1.0)
+        k = np.clip((1.0 - d) / 0.18, 0.0, 1.0)
+        target = rgb_left[None, None, :] * (1.0 - t[..., None]) + rgb_right[None, None, :] * t[..., None]
+        blended = rgb * (1.0 - k[..., None]) + target * k[..., None]
+        arr[region, :3] = np.clip(np.round(blended[region]), 0, 255).astype(np.uint8)
+    return Image.fromarray(arr, mode="RGBA")
 
 
 def perspective_floor(img: Image.Image, cfg: dict) -> Image.Image:
@@ -805,6 +890,9 @@ def run_manifest(manifest_path: str, contact_out: str | None) -> None:
             im = trim_alpha(im, margin=int(spec.get("margin", 2)))
         if "unmatte_white_fringe" in spec:
             im = unmatte_white_fringe(im, spec["unmatte_white_fringe"])
+        if "rotate_deg" in spec:
+            im = rotate_image(im, float(spec["rotate_deg"]))
+            im = trim_alpha(im, margin=int(spec.get("margin", 2)))
         if "perspective_wall" in spec:
             im = perspective_wall(im, spec["perspective_wall"])
             im = trim_alpha(im, margin=2)
@@ -815,13 +903,15 @@ def run_manifest(manifest_path: str, contact_out: str | None) -> None:
         if abs(s - 1.0) > 1e-4:
             nw = max(4, int(round(im.width * s)))
             nh = max(4, int(round(im.height * s)))
-            if "unmatte_white_fringe" in spec or "perspective_floor" in spec:
+            if any(k in spec for k in ("unmatte_white_fringe", "perspective_floor", "perspective_wall", "rotate_deg")):
                 padded = _dilate_transparent_rgb(im, 4)
                 rgb_rs = padded.convert("RGB").resize((nw, nh), Image.Resampling.LANCZOS).convert("RGBA")
                 rgb_rs.putalpha(padded.getchannel("A").resize((nw, nh), Image.Resampling.LANCZOS))
                 im = rgb_rs
             else:
                 im = im.resize((nw, nh), Image.Resampling.LANCZOS)
+        if "tint_grey_panes" in spec:
+            im = tint_grey_panes(im, spec["tint_grey_panes"])
         if "level_bottom_dy" in spec:
             im = level_bottom(im, float(spec["level_bottom_dy"]))
             im = trim_alpha(im, margin=int(spec.get("margin", 2)))
@@ -842,6 +932,8 @@ def run_manifest(manifest_path: str, contact_out: str | None) -> None:
         pad_pct = float(spec.get("pad_pct", 0.0))
         if pad_pct > 0.0:
             im = pad_percent(im, pad_pct)
+        if "recolor_oval" in spec:
+            im = recolor_oval(im, spec["recolor_oval"])
         out_file = os.path.join(out_dir, f"{name}.png")
         im.save(out_file)
         print(f"  {name}.png -> {im.width}x{im.height} ({mode})")

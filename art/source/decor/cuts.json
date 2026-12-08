@@ -17,6 +17,8 @@
       "source": "kitchen_sheet.png",
       "rect": [501, 98, 425, 223],
       "mode": "flood",
+      "rotate_deg": -7.5,
+      "perspective_floor": {"top_inset": 0.06, "y_scale": 0.84},
       "margin": 4
     },
     "kitchen_shelf": {
@@ -37,8 +39,8 @@
       "source": "kitchen_sheet.png",
       "rect": [588, 434, 366, 277],
       "mode": "flood",
-      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 24},
-      "perspective_wall": {"slope_y": 0.18, "right_scale": 0.86},
+      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 5},
+      "perspective_wall": {"slope_y": 0.06, "right_scale": 0.90},
       "margin": 4
     },
     "kitchen_kettle": {
@@ -111,7 +113,7 @@
       "source": "cellar_sheet.png",
       "rect": [1055, 35, 218, 345],
       "mode": "flood",
-      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 24},
+      "clear_holes": {"tol": 32.0, "max_chroma": 24.0, "min_area": 3},
       "margin": 4
     },
     "cellar_bench": {
