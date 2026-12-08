@@ -55,9 +55,10 @@
       "margin": 4
     },
     "library_bookcase": {
-      "source": "library_sheet.png",
-      "rect": [480, 24, 292, 422],
+      "source": "repaints_d.png",
+      "rect": [190, 72, 430, 612],
       "mode": "flood",
+      "tolerance": 24.0,
       "margin": 4
     },
     "library_lamp": {
@@ -68,10 +69,12 @@
       "margin": 4
     },
     "library_ladder": {
-      "source": "library_sheet.png",
-      "rect": [1082, 69, 237, 673],
+      "source": "repaints_d.png",
+      "rect": [850, 82, 282, 600],
       "mode": "flood",
-      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 24},
+      "tolerance": 24.0,
+      "clear_holes": {"tol": 24.0, "max_chroma": 20.0, "min_area": 16},
+      "level_bottom_dy": 25.0,
       "margin": 4
     },
     "library_globe": {
@@ -85,7 +88,11 @@
       "source": "repaints_a.png",
       "rect": [624, 566, 551, 214],
       "mode": "flood",
-      "margin": 4
+      "tolerance": 30.0,
+      "clear_holes": {"tol": 60.0, "max_chroma": 28.0, "min_area": 1},
+      "unmatte_white_fringe": {"fringe_px": 48, "lum_min": 200.0, "max_chroma": 30.0},
+      "perspective_floor": {"top_inset": 0.115, "y_scale": 0.62},
+      "margin": 2
     },
     "cellar_cask": {
       "source": "cellar_sheet.png",

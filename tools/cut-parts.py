@@ -538,6 +538,113 @@ def perspective_wall(img: Image.Image, cfg: dict) -> Image.Image:
     return img.transform((w, out_h), Image.Transform.PERSPECTIVE, coeffs, resample=Image.Resampling.BICUBIC)
 
 
+def unmatte_white_fringe(img: Image.Image, cfg: dict) -> Image.Image:
+    """Clear trapped neutral white paper pockets in outer fringe columns and un-premultiply white halo edges."""
+    arr = np.asarray(img).copy()
+    h, w = arr.shape[:2]
+    fringe_px = int(cfg.get("fringe_px", 48))
+    lum_min = float(cfg.get("lum_min", 200.0))
+    max_chroma = float(cfg.get("max_chroma", 30.0))
+    min_alpha = int(cfg.get("min_alpha", 35))
+
+    rgb = arr[:, :, :3].astype(np.float32)
+    lum = np.mean(rgb, axis=2)
+    chroma = np.max(rgb, axis=2) - np.min(rgb, axis=2)
+    xs = np.arange(w)[None, :]
+    in_fringe = (xs < fringe_px) | (xs >= w - fringe_px)
+    white_pocket = (in_fringe | (arr[:, :, 3] < 245)) & (arr[:, :, 3] > 0) & (lum > lum_min) & (chroma < max_chroma)
+    arr[white_pocket, 3] = 0
+
+    alpha = arr[:, :, 3]
+    af = alpha.astype(np.float32) / 255.0
+    semi = (alpha > 10) & (alpha < 245)
+    if np.any(semi):
+        for c in range(3):
+            ch = arr[:, :, c].astype(np.float32)
+            unm = (ch - (1.0 - af) * 255.0) / np.maximum(af, 0.15)
+            ch[semi] = np.clip(unm[semi], 0.0, 255.0)
+            arr[:, :, c] = np.round(ch).astype(np.uint8)
+
+    # Also drop any pixel that still resolved to bright neutral white on the outer edge after unmatting.
+    rgb2 = arr[:, :, :3].astype(np.float32)
+    lum2 = np.mean(rgb2, axis=2)
+    chr2 = np.max(rgb2, axis=2) - np.min(rgb2, axis=2)
+    arr[in_fringe & (lum2 > 212.0) & (chr2 < max_chroma), 3] = 0
+    arr[arr[:, :, 3] < min_alpha, 3] = 0
+    return Image.fromarray(arr, mode="RGBA")
+
+
+def _dilate_transparent_rgb(img: Image.Image, iters: int = 4) -> Image.Image:
+    """Extend opaque edge RGB into neighboring transparent pixels to prevent border halos on resample."""
+    arr = np.asarray(img).copy()
+    filled = arr[:, :, 3] > 20
+    rgb = arr[:, :, :3].copy()
+    for _ in range(iters):
+        if np.all(filled):
+            break
+        cur = filled.copy()
+        for dy, dx in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)]:
+            src = np.roll(np.roll(cur, dy, axis=0), dx, axis=1)
+            if dy > 0:
+                src[:dy, :] = False
+            elif dy < 0:
+                src[dy:, :] = False
+            if dx > 0:
+                src[:, :dx] = False
+            elif dx < 0:
+                src[:, dx:] = False
+            take = (~filled) & src
+            if np.any(take):
+                s_rgb = np.roll(np.roll(rgb, dy, axis=0), dx, axis=1)
+                rgb[take] = s_rgb[take]
+                filled[take] = True
+    arr[:, :, :3] = rgb
+    return Image.fromarray(arr, mode="RGBA")
+
+
+def _warp_clean(img: Image.Image, out_w: int, out_h: int, dst_pts: list[tuple[float, float]]) -> Image.Image:
+    """Apply a BILINEAR perspective transform with dilated RGB channels so edges never halo."""
+    w0, h0 = img.size
+    src_pts = [(0.0, 0.0), (float(w0), 0.0), (float(w0), float(h0)), (0.0, float(h0))]
+    matrix: list[list[float]] = []
+    rhs: list[float] = []
+    for (x, y), (u, v) in zip(dst_pts, src_pts):
+        matrix.append([x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y])
+        matrix.append([0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y])
+        rhs.extend([u, v])
+    coeffs = np.linalg.solve(np.array(matrix, dtype=np.float64), np.array(rhs, dtype=np.float64)).tolist()
+
+    padded = _dilate_transparent_rgb(img, 4)
+    rgb_im = padded.convert("RGB").transform((out_w, out_h), Image.Transform.PERSPECTIVE, coeffs, resample=Image.Resampling.BILINEAR)
+    a_im = padded.getchannel("A").transform((out_w, out_h), Image.Transform.PERSPECTIVE, coeffs, resample=Image.Resampling.BILINEAR)
+    out = rgb_im.convert("RGBA")
+    out.putalpha(a_im)
+    return out
+
+
+def perspective_floor(img: Image.Image, cfg: dict) -> Image.Image:
+    """Warp a top-down floor rug into a symmetric 1-point perspective trapezoid."""
+    top_inset = float(cfg.get("top_inset", 0.115))
+    y_scale = float(cfg.get("y_scale", 0.62))
+    if abs(top_inset) < 1e-4 and abs(y_scale - 1.0) < 1e-4:
+        return img
+    w0, h0 = img.size
+    out_h = max(8, int(round(h0 * y_scale)))
+    dx = w0 * top_inset
+    dst_pts = [(dx, 0.0), (float(w0) - dx, 0.0), (float(w0), float(out_h)), (0.0, float(out_h))]
+    return _warp_clean(img, w0, out_h, dst_pts)
+
+
+def level_bottom(img: Image.Image, dy_right: float) -> Image.Image:
+    """Shift the bottom-right quad corner down (or up) to level a slight 3/4 stance onto the floor plane."""
+    if abs(dy_right) < 1e-4:
+        return img
+    w0, h0 = img.size
+    out_h = h0 + int(math.ceil(max(0.0, dy_right))) + 2
+    dst_pts = [(0.0, 0.0), (float(w0), 0.0), (float(w0), float(h0) + dy_right), (0.0, float(h0))]
+    return _warp_clean(img, w0, out_h, dst_pts)
+
+
 def render_procedural_wheel(kind: str, size: int, hub_ratio: float = 0.54) -> Image.Image:
     """Render a 4x-supersampled side-view circular wheel part and downsample with LANCZOS."""
     ss = 4
@@ -696,14 +803,28 @@ def run_manifest(manifest_path: str, contact_out: str | None) -> None:
             im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
         if spec.get("trim", True):
             im = trim_alpha(im, margin=int(spec.get("margin", 2)))
+        if "unmatte_white_fringe" in spec:
+            im = unmatte_white_fringe(im, spec["unmatte_white_fringe"])
         if "perspective_wall" in spec:
             im = perspective_wall(im, spec["perspective_wall"])
             im = trim_alpha(im, margin=2)
+        if "perspective_floor" in spec:
+            im = perspective_floor(im, spec["perspective_floor"])
+            im = trim_alpha(im, margin=int(spec.get("margin", 2)))
         s = global_scale * float(spec.get("extra_scale", 1.0))
         if abs(s - 1.0) > 1e-4:
             nw = max(4, int(round(im.width * s)))
             nh = max(4, int(round(im.height * s)))
-            im = im.resize((nw, nh), Image.Resampling.LANCZOS)
+            if "unmatte_white_fringe" in spec or "perspective_floor" in spec:
+                padded = _dilate_transparent_rgb(im, 4)
+                rgb_rs = padded.convert("RGB").resize((nw, nh), Image.Resampling.LANCZOS).convert("RGBA")
+                rgb_rs.putalpha(padded.getchannel("A").resize((nw, nh), Image.Resampling.LANCZOS))
+                im = rgb_rs
+            else:
+                im = im.resize((nw, nh), Image.Resampling.LANCZOS)
+        if "level_bottom_dy" in spec:
+            im = level_bottom(im, float(spec["level_bottom_dy"]))
+            im = trim_alpha(im, margin=int(spec.get("margin", 2)))
         if "strip_helmet_collar" in spec:
             im = strip_helmet_collar(im, spec["strip_helmet_collar"], float(spec.get("max_chroma", 95.0)))
         if "collar_front_band" in spec:
