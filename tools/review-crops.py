@@ -190,10 +190,13 @@ def print_geometry_audit(repo_root: str, slots_data: dict) -> None:
             fps = bs * float(pp.get("scale", 1.0))
 
             top_cols = []
+            max_fy = 0
             for fx in range(fw):
                 ys = np.where(farr[:, fx, 3] > 128)[0]
                 if len(ys) > 0:
                     top_cols.append((fx, int(ys.min())))
+                    max_fy = max(max_fy, int(ys.max()))
+            bot_y = fcy + (float(max_fy) - fh * 0.5) * fps
             min_fy = min(fy for _, fy in top_cols)
             limit_fy = min_fy + max(4.0, fh * 0.22)
             shaft = [(fx, fy) for fx, fy in top_cols if fy <= limit_fy]
@@ -209,7 +212,7 @@ def print_geometry_audit(repo_root: str, slots_data: dict) -> None:
             med = ovs[len(ovs) // 2] if ovs else -999.0
             print(
                 f"  {cid:12s} {pname:6s}: cols={len(shaft):2d}/{len(top_cols):2d} "
-                f"min={min(ovs):5.1f} p20={p20:5.1f} med={med:5.1f} max={max(ovs):5.1f}"
+                f"bot={bot_y:5.2f} min={min(ovs):5.1f} p20={p20:5.1f} med={med:5.1f} max={max(ovs):5.1f}"
             )
 
     print("\n=== Decor Bounds & Floor Collision Audit ===")

@@ -710,8 +710,11 @@ func _rig_and_decor_compositing() -> void:
 		var tc := tb + Vector2(float(toff[0]), float(toff[1]))
 		var tps := bs * float(tpart.get("scale", 1.0))
 
+		var foot_bots := {}
 		for pname in ["foot_l", "foot_r"]:
 			var fp: Dictionary = parts_map.get(pname, {})
+			check(int(fp.get("z", 0)) < int(tpart.get("z", 1)),
+				"%s %s stays behind torso (z=%d < torso z=%d)" % [cid, pname, int(fp.get("z", 0)), int(tpart.get("z", 1))])
 			var f_img := Image.load_from_file(ProjectSettings.globalize_path("res://art/characters/%s/%s" % [cid, str(fp.get("tex", ""))]))
 			check(f_img != null and not f_img.is_empty(), "%s %s loads for joint overlap guard" % [cid, pname])
 			if f_img == null or f_img.is_empty():
@@ -725,14 +728,23 @@ func _rig_and_decor_compositing() -> void:
 
 			var top_cols: Array[Vector2i] = []
 			var min_fy := fh
+			var max_fy := 0
 			for fx in fw:
+				var col_top := -1
+				var col_bot := -1
 				for fy in fh:
 					if f_img.get_pixel(fx, fy).a > 0.5:
-						top_cols.append(Vector2i(fx, fy))
-						if fy < min_fy:
-							min_fy = fy
-						break
+						if col_top < 0:
+							col_top = fy
+						col_bot = fy
+				if col_top >= 0:
+					top_cols.append(Vector2i(fx, col_top))
+					if col_top < min_fy:
+						min_fy = col_top
+					if col_bot > max_fy:
+						max_fy = col_bot
 
+			foot_bots[pname] = fc.y + (float(max_fy) - float(fh) * 0.5) * fps
 			var limit_fy := float(min_fy) + maxf(4.0, float(fh) * 0.22)
 			var ovs: Array[float] = []
 			for col_pt in top_cols:
@@ -755,6 +767,16 @@ func _rig_and_decor_compositing() -> void:
 			check(med_ov >= 4.0 and p20_ov >= 2.5,
 				"%s %s overlaps torso hem cleanly (med=%.1f, p20=%.1f)" % [cid, pname, med_ov, p20_ov])
 
+		var fl_bot := float(foot_bots.get("foot_l", 99.0))
+		var fr_bot := float(foot_bots.get("foot_r", 99.0))
+		check(fl_bot >= -0.5 and fl_bot <= 2.2 and fr_bot >= -0.2 and fr_bot <= 2.2,
+			"%s soles stay grounded on contact shadow (foot_l=%.2f, foot_r=%.2f)" % [cid, fl_bot, fr_bot])
+		check(fr_bot >= fl_bot - 0.7,
+			"%s near foot does not hover high above far foot (foot_l=%.2f, foot_r=%.2f)" % [cid, fl_bot, fr_bot])
+		if cid == "hedgehog":
+			check(fr_bot >= fl_bot,
+				"hedgehog near foot_r lands at or below far foot_l (%.2f >= %.2f)" % [fr_bot, fl_bot])
+
 	# Decor compositing guard: verify firebox cavity containment, shelf plaster bay fit,
 	# winter parlor furniture clearance, and silhouette wall shadows.
 	var rs_raw := FileAccess.get_file_as_string("res://data/room_slots.json")
@@ -763,14 +785,17 @@ func _rig_and_decor_compositing() -> void:
 	if rs is Dictionary:
 		var rooms: Dictionary = (rs as Dictionary).get("rooms", {})
 		var kitchen_slots: Dictionary = rooms.get("oak_kitchen", {}).get("slots", {})
-		var hearth_box := _decor_norm_rect("kitchen_hearth", kitchen_slots.get("kitchen_hearth", {}))
+		var hearth_slot: Dictionary = kitchen_slots.get("kitchen_hearth", {})
+		var hearth_box := _decor_norm_rect("kitchen_hearth", hearth_slot)
 		check(
-			hearth_box.position.x >= 0.745 and hearth_box.end.x <= 0.818 \
-			and hearth_box.position.y >= 0.575 and hearth_box.end.y <= 0.702,
-			"kitchen_hearth fits inside stone firebox cavity (%.3f..%.3f x %.3f..%.3f)" % [
+			hearth_box.position.x >= 0.750 and hearth_box.end.x <= 0.814 \
+			and hearth_box.position.y >= 0.585 and hearth_box.end.y >= 0.696 and hearth_box.end.y <= 0.710,
+			"kitchen_hearth fits inside stone firebox cavity and grounds on floor (%.3f..%.3f x %.3f..%.3f)" % [
 				hearth_box.position.x, hearth_box.end.x, hearth_box.position.y, hearth_box.end.y
 			]
 		)
+		check(str(hearth_slot.get("shadow", "")) == "floor",
+			"kitchen_hearth enables floor contact shadow")
 		var shelf_box := _decor_norm_rect("kitchen_shelf", kitchen_slots.get("kitchen_shelf", {}))
 		check(
 			shelf_box.position.x >= 0.464 and shelf_box.end.x <= 0.665 and shelf_box.position.y >= 0.345,
