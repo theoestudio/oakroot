@@ -776,6 +776,14 @@ func _rig_and_decor_compositing() -> void:
 		if cid == "hedgehog":
 			check(fr_bot >= fl_bot,
 				"hedgehog near foot_r lands at or below far foot_l (%.2f >= %.2f)" % [fr_bot, fl_bot])
+		if cid in ["squirrel", "badger"]:
+			var prop_name := "prop_jam_jar" if cid == "squirrel" else "prop_book"
+			var prop_p: Dictionary = parts_map.get(prop_name, {})
+			var arm_p: Dictionary = parts_map.get("arm_front", {})
+			check(int(prop_p.get("z", 99)) < int(arm_p.get("z", 0)),
+				"%s %s renders behind arm_front grip (z=%d < %d)" % [
+					cid, prop_name, int(prop_p.get("z", 99)), int(arm_p.get("z", 0))
+				])
 
 	# Decor compositing guard: verify firebox cavity containment, shelf plaster bay fit,
 	# winter parlor furniture clearance, and silhouette wall shadows.
@@ -832,6 +840,147 @@ func _rig_and_decor_compositing() -> void:
 				seat_box.end.x, quilts_box.position.x, quilts_box.end.x, sofa_box.position.x
 			]
 		)
+
+		var lib_slots: Dictionary = rooms.get("trunk_library", {}).get("slots", {})
+		var bc_slot: Dictionary = lib_slots.get("library_bookcase", {})
+		var bc_box := _decor_norm_rect("library_bookcase", bc_slot)
+		check(
+			bc_box.position.x >= 0.278 and bc_box.end.x <= 0.435 \
+			and bc_box.end.y >= 0.756 and bc_box.end.y <= 0.772 \
+			and str(bc_slot.get("shadow", "")) == "floor",
+			"library_bookcase fits left bay, grounds on floor, and enables floor shadow (%.3f..%.3f, bot=%.3f)" % [
+				bc_box.position.x, bc_box.end.x, bc_box.end.y
+			]
+		)
+		var bc_img := Image.load_from_file(ProjectSettings.globalize_path("res://art/decor/library_bookcase.png"))
+		check(bc_img != null and not bc_img.is_empty(), "library_bookcase.png loads for level base check")
+		if bc_img != null and not bc_img.is_empty():
+			var bc_w := bc_img.get_width()
+			var bc_h := bc_img.get_height()
+			var bc_l_bot := -1
+			var bc_r_bot := -1
+			for bx in bc_w:
+				for by in range(bc_h - 1, -1, -1):
+					if bc_img.get_pixel(bx, by).a > 0.5:
+						if bx < bc_w / 2:
+							bc_l_bot = maxi(bc_l_bot, by)
+						else:
+							bc_r_bot = maxi(bc_r_bot, by)
+						break
+			check(absi(bc_l_bot - bc_r_bot) <= 4,
+				"library_bookcase plinth is level across left/right sides (%d vs %d)" % [bc_l_bot, bc_r_bot])
+
+		var lad_slot: Dictionary = lib_slots.get("library_ladder", {})
+		var lad_box := _decor_norm_rect("library_ladder", lad_slot)
+		check(
+			str(lad_slot.get("shadow", "")) == "floor" \
+			and lad_box.end.y >= 0.756 and lad_box.end.y <= 0.774,
+			"library_ladder grounds on floor with floor shadow (bot=%.3f)" % lad_box.end.y
+		)
+		var lad_img := Image.load_from_file(ProjectSettings.globalize_path("res://art/decor/library_ladder.png"))
+		check(lad_img != null and not lad_img.is_empty(), "library_ladder.png loads for orientation and clearance check")
+		if lad_img != null and not lad_img.is_empty():
+			var lw := lad_img.get_width()
+			var lh := lad_img.get_height()
+			var top_x_sum := 0.0
+			var top_cnt := 0
+			var bot_x_sum := 0.0
+			var bot_cnt := 0
+			var bot20_min_x := lw
+			var foot_split := int(round(float(lw) * 0.70))
+			var foot_y0 := int(floor(float(lh) * 0.95))
+			var l_foot_y := -1
+			var r_foot_y := -1
+			for ly in lh:
+				for lx in lw:
+					if lad_img.get_pixel(lx, ly).a > 0.5:
+						if ly < int(floor(float(lh) * 0.15)):
+							top_x_sum += float(lx)
+							top_cnt += 1
+						elif ly >= int(floor(float(lh) * 0.80)):
+							bot20_min_x = mini(bot20_min_x, lx)
+							if ly >= int(floor(float(lh) * 0.85)):
+								bot_x_sum += float(lx)
+								bot_cnt += 1
+							if ly >= foot_y0:
+								if lx < foot_split:
+									l_foot_y = maxi(l_foot_y, ly)
+								else:
+									r_foot_y = maxi(r_foot_y, ly)
+			var top_mean_x := top_x_sum / maxf(float(top_cnt), 1.0)
+			var bot_mean_x := bot_x_sum / maxf(float(bot_cnt), 1.0)
+			check(top_mean_x < bot_mean_x,
+				"library_ladder leans up-left toward bookcase (top_mean_x=%.1f < bot_mean_x=%.1f)" % [top_mean_x, bot_mean_x])
+			check(absi(l_foot_y - r_foot_y) <= 5,
+				"library_ladder feet terminate level on floor (%d vs %d)" % [l_foot_y, r_foot_y])
+			var lad_bot20_left_norm := lad_box.position.x + (float(bot20_min_x) / float(lw)) * lad_box.size.x
+			check(lad_bot20_left_norm >= bc_box.end.x - 0.008,
+				"library_ladder bottom rails stay clear of bookcase plinth (lad_l=%.3f >= bc_r=%.3f)" % [
+					lad_bot20_left_norm, bc_box.end.x
+				])
+
+		var rug_slot: Dictionary = lib_slots.get("library_runner", {})
+		var rug_box := _decor_norm_rect("library_runner", rug_slot)
+		check(
+			str(rug_slot.get("shadow", "")) == "rug" \
+			and rug_box.position.y >= 0.756 and rug_box.end.y <= 0.892,
+			"library_runner uses rug shadow and sits below baseboard (top=%.3f, bot=%.3f)" % [
+				rug_box.position.y, rug_box.end.y
+			]
+		)
+		var rug_img := Image.load_from_file(ProjectSettings.globalize_path("res://art/decor/library_runner.png"))
+		check(rug_img != null and not rug_img.is_empty(), "library_runner.png loads for fringe and perspective check")
+		if rug_img != null and not rug_img.is_empty():
+			var rw2 := rug_img.get_width()
+			var rh2 := rug_img.get_height()
+			var white_spots := 0
+			var top_min_x := rw2
+			var top_max_x := -1
+			var bot_min_x := rw2
+			var bot_max_x := -1
+			for ry in rh2:
+				for rx in rw2:
+					var px := rug_img.get_pixel(rx, ry)
+					if px.a > 0.25 and (rx < 48 or rx >= rw2 - 48):
+						var lum := (px.r + px.g + px.b) / 3.0
+						var chr := maxf(px.r, maxf(px.g, px.b)) - minf(px.r, minf(px.g, px.b))
+						if lum > 0.86 and chr < 0.11:
+							white_spots += 1
+					if px.a > 0.5:
+						if ry < int(floor(float(rh2) * 0.15)):
+							top_min_x = mini(top_min_x, rx)
+							top_max_x = maxi(top_max_x, rx)
+						elif ry >= int(floor(float(rh2) * 0.85)):
+							bot_min_x = mini(bot_min_x, rx)
+							bot_max_x = maxi(bot_max_x, rx)
+			check(white_spots == 0, "library_runner fringe has zero trapped white spots (found=%d)" % white_spots)
+			var top_span := float(top_max_x - top_min_x)
+			var bot_span := float(bot_max_x - bot_min_x)
+			check(top_span <= bot_span * 0.88,
+				"library_runner tapers into floor perspective (top=%.0f <= 0.88 * bot=%.0f)" % [top_span, bot_span])
+
+		var lib_room_img := Image.load_from_file(ProjectSettings.globalize_path("res://art/rooms/trunk_library.png"))
+		var win_mask_img := Image.load_from_file(ProjectSettings.globalize_path("res://art/source/rooms/library_window_mask.png"))
+		check(lib_room_img != null and not lib_room_img.is_empty(), "trunk_library.png loads for window asymmetry check")
+		if lib_room_img != null and not lib_room_img.is_empty():
+			var diff_sum := 0.0
+			var diff_n := 0
+			for wy in range(161, 294):
+				for wx in range(575, 640):
+					var mx := 1279 - wx
+					var in_win := true
+					if win_mask_img != null and not win_mask_img.is_empty():
+						in_win = win_mask_img.get_pixel(wx, wy).r > 0.5 and win_mask_img.get_pixel(mx, wy).r > 0.5
+					if in_win:
+						var lc := lib_room_img.get_pixel(wx, wy)
+						var rc := lib_room_img.get_pixel(mx, wy)
+						diff_sum += (absf(lc.r - rc.r) + absf(lc.g - rc.g) + absf(lc.b - rc.b)) / 3.0
+						diff_n += 1
+			var mirror_diff := diff_sum / maxf(float(diff_n), 1.0)
+			check(diff_n > 1000 and mirror_diff >= 0.05,
+				"trunk_library circular window view is asymmetric instead of mirrored (diff=%.4f, n=%d)" % [
+					mirror_diff, diff_n
+				])
 
 	var bv_src := FileAccess.get_file_as_string("res://scripts/view/burrow_view.gd")
 	var wall_idx := bv_src.find("elif smode == \"wall\":")

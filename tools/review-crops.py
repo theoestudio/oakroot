@@ -50,7 +50,7 @@ def build_rig_crops(repo_root: str, rigs_dir: str, out_path: str) -> None:
     card_h = (h - top_y - pad_x * 0.8 - gap) * 0.5
 
     tile_w, tile_h = 340, 260
-    sheet = Image.new("RGB", (tile_w * 3, tile_h * len(CAST)), (25, 18, 14))
+    sheet = Image.new("RGB", (tile_w * 4, tile_h * len(CAST)), (25, 18, 14))
     draw = ImageDraw.Draw(sheet)
 
     for i, cid in enumerate(CAST):
@@ -61,10 +61,12 @@ def build_rig_crops(repo_root: str, rigs_dir: str, out_path: str) -> None:
         fy = ry + card_h * 0.78
         full_box = (int(cx - 95), int(fy - 175), int(cx + 95), int(fy + 25))
         leg_box = (int(cx - 60), int(fy - 70), int(cx + 60), int(fy + 22))
+        prop_box = (int(cx - 58), int(fy - 115), int(cx + 68), int(fy - 18))
         for j, (src, box, tag) in enumerate([
             (im_idle, full_box, f"{cid} idle full"),
             (im_idle, leg_box, f"{cid} idle LEGS 3x"),
             (im_wad, leg_box, f"{cid} waddle LEGS 3x"),
+            (im_idle, prop_box, f"{cid} idle PROP 3x"),
         ]):
             clamped = (
                 max(0, box[0]),
