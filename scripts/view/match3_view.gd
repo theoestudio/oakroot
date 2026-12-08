@@ -723,12 +723,16 @@ func _draw() -> void:
 
 	var br := Rect2(Look.board_rect.position + shake_off, Look.board_rect.size)
 	var ts := Look.tile_size
-	if _board_frame_tex:
-		Shapes.rrect(self, br.grow(ts * 0.24), Look.PARCHMENT_B, 10.0)
+	var use_woven_frame := _board_frame_tex != null and _can_fit_woven_frame(br)
+	if use_woven_frame:
+		Shapes.rrect(self, br.grow(3.0), Look.OUTLINE, 6.0)
+		Shapes.rrect(self, br.grow(1.5), Look.PARCHMENT_B, 5.0)
 	else:
 		var outer := br.grow(10.0)
-		Shapes.rrect(self, outer, Look.BARK, 14.0)
-		Shapes.rrect_line(self, outer, Look.OUTLINE, 14.0, 3.0)
+		Shapes.rrect(self, outer, Look.BARK, 12.0)
+		Shapes.rrect_line(self, outer, Look.OUTLINE, 12.0, 2.5)
+		Shapes.rrect_line(self, br.grow(4.5), Color("8f5f34"), 8.0, 2.5)
+		Shapes.rrect_line(self, br.grow(1.5), Look.OUTLINE, 6.0, 1.5)
 
 	var st := _active_state()
 	var b := sim.board
@@ -779,6 +783,8 @@ func _draw() -> void:
 					Shapes.rrect(self, cell_rect, Color("7e5a3b") if dirt_hp >= 2 else Color("b48c60"), 6.0)
 
 			if not skip_cells.has(p):
+				if bool(st.roots[r][c]):
+					Shapes.glow(self, cell_rect.get_center(), ts * 0.40, Color(1.0, 0.96, 0.84, 0.38))
 				var piece_rect := cell_rect
 				var piece_scale := _landing_scale(p)
 				if p == _wobble_cell and _wobble_t > 0.0:
@@ -827,9 +833,15 @@ func _draw() -> void:
 			if bool(st.roots[r][c]):
 				var p := Vector2i(c, r)
 				var root_rect := Rect2(br.position + Vector2(c * ts + 2.0, r * ts + 2.0), Vector2(ts - 4.0, ts - 4.0))
+				var root_tint := Color.WHITE
 				if p == _wobble_cell and _wobble_t > 0.0:
 					root_rect.position.x += sin(_wobble_t * 48.0) * 5.0 * (_wobble_t / 0.28)
-				_draw_icon("roots", root_rect)
+				elif crack_map.has(p):
+					var r_flash := sin(clampf(float(crack_map[p]), 0.0, 1.0) * PI)
+					root_rect = _scaled_rect(root_rect, 1.0 + 0.16 * r_flash)
+					root_rect.position.x += sin(_pulse_t * 60.0 + float(c)) * 2.5 * r_flash
+					root_tint = Color(1.0 + 0.65 * r_flash, 1.0 + 0.55 * r_flash, 1.0 + 0.20 * r_flash, 1.0)
+				_draw_icon("roots", root_rect, root_tint)
 
 	if sim.has_pinecone_goal():
 		var exit_y := br.position.y + float(b.rows) * ts - 4.0
@@ -848,7 +860,7 @@ func _draw() -> void:
 		var sr := Rect2(br.position + Vector2(_selected.x * ts + 3.0, _selected.y * ts + 3.0), Vector2(ts - 6.0, ts - 6.0))
 		Shapes.rrect_line(self, sr, Look.HEARTH, 8.0, 3.5)
 
-	if _board_frame_tex:
+	if use_woven_frame:
 		var fw := br.size.x / (1.0 - FRAME_MARGIN_L - FRAME_MARGIN_R)
 		var fh := br.size.y / (1.0 - FRAME_MARGIN_T - FRAME_MARGIN_B)
 		var frame_rect := Rect2(
@@ -858,6 +870,17 @@ func _draw() -> void:
 			fh
 		)
 		draw_texture_rect(_board_frame_tex, frame_rect, false)
+	elif not _board_frame_tex:
+		pass
+	else:
+		# Subtle moss tufts on corners of slim mobile carved-wood frame.
+		for corner_off in [
+			Vector2(br.position.x - 4.0, br.position.y - 4.0),
+			Vector2(br.end.x + 4.0, br.position.y - 4.0),
+			Vector2(br.position.x - 4.0, br.end.y + 4.0),
+			Vector2(br.end.x + 4.0, br.end.y + 4.0),
+		]:
+			Shapes.glow(self, corner_off, 10.0, Color(Look.SAGE, 0.42))
 
 	# 4. Starburst clear flashes, beams, shrinking debris particles, and glints.
 	_draw_fx(br, ts)
@@ -903,26 +926,52 @@ func _draw_falling_moves(br: Rect2, ts: float, st: Dictionary, active_step: Dict
 		_draw_piece_direct(rect.grow(-ts * 0.08), ts, str(mv.kind), str(mv.special), stretch)
 
 
+func _can_fit_woven_frame(br: Rect2) -> bool:
+	var fw := br.size.x / (1.0 - FRAME_MARGIN_L - FRAME_MARGIN_R)
+	var fh := br.size.y / (1.0 - FRAME_MARGIN_T - FRAME_MARGIN_B)
+	var fr := Rect2(br.position.x - fw * FRAME_MARGIN_L, br.position.y - fh * FRAME_MARGIN_T, fw, fh)
+	var min_x := (Look.match3_rail_left.end.x + 2.0) if Look.match3_rail_mode else 2.0
+	var max_x := (Look.match3_rail_right.position.x - 2.0) if Look.match3_rail_mode else (Look.view_size.x - 2.0)
+	var min_y := 2.0 if Look.match3_rail_mode else (Look.match3_hud_rect.end.y + 2.0)
+	var max_y := (Look.view_size.y - 2.0) if Look.match3_rail_mode else (Look.match3_bottom_rect.position.y - 2.0)
+	return fr.position.x >= min_x and fr.end.x <= max_x and fr.position.y >= min_y and fr.end.y <= max_y
+
+
 func _draw_cell_piece(cell_rect: Rect2, ts: float, st: Dictionary, p: Vector2i, crack_u := -1.0, scale_xy := Vector2.ONE) -> void:
 	var anim_scale := scale_xy
 	var flash := 0.0
+	var tint := Color.WHITE
 	if crack_u >= 0.0:
 		flash = sin(clampf(crack_u, 0.0, 1.0) * PI)
 		anim_scale *= (1.0 + 0.18 * flash)
-		Shapes.glow(self, cell_rect.get_center(), ts * 0.48, Color(1.0, 0.94, 0.72, 0.56 * flash))
+		tint = Color(1.0 + 0.75 * flash, 1.0 + 0.62 * flash, 1.0 + 0.25 * flash, 1.0)
+		Shapes.glow(self, cell_rect.get_center(), ts * 0.50, Color(1.0, 0.92, 0.52, 0.62 * flash))
 
 	if int(st.jar[p.y][p.x]) > 0:
 		var jr := _scaled_aniso(cell_rect.grow(-ts * 0.06), anim_scale)
-		_draw_icon("jam_jar", jr)
+		_draw_icon("jam_jar", jr, tint)
 	else:
 		var kind := str(st.grid[p.y][p.x])
 		var sp := str(st.special[p.y][p.x])
 		if kind != "":
 			var icon_rect := _scaled_aniso(cell_rect.grow(-ts * 0.08), anim_scale)
-			_draw_piece_direct(icon_rect, ts, kind, sp, Vector2.ONE)
+			_draw_piece_direct(icon_rect, ts, kind, sp, Vector2.ONE, tint)
+
+	if crack_u >= 0.0 and flash > 0.05:
+		var c := cell_rect.get_center()
+		var flash_r := _scaled_rect(cell_rect.grow(-2.0), 1.0 + 0.12 * flash)
+		Shapes.rrect_line(self, flash_r, Color(1.0, 0.90, 0.36, 0.92 * flash), 8.0, 3.0)
+		Shapes.glow(self, c, ts * 0.36, Color(1.0, 0.97, 0.80, 0.46 * flash))
+		var star_r := ts * 0.28 * (0.65 + 0.45 * flash)
+		var gpts := PackedVector2Array()
+		for k in 8:
+			var ang := (float(k) / 8.0) * TAU + _pulse_t * 2.0
+			var rad := star_r if k % 2 == 0 else star_r * 0.30
+			gpts.append(c + Vector2(cos(ang), sin(ang)) * rad)
+		Shapes.poly_around(self, c, gpts, Color(1.0, 0.98, 0.84, 0.88 * flash))
 
 
-func _draw_piece_direct(rect: Rect2, ts: float, kind: String, sp: String, extra_scale: Vector2) -> void:
+func _draw_piece_direct(rect: Rect2, ts: float, kind: String, sp: String, extra_scale: Vector2, tint := Color.WHITE) -> void:
 	var icon_rect := _scaled_aniso(rect, extra_scale)
 	Shapes.ellipse(self, icon_rect.get_center() + Vector2(0.0, ts * 0.27), ts * 0.25, ts * 0.08, Color(0.16, 0.09, 0.04, 0.16))
 	if sp == MatchBoard.SPECIAL_ACORN:
@@ -931,7 +980,7 @@ func _draw_piece_direct(rect: Rect2, ts: float, kind: String, sp: String, extra_
 		var c := pr.get_center()
 		Shapes.glow(self, c, ts * (0.48 + 0.05 * wave), Color(Look.HEARTH, 0.42 + 0.14 * wave))
 		Shapes.glow(self, c, ts * 0.32, Color(1.0, 0.96, 0.80, 0.34))
-		_draw_icon("golden_acorn", pr)
+		_draw_icon("golden_acorn", pr, tint)
 		var orb_ang := _pulse_t * 2.6 + rect.position.x * 0.03
 		Shapes.glow(self, c + Vector2(cos(orb_ang), sin(orb_ang)) * (ts * 0.30), ts * 0.09, Color(1.0, 0.97, 0.82, 0.72))
 	elif sp != MatchBoard.SPECIAL_NONE:
@@ -940,11 +989,11 @@ func _draw_piece_direct(rect: Rect2, ts: float, kind: String, sp: String, extra_
 		var c := pr.get_center()
 		Shapes.glow(self, c, ts * (0.50 + 0.06 * wave), Color(Look.HEARTH, 0.44 + 0.16 * wave))
 		Shapes.glow(self, c, ts * 0.34, Color(1.0, 0.96, 0.80, 0.30))
-		_draw_icon(sp, pr)
+		_draw_icon(sp, pr, tint)
 		var orb_ang := _pulse_t * 2.8 + rect.position.y * 0.03
 		Shapes.glow(self, c + Vector2(cos(orb_ang), sin(orb_ang)) * (ts * 0.31), ts * 0.09, Color(1.0, 0.97, 0.82, 0.72))
 	else:
-		_draw_icon(kind, icon_rect)
+		_draw_icon(kind, icon_rect, tint)
 
 
 func _draw_fx(br: Rect2, ts: float) -> void:
@@ -1001,12 +1050,12 @@ func _draw_fx(br: Rect2, ts: float) -> void:
 			Shapes.disc(self, pt.pos, pr, col)
 
 
-func _draw_icon(id: String, rect: Rect2) -> void:
+func _draw_icon(id: String, rect: Rect2, tint := Color.WHITE) -> void:
 	if _textures.has(id):
-		draw_texture_rect(_textures[id], rect, false)
+		draw_texture_rect(_textures[id], rect, false, tint)
 	else:
 		var col: Color = TILE_COLORS.get(id, Look.HONEY)
-		Shapes.disc(self, rect.get_center(), minf(rect.size.x, rect.size.y) * 0.36, col)
+		Shapes.disc(self, rect.get_center(), minf(rect.size.x, rect.size.y) * 0.36, col * tint)
 
 
 func _scaled_rect(r: Rect2, s: float) -> Rect2:

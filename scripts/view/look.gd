@@ -161,16 +161,16 @@ static func plan(view: Vector2, portrait: bool) -> void:
 		var by := clampf(min_by + minf(64.0, slack * 0.36), min_by, max_by)
 		burrow_rect = Rect2(Vector2(stage_rect.position.x + (stage_w - bw) * 0.5, by), Vector2(bw, bh))
 
-		# Match-3 portrait: 2-row header (nav + moves/goals), large >=44px board, wrapped footer above safe area.
+		# Match-3 portrait: 2-row header (nav + moves/goals), large >=44px board, slim footer above safe area.
 		var m_hud_h := 114.0
-		var m_bot_h := 64.0 + safe_bottom
+		var m_bot_h := 42.0 + safe_bottom
 		match3_hud_rect = Rect2(Vector2.ZERO, Vector2(view.x, m_hud_h))
 		match3_bottom_rect = Rect2(Vector2(0.0, view.y - m_bot_h), Vector2(view.x, m_bot_h))
 		match3_rail_left = Rect2()
 		match3_rail_right = Rect2()
 
 		var m_stage_h := maxf(200.0, match3_bottom_rect.position.y - match3_hud_rect.end.y - 16.0)
-		var side := maxf(180.0, minf(view.x - 42.0, maxf(315.0, (m_stage_h - 8.0) / 1.44)))
+		var side := maxf(180.0, minf(view.x - 36.0, m_stage_h - 28.0))
 		board_rect = Rect2(
 			Vector2((view.x - side) * 0.5, match3_hud_rect.end.y + 8.0 + (m_stage_h - side) * 0.5),
 			Vector2(side, side)
@@ -240,15 +240,15 @@ static func plan(view: Vector2, portrait: bool) -> void:
 			Vector2(bw, bh)
 		)
 
-		match3_hud_rect = Rect2(Vector2.ZERO, Vector2(view.x, 62.0))
-		match3_bottom_rect = Rect2(Vector2(0.0, view.y - 46.0), Vector2(view.x, 46.0))
+		match3_hud_rect = Rect2(Vector2.ZERO, Vector2(view.x, 58.0))
+		match3_bottom_rect = Rect2(Vector2(0.0, view.y - 38.0), Vector2(view.x, 38.0))
 		match3_rail_left = Rect2()
 		match3_rail_right = Rect2()
 
-		var m_stage_h := maxf(200.0, match3_bottom_rect.position.y - match3_hud_rect.end.y - 16.0)
-		var side := maxf(180.0, minf((stage_w - 6.0) / 1.44, maxf(315.0, (m_stage_h - 6.0) / 1.44)))
+		var m_stage_h := maxf(200.0, match3_bottom_rect.position.y - match3_hud_rect.end.y)
+		var side := maxf(180.0, minf((stage_w - 12.0) * 0.696, (m_stage_h - 12.0) * 0.692))
 		board_rect = Rect2(
-			Vector2(pad + (stage_w - side) * 0.5, match3_hud_rect.end.y + 8.0 + (m_stage_h - side) * 0.5),
+			Vector2(pad + (stage_w - side) * 0.5, match3_hud_rect.end.y + (m_stage_h - side) * 0.5),
 			Vector2(side, side)
 		)
 		tile_size = side / 7.0

@@ -704,8 +704,13 @@ func _responsive_layout() -> void:
 		"1280x720 desktop oak-root frame fits inside top/bottom HUD clearance (%.1f..%.1f)" % [frame_top_desktop, frame_bot_desktop])
 
 	Look.plan(Vector2(996, 560), false)
+	var frame_h_996 := Look.board_rect.size.y / (1.0 - 0.154 - 0.154)
+	var frame_top_996 := Look.board_rect.position.y - frame_h_996 * 0.154
+	var frame_bot_996 := frame_top_996 + frame_h_996
 	check(not Look.is_short_landscape and not Look.match3_rail_mode and Look.tile_size >= 44.0,
 		"996x560 desktop layout uses top/bottom bars and >= 44px tiles (%.1f)" % Look.tile_size)
+	check(frame_top_996 >= Look.match3_hud_rect.end.y and frame_bot_996 <= Look.match3_bottom_rect.position.y,
+		"996x560 logical desktop oak-root frame fits cleanly inside HUD bars (%.1f..%.1f)" % [frame_top_996, frame_bot_996])
 	check(Look.label_font_size(14) < Look.label_font_size(16) and Look.label_font_size(16) < Look.label_font_size(18),
 		"desktop typography preserves distinct 14 < 16 < 18 steps (%d < %d < %d)" % [
 			Look.label_font_size(14), Look.label_font_size(16), Look.label_font_size(18)
