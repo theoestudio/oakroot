@@ -13,7 +13,7 @@
     "arm_back": {"rect": [381, 476, 131, 118], "mode": "flood", "margin": 4},
     "arm_front": {"rect": [597, 472, 134, 120], "mode": "flood", "margin": 4},
     "foot_l": {"rect": [840, 499, 63, 107], "mode": "flood", "margin": 4, "blend_hip_cap": {"px": 14, "feather_px": 0, "strip_upper_outline_px": 0}},
-    "foot_r": {"rect": [984, 509, 81, 96], "mode": "flood", "margin": 4, "blend_hip_cap": {"px": 14, "feather_px": 9, "strip_upper_outline_px": 22}},
+    "foot_r": {"rect": [984, 509, 81, 96], "mode": "flood", "margin": 4, "blend_hip_cap": {"px": 14, "feather_px": 0, "strip_upper_outline_px": 0}},
     "prop_basket": {
       "rect": [1156, 469, 152, 156],
       "mode": "flood",

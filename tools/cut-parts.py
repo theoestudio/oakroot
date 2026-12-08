@@ -502,7 +502,18 @@ def blend_hip_cap(img: Image.Image, cfg: dict) -> Image.Image:
     return Image.fromarray(out, mode="RGBA")
 
 
-def render_procedural_wheel(kind: str, size: int, hub_ratio: float = 0.54) -> Image.Image:
+def darken_fringe(img: Image.Image) -> Image.Image:
+    """Darken neutral-pale semi-transparent rim pixels toward OUTLINE_RGB to remove sticker halos."""
+    arr = np.asarray(img).copy()
+    rgb = arr[:, :, :3].astype(np.float32)
+    alpha = arr[:, :, 3]
+    mean_lum = np.mean(rgb, axis=2)
+    chroma = np.max(rgb, axis=2) - np.min(rgb, axis=2)
+    rim = (alpha > 10) & (alpha < 235) & (mean_lum > 75.0) & (chroma < 38.0)
+    if np.any(rim):
+        rgb[rim] = np.clip(rgb[rim] * 0.25 + OUTLINE_RGB[None, :] * 0.75, 0.0, 255.0)
+        arr[:, :, :3] = np.round(rgb).astype(np.uint8)
+    return Image.fromarray(arr, mode="RGBA")
     """Render a 4x-supersampled side-view circular wheel part and downsample with LANCZOS."""
     ss = 4
     dim = size * ss
@@ -677,6 +688,8 @@ def run_manifest(manifest_path: str, contact_out: str | None) -> None:
             im = extend_top(im, spec["extend_top"])
         if "blend_hip_cap" in spec:
             im = blend_hip_cap(im, spec["blend_hip_cap"])
+        if spec.get("darken_fringe", False):
+            im = darken_fringe(im)
         pad_pct = float(spec.get("pad_pct", 0.0))
         if pad_pct > 0.0:
             im = pad_percent(im, pad_pct)

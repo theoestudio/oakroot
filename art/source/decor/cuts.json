@@ -10,6 +10,7 @@
       "mode": "flood",
       "tolerance": 26.0,
       "clear_holes": {"tol": 24.0, "max_chroma": 20.0, "min_area": 14},
+      "darken_fringe": true,
       "margin": 4
     },
     "kitchen_rug": {
