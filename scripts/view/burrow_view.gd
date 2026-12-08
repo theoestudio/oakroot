@@ -426,6 +426,13 @@ func _critter_screen_pos(cid: String, br: Rect2) -> Vector2:
 	return br.position + Vector2(float(st.x) * br.size.x, float(st.y) * br.size.y)
 
 
+func _critter_head_top_pos(cid: String, br: Rect2) -> Vector2:
+	if _actor_nodes.has(cid):
+		var actor: Node2D = _actor_nodes[cid]
+		return actor.position + Vector2(0.0, -96.0 * actor.scale.y)
+	return _critter_screen_pos(cid, br) + Vector2(0.0, -maxf(52.0, br.size.y * 0.11))
+
+
 func _draw() -> void:
 	var br := Look.burrow_rect
 	Shapes.rrect(self, br.grow(6.0), Look.BARK, 14.0)
@@ -480,7 +487,7 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 	var now_u := Burrow.now_unix()
 	for cid in burrow.unlocked_critters(rid):
 		if burrow.pet_cooldown_left(cid, now_u) <= 0.0:
-			var sc := _critter_screen_pos(cid, br) + Vector2(0.0, -maxf(20.0, br.size.y * 0.05))
+			var sc := _critter_head_top_pos(cid, br)
 			var ph := _clock_t * 3.2 + float(cid.length()) * 1.1
 			var bob := sin(ph) * 2.5
 			var pulse := 0.5 + 0.5 * sin(ph * 1.4)

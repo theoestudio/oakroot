@@ -361,19 +361,24 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 	var p_t := t + _phase
 	match state:
 		"waddle":
-			var stride := sin(p_t * 7.8)
-			var step_bob := absf(sin(p_t * 7.8))
-			_hop_lift = step_bob * 3.5
+			var w := p_t * 7.2
+			var stride := sin(w)
+			var swing_vel := cos(w)
+			var step_bob := absf(swing_vel)
+			_hop_lift = step_bob * 2.2
 			_pose_bone("root", Vector2(0.0, -_hop_lift), 0.0)
-			_pose_bone("torso", Vector2(0.0, step_bob * 1.1), stride * 4.5, Vector2(1.0 + step_bob * 0.025, 1.0 - step_bob * 0.025))
-			_pose_bone("head", Vector2(1.0, step_bob * 0.8), -stride * 3.0 + 2.0)
-			_pose_bone("tail", Vector2.ZERO, sin(p_t * 7.8 - 0.8) * 12.0)
-			_pose_bone("arm_back", Vector2.ZERO, stride * 20.0)
-			_pose_bone("arm_front", Vector2.ZERO, -stride * 18.0)
-			_pose_bone("foot_l", Vector2(stride * 4.5, -maxf(0.0, -stride) * 4.0), stride * 12.0)
-			_pose_bone("foot_r", Vector2(-stride * 4.5, -maxf(0.0, stride) * 4.0), -stride * 12.0)
-			squash = -step_bob * 0.04
-			lean = 0.05
+			_pose_bone("torso", Vector2(0.0, step_bob * 0.8), stride * 3.5, Vector2(1.0 + step_bob * 0.02, 1.0 - step_bob * 0.02))
+			_pose_bone("head", Vector2(1.0, step_bob * 0.5), -stride * 2.5 + 1.5)
+			_pose_bone("tail", Vector2.ZERO, sin(w - 0.8) * 12.0)
+			_pose_bone("arm_back", Vector2.ZERO, stride * 18.0)
+			_pose_bone("arm_front", Vector2.ZERO, -stride * 16.0)
+			# Pendulum leg swing: negative angle swings hanging foot forward (+X); lift during forward swing.
+			var foot_l_y := -swing_vel * 3.0 if swing_vel > 0.0 else step_bob * 1.4
+			var foot_r_y := swing_vel * 3.0 if swing_vel < 0.0 else step_bob * 1.4
+			_pose_bone("foot_l", Vector2(stride * 1.2, foot_l_y), -stride * 16.0)
+			_pose_bone("foot_r", Vector2(-stride * 1.2, foot_r_y), stride * 16.0)
+			squash = -step_bob * 0.03
+			lean = 0.04
 		"sit_read":
 			var sway := sin(p_t * 2.1)
 			_pose_bone("root", Vector2(0.0, 3.0), 0.0)
@@ -410,8 +415,8 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 			_pose_bone("arm_back", Vector2(1.5, -3.0), -105.0 + arc * 16.0)
 			_pose_bone("arm_front", Vector2(1.5, 1.0), -22.0 + arc * 10.0)
 			_pose_bone("prop", Vector2(2.0, 2.0), bounce * 7.0)
-			_pose_bone("foot_l", Vector2(-1.0, -arc * 2.5), 11.0 * arc)
-			_pose_bone("foot_r", Vector2(1.0, -arc * 2.5), -11.0 * arc)
+			_pose_bone("foot_l", Vector2(0.8, -arc * 2.5), -10.0 * arc)
+			_pose_bone("foot_r", Vector2(-0.8, -arc * 2.5), 10.0 * arc)
 			squash = (1.0 - arc) * 0.08 - arc * 0.07
 			jiggle = 0.22
 		"sleep":
