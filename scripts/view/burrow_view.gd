@@ -66,7 +66,8 @@ class _DecorNode extends Node2D:
 
 	func _draw() -> void:
 		if draw_shadow:
-			Shapes.ellipse(self, Vector2.ZERO, shadow_rx, shadow_ry, Color(0.08, 0.04, 0.02, 0.24))
+			var base_pt := Vector2(local_rect.get_center().x, local_rect.end.y - shadow_ry * 0.5)
+			Shapes.glow_ellipse(self, base_pt, shadow_rx, shadow_ry, Color(0.06, 0.03, 0.01, 0.34))
 		if tex:
 			draw_texture_rect(tex, local_rect, false)
 		elif fallback_fn.is_valid():
@@ -205,9 +206,9 @@ func _sync_decor_nodes() -> void:
 		dn.position = Vector2(center.x, sort_y_px)
 		dn.tex = tex
 		dn.local_rect = Rect2(center - Vector2(w * 0.5, h * 0.5) - dn.position, Vector2(w, h))
-		dn.draw_shadow = bool(slot.get("shadow", true))
-		dn.shadow_rx = w * 0.42
-		dn.shadow_ry = maxf(6.0, w * 0.085)
+		dn.draw_shadow = (str(slot.get("shadow", "floor")) != "none")
+		dn.shadow_rx = w * 0.48
+		dn.shadow_ry = maxf(7.0, w * 0.095)
 		if tex == null:
 			var slot_type := str(item.slot)
 			var local_center := center - dn.position
@@ -276,7 +277,8 @@ func _sync_actor_transforms() -> void:
 		var actor: Node2D = _actor_nodes[cid]
 		var npos: Vector2 = (actor as BurrowActor).norm_pos if actor is BurrowActor else Vector2(float(_critter_pos.get(cid, {x = 0.5, y = 0.8}).x), float(_critter_pos.get(cid, {x = 0.5, y = 0.8}).y))
 		actor.position = br.position + Vector2(npos.x * br.size.x, npos.y * br.size.y)
-		var sc := clampf(br.size.y / 440.0, 0.55, 1.30)
+		var depth_k := clampf(lerpf(0.92, 1.07, (npos.y - 0.70) / 0.14), 0.90, 1.08)
+		var sc := clampf(br.size.y / 440.0, 0.55, 1.30) * depth_k
 		actor.scale = Vector2(sc, sc)
 		actor_list.append(actor)
 
@@ -475,6 +477,9 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 
 	BurrowLight.draw_room_atmosphere(ci, rid, rinfo, br, burrow, _clock_t, _hearts)
 
+	Shapes.rrect_line(ci, br.grow(3.5), Look.BARK, 13.0, 9.0)
+	Shapes.rrect_line(ci, br.grow(6.0), Look.OUTLINE, 14.0, 3.0)
+
 	var pop_font := Look.font_bold()
 	for pop in _popups:
 		var t := clampf(float(pop.age) / maxf(float(pop.duration), 0.01), 0.0, 1.0)
@@ -492,6 +497,11 @@ func _draw_decor_piece(iid: String, slot_type: String, _label_name: String, slot
 	var w := float(slot.w) * br.size.x
 	if tex:
 		var h := w * (float(tex.get_height()) / maxf(float(tex.get_width()), 1.0))
+		var smode := str(slot.get("shadow", ""))
+		if smode == "floor":
+			Shapes.glow_ellipse(self, Vector2(center.x, center.y + h * 0.47), w * 0.48, maxf(7.0, w * 0.09), Color(0.06, 0.03, 0.01, 0.34))
+		elif smode == "wall":
+			Shapes.glow_ellipse(self, Vector2(center.x + 3.0, center.y + h * 0.28), w * 0.46, maxf(8.0, h * 0.22), Color(0.06, 0.03, 0.01, 0.22))
 		draw_texture_rect(tex, Rect2(center - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), false)
 		return
 	_draw_decor_placeholder(self, slot_type, center, w)

@@ -107,6 +107,7 @@ var default_prop := "none"
 var _part_group: Dictionary = {}
 var _active_group: Dictionary = {}
 var _hop_lift := 0.0
+var _is_seated := false
 var _phase := 0.0
 var _shadow_rx := 20.0
 var _shadow_ry := 6.0
@@ -355,6 +356,7 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 	var jiggle := 0.0
 	var amp := 0.016
 	_hop_lift = 0.0
+	_is_seated = (state == "sit_read")
 
 	var p_t := t + _phase
 	match state:
@@ -374,15 +376,15 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 			lean = 0.05
 		"sit_read":
 			var sway := sin(p_t * 2.1)
-			_pose_bone("root", Vector2(0.0, 2.0), 0.0)
-			_pose_bone("torso", Vector2(-1.0, 1.0 + sway * 0.6), -4.0 + sway * 1.4, Vector2(1.02, 0.97))
-			_pose_bone("head", Vector2(1.5, 1.2 + sway * 0.5), 9.0 + sin(p_t * 1.3) * 2.5)
+			_pose_bone("root", Vector2(0.0, 3.0), 0.0)
+			_pose_bone("torso", Vector2(-1.0, 2.0 + sway * 0.6), -4.0 + sway * 1.4, Vector2(1.03, 0.96))
+			_pose_bone("head", Vector2(1.5, 1.8 + sway * 0.5), 9.0 + sin(p_t * 1.3) * 2.5)
 			_pose_bone("tail", Vector2.ZERO, 8.0 + sway * 6.0)
-			_pose_bone("arm_back", Vector2(1.5, 1.0), -10.0)
-			_pose_bone("arm_front", Vector2(2.0, 2.0), -11.0 + sway * 2.0)
+			_pose_bone("arm_back", Vector2(1.5, 1.5), -10.0)
+			_pose_bone("arm_front", Vector2(2.0, 2.5), -11.0 + sway * 2.0)
 			_pose_bone("prop", Vector2(3.0, 4.0), 8.0)
-			_pose_bone("foot_l", Vector2(2.0, 0.0), -10.0)
-			_pose_bone("foot_r", Vector2(3.0, 0.0), -8.0)
+			_pose_bone("foot_l", Vector2(3.5, -3.5), -22.0)
+			_pose_bone("foot_r", Vector2(5.0, -3.0), -18.0)
 			squash = 0.03
 			lean = 0.03
 		"sip_tea":
@@ -485,6 +487,8 @@ func _pose_bone(bname: String, dpos: Vector2, drot_deg := 0.0, scl := Vector2.ON
 
 
 func _draw_contact_shadow(ci: CanvasItem) -> void:
+	if _is_seated:
+		return
 	var k := clampf(1.0 - _hop_lift / 26.0, 0.45, 1.0)
 	Shapes.ellipse(ci, Vector2(0.0, 1.5), _shadow_rx * k, _shadow_ry * k, Color(0.11, 0.07, 0.04, 0.36 * k))
 

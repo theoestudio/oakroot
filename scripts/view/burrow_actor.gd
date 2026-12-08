@@ -27,11 +27,6 @@ var _blink_left := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
-class _ShadowNode extends Node2D:
-	func _draw() -> void:
-		Shapes.ellipse(self, Vector2(0.0, 2.0), 34.0, 10.0, Color(0.08, 0.04, 0.02, 0.26))
-
-
 static func create(p_critter_id: String, p_data: GameData, p_burrow: Burrow) -> BurrowActor:
 	var actor := BurrowActor.new()
 	actor.critter_id = p_critter_id
@@ -46,10 +41,6 @@ static func create(p_critter_id: String, p_data: GameData, p_burrow: Burrow) -> 
 				break
 	if p_burrow and actor.room_id == "":
 		actor.room_id = p_burrow.active_room
-
-	var shadow := _ShadowNode.new()
-	shadow.z_index = -12
-	actor.add_child(shadow)
 
 	actor.rig = CutoutRig.create(p_critter_id)
 	actor.rig.default_prop = actor.default_prop if actor.default_prop != "" else actor.rig.default_prop

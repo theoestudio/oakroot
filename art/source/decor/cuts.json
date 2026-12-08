@@ -5,10 +5,11 @@
   "scale": 0.75,
   "parts": {
     "kitchen_hearth": {
-      "source": "kitchen_sheet.png",
-      "rect": [78, 32, 348, 290],
+      "source": "repaints_b.png",
+      "rect": [198, 194, 293, 491],
       "mode": "flood",
-      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 30},
+      "tolerance": 28.0,
+      "clear_holes": {"tol": 26.0, "max_chroma": 22.0, "min_area": 18},
       "margin": 4
     },
     "kitchen_rug": {
@@ -78,8 +79,8 @@
       "margin": 4
     },
     "library_runner": {
-      "source": "library_sheet.png",
-      "rect": [391, 472, 637, 270],
+      "source": "repaints_a.png",
+      "rect": [624, 566, 551, 214],
       "mode": "flood",
       "margin": 4
     },
@@ -110,10 +111,11 @@
       "margin": 4
     },
     "cellar_lantern": {
-      "source": "cellar_sheet.png",
-      "rect": [694, 412, 135, 309],
+      "source": "repaints_b.png",
+      "rect": [963, 33, 141, 702],
       "mode": "flood",
-      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 24},
+      "tolerance": 26.0,
+      "clear_holes": {"tol": 24.0, "max_chroma": 20.0, "min_area": 8},
       "margin": 4
     },
     "cellar_press": {
@@ -124,14 +126,14 @@
       "margin": 4
     },
     "parlor_seat": {
-      "source": "parlor_sheet.png",
-      "rect": [48, 43, 375, 307],
+      "source": "repaints_a.png",
+      "rect": [659, 84, 475, 298],
       "mode": "flood",
       "margin": 4
     },
     "parlor_sofa": {
-      "source": "parlor_sheet.png",
-      "rect": [492, 63, 454, 284],
+      "source": "repaints_a.png",
+      "rect": [24, 103, 560, 273],
       "mode": "flood",
       "margin": 4
     },
@@ -150,10 +152,11 @@
       "margin": 4
     },
     "parlor_mantle": {
-      "source": "parlor_sheet.png",
-      "rect": [601, 408, 230, 322],
+      "source": "repaints_a.png",
+      "rect": [126, 483, 365, 339],
       "mode": "flood",
-      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 24},
+      "tolerance": 30.0,
+      "clear_holes": {"tol": 28.0, "max_chroma": 24.0, "min_area": 14},
       "margin": 4
     },
     "parlor_wreath": {
@@ -168,7 +171,7 @@
       "rect": [77, 24, 287, 366],
       "mode": "flood",
       "margin": 4,
-      "keep_below_polyline": [[0, 118], [52, 118], [76, 176], [134, 176], [150, 128], [214, 128]]
+      "keep_below_polyline": [[0, 204], [122, 204], [142, 132], [214, 132]]
     },
     "cellar_bench_front": {
       "source": "cellar_sheet.png",
@@ -178,18 +181,18 @@
       "keep_below_polyline": [[0, 44], [100, 62], [358, 28]]
     },
     "parlor_seat_front": {
-      "source": "parlor_sheet.png",
-      "rect": [48, 43, 375, 307],
+      "source": "repaints_a.png",
+      "rect": [659, 84, 475, 298],
       "mode": "flood",
       "margin": 4,
-      "keep_below_polyline": [[0, 90], [74, 106], [94, 136], [260, 90], [280, 72]]
+      "keep_below_polyline": [[0, 125], [356, 175]]
     },
     "parlor_sofa_front": {
-      "source": "parlor_sheet.png",
-      "rect": [492, 63, 454, 284],
+      "source": "repaints_a.png",
+      "rect": [24, 103, 560, 273],
       "mode": "flood",
       "margin": 4,
-      "keep_below_polyline": [[0, 60], [72, 62], [104, 124], [244, 124], [274, 66], [339, 64]]
+      "keep_below_polyline": [[0, 82], [58, 82], [74, 148], [346, 148], [362, 82], [420, 82]]
     }
   }
 }
