@@ -61,11 +61,29 @@ static func draw_room_atmosphere(ci: CanvasItem, rid: String, rinfo: Dictionary,
 	if hl.size() >= 2 and lit_count > 0:
 		var lp := br.position + Vector2(float(hl[0]) * br.size.x, float(hl[1]) * br.size.y)
 		var flicker := 0.88 + 0.12 * sin(clock_t * 6.3) + 0.06 * cos(clock_t * 11.7)
-		var base_alpha := 0.28 * flicker
-		var r := br.size.x * 0.16 * (0.97 + 0.03 * flicker)
-		Shapes.glow(ci, lp, r, Color(1.0, 0.68, 0.26, base_alpha * 0.55))
+		var base_alpha := 0.32 * flicker
+		var r := br.size.x * 0.22 * (0.97 + 0.03 * flicker)
+		Shapes.glow(ci, lp, r, Color(1.0, 0.68, 0.26, base_alpha * 0.48))
 		Shapes.glow(ci, lp, r * 0.52, Color(1.0, 0.82, 0.44, base_alpha * 0.72))
-		Shapes.glow_ellipse(ci, lp + Vector2(-br.size.x * 0.05, br.size.y * 0.14), r * 0.90, r * 0.26, Color(1.0, 0.70, 0.28, base_alpha * 0.36))
+		Shapes.glow_ellipse(ci, lp + Vector2(-br.size.x * 0.05, br.size.y * 0.14), r * 0.86, r * 0.24, Color(1.0, 0.70, 0.28, base_alpha * 0.36))
+
+	# Gentle cozy room vignette toning down outer corners so rafters and hearths feel grounded.
+	var edge_dark := Color(0.08, 0.04, 0.02, 0.19)
+	var edge_clear := Color(0.08, 0.04, 0.02, 0.0)
+	var v_h := br.size.y * 0.18
+	var v_w := br.size.x * 0.14
+	Shapes.poly_colors(ci, PackedVector2Array([
+		br.position, Vector2(br.end.x, br.position.y),
+		Vector2(br.end.x, br.position.y + v_h), Vector2(br.position.x, br.position.y + v_h),
+	]), PackedColorArray([edge_dark, edge_dark, edge_clear, edge_clear]))
+	Shapes.poly_colors(ci, PackedVector2Array([
+		br.position, Vector2(br.position.x + v_w, br.position.y),
+		Vector2(br.position.x + v_w, br.end.y), Vector2(br.position.x, br.end.y),
+	]), PackedColorArray([edge_dark, edge_clear, edge_clear, edge_dark]))
+	Shapes.poly_colors(ci, PackedVector2Array([
+		Vector2(br.end.x - v_w, br.position.y), Vector2(br.end.x, br.position.y),
+		br.end, Vector2(br.end.x - v_w, br.end.y),
+	]), PackedColorArray([edge_clear, edge_dark, edge_dark, edge_clear]))
 
 	# Fixture-specific soft feathered amber lamp / lantern / candelabra halos centered on the light source.
 	var rslots: Dictionary = rinfo.get("slots", {})

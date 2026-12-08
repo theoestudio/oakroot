@@ -178,6 +178,43 @@ def main() -> None:
         img.save(out_path)
         print(f"wrote {out_path.relative_to(ROOT)} ({img.width}x{img.height})")
 
+    _lift_dark_icon("icon_shop", target_p85=232.0, outline_floor=72.0, warm_lift=(1.04, 1.01, 0.94))
+    _lift_dark_icon("lock", target_p85=238.0, outline_floor=68.0, warm_lift=(1.03, 1.00, 0.88))
+
+
+def _lift_dark_icon(
+    name: str,
+    target_p85: float,
+    outline_floor: float,
+    warm_lift: tuple[float, float, float],
+) -> None:
+    """Idempotently lift midtones and highlights on dark icons while keeping ink outlines dark."""
+    path = OUT_DIR / f"{name}.png"
+    if not path.exists():
+        return
+    im = Image.open(path).convert("RGBA")
+    arr = np.asarray(im, dtype=np.float32)
+    rgb = arr[..., :3]
+    alpha = arr[..., 3]
+    lum = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
+    vis = lum[alpha > 96.0]
+    if vis.size == 0:
+        return
+    cur_p85 = float(np.percentile(vis, 85))
+    if cur_p85 >= target_p85 * 0.90:
+        return
+    # Smooth weight: 0 for dark ink outlines <= outline_floor, 1 for painted fills >= outline_floor + 55.
+    w = np.clip((lum - outline_floor) / 55.0, 0.0, 1.0)
+    scale = min(1.85, target_p85 / max(cur_p85, 40.0))
+    lifted = np.clip(rgb * (1.0 + (scale - 1.0) * w[..., None]) * np.array(warm_lift)[None, None, :], 0.0, 255.0)
+    # Mix gently toward warm cream in highest highlights for crisp contrast at 14-18px.
+    hi = np.clip((lum - cur_p85 * 0.72) / max(cur_p85 * 0.45, 20.0), 0.0, 1.0) * w
+    cream = np.array([250.0, 232.0, 192.0], dtype=np.float32)[None, None, :]
+    out_rgb = np.clip(lifted * (1.0 - 0.36 * hi[..., None]) + cream * (0.36 * hi[..., None]), 0.0, 255.0)
+    out = np.dstack([out_rgb, alpha]).astype(np.uint8)
+    Image.fromarray(out, mode="RGBA").save(path)
+    print(f"lifted {path.relative_to(ROOT)} (p85 lum {cur_p85:.1f} -> {target_p85:.1f})")
+
 
 if __name__ == "__main__":
     main()

@@ -12,6 +12,8 @@ var room_id := "oak_kitchen"
 
 var _backdrop: ColorRect
 var _panel: PanelContainer
+var _vbox: VBoxContainer
+var _header_row: HBoxContainer
 var _title_lbl: Label
 var _coin_icon: TextureRect
 var _coins_lbl: Label
@@ -59,13 +61,13 @@ func _build_ui() -> void:
 	_panel.add_theme_stylebox_override("panel", Look.make_wood_plaque(Look.BARK, Look.HEARTH, 14, 3))
 	_backdrop.add_child(_panel)
 
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
-	_panel.add_child(vbox)
+	_vbox = VBoxContainer.new()
+	_vbox.add_theme_constant_override("separation", 10)
+	_panel.add_child(_vbox)
 
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 10)
-	vbox.add_child(header)
+	_header_row = HBoxContainer.new()
+	_header_row.add_theme_constant_override("separation", 10)
+	_vbox.add_child(_header_row)
 
 	_title_lbl = Label.new()
 	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -74,11 +76,12 @@ func _build_ui() -> void:
 	_title_lbl.add_theme_font_override("font", Look.font_bold())
 	_title_lbl.add_theme_color_override("font_color", Look.HEARTH)
 	_title_lbl.add_theme_font_size_override("font_size", 16 if Look.is_portrait else 18)
-	header.add_child(_title_lbl)
+	_header_row.add_child(_title_lbl)
 
 	var coin_plaque := PanelContainer.new()
+	coin_plaque.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	coin_plaque.add_theme_stylebox_override("panel", Look.make_inset_plaque())
-	header.add_child(coin_plaque)
+	_header_row.add_child(coin_plaque)
 
 	var chbox := HBoxContainer.new()
 	chbox.add_theme_constant_override("separation", 5)
@@ -100,11 +103,11 @@ func _build_ui() -> void:
 	_close_btn.text = "Close"
 	Look.apply_button_style(_close_btn, false, true)
 	_close_btn.pressed.connect(close)
-	header.add_child(_close_btn)
+	_header_row.add_child(_close_btn)
 
 	_prog_panel = PanelContainer.new()
 	_prog_panel.add_theme_stylebox_override("panel", Look.make_inset_plaque(Color("22140c"), Color("6b4528"), 10))
-	vbox.add_child(_prog_panel)
+	_vbox.add_child(_prog_panel)
 
 	_prog_vbox = VBoxContainer.new()
 	_prog_vbox.add_theme_constant_override("separation", 4)
@@ -155,14 +158,20 @@ func _build_ui() -> void:
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	Look.apply_scrollbar_theme(_scroll)
-	vbox.add_child(_scroll)
+	_vbox.add_child(_scroll)
+
+	var scroll_pad := MarginContainer.new()
+	scroll_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_pad.add_theme_constant_override("margin_right", 12)
+	scroll_pad.add_theme_constant_override("margin_bottom", 6)
+	_scroll.add_child(scroll_pad)
 
 	_list_grid = GridContainer.new()
 	_list_grid.columns = 1
 	_list_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list_grid.add_theme_constant_override("h_separation", 10)
 	_list_grid.add_theme_constant_override("v_separation", 8)
-	_scroll.add_child(_list_grid)
+	scroll_pad.add_child(_list_grid)
 
 
 func bind(p_data: GameData, p_burrow: Burrow) -> void:
@@ -185,7 +194,7 @@ func close() -> void:
 
 
 func _layout_params() -> Dictionary:
-	var cols := 2 if (not Look.is_portrait and Screen.view.x >= 720.0) else 1
+	var cols := 2 if (not Look.is_portrait and Screen.view.x >= 780.0) else 1
 	var compact := Look.is_portrait or Screen.view.y < 460.0 or cols == 2
 	return {cols = cols, compact = compact}
 
@@ -194,7 +203,7 @@ func _rebuild_rows() -> void:
 	if not burrow or not data or not _list_grid:
 		return
 	var rname := burrow.room_name(room_id)
-	_title_lbl.text = "%s Decor" % rname
+	_title_lbl.text = rname if Look.is_portrait else ("%s Decor" % rname)
 	var c_tex := Look.ui_icon("coin")
 	var btn_coin := Look.ui_button_icon("coin", 16)
 	if _coin_icon:
@@ -215,11 +224,7 @@ func _rebuild_rows() -> void:
 	_list_grid.columns = cols
 
 	var thumb_sb := Look.make_thumb_frame(8)
-	var card_sb := Look.make_wood_plaque(Color("3b2417"), Color("78502e"), 10, 1)
-	card_sb.content_margin_left = 12
-	card_sb.content_margin_right = 12
-	card_sb.content_margin_top = 9
-	card_sb.content_margin_bottom = 9
+	var card_sb := Look.make_modal_card_style(12, 9)
 
 	var raw_items := burrow.room_items(room_id)
 	var sorted_entries: Array[Dictionary] = []
@@ -273,8 +278,9 @@ func _rebuild_rows() -> void:
 
 		var name_lbl := Label.new()
 		name_lbl.text = str(item.name)
-		name_lbl.clip_text = true
-		name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		name_lbl.clip_text = false
+		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_lbl.add_theme_font_override("font", Look.font_bold())
 		name_lbl.add_theme_color_override("font_color", Look.INK)
 		name_lbl.add_theme_font_size_override("font_size", 14 if compact else Look.label_font_size(15))
@@ -317,10 +323,11 @@ func _rebuild_rows() -> void:
 		var owned := burrow.is_owned(iid)
 		var can := burrow.can_buy(iid) == ""
 		var action_w := 82.0 if compact else 98.0
+		var price_fs := 14 if compact else Look.label_font_size(15)
 		if owned:
 			var owned_badge := PanelContainer.new()
-			owned_badge.add_theme_stylebox_override("panel", Look.make_inset_plaque(Color("222e1c"), Color("6f8a5b"), 8))
-			owned_badge.custom_minimum_size = Vector2(action_w, 44.0)
+			owned_badge.add_theme_stylebox_override("panel", Look.make_inset_plaque(Color("1f2c1a"), Color("567346"), 14))
+			owned_badge.custom_minimum_size = Vector2(action_w, 28.0)
 			owned_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			var olbl := Label.new()
 			olbl.text = "Owned"
@@ -328,29 +335,23 @@ func _rebuild_rows() -> void:
 			olbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			olbl.add_theme_font_override("font", Look.font_bold())
 			olbl.add_theme_color_override("font_color", Look.GOOD)
-			olbl.add_theme_font_size_override("font_size", 14 if compact else 15)
+			olbl.add_theme_font_size_override("font_size", 13 if compact else 14)
 			owned_badge.add_child(olbl)
 			hbox.add_child(owned_badge)
 		elif can:
 			var buy_btn := Button.new()
 			buy_btn.expand_icon = false
-			buy_btn.text = "%d" % int(item.cost) if btn_coin != null else "Buy %d" % int(item.cost)
-			if btn_coin != null:
-				buy_btn.icon = btn_coin
 			Look.apply_button_style(buy_btn, true, compact)
-			buy_btn.custom_minimum_size.x = action_w
+			var ptxt := "%d" % int(item.cost) if btn_coin != null else "Buy %d" % int(item.cost)
+			Look.set_button_icon_label(buy_btn, btn_coin, ptxt, true, 16, price_fs, Look.INK_DARK, Color.WHITE, action_w, 8.0)
 			buy_btn.pressed.connect(func() -> void: _on_buy(iid))
 			hbox.add_child(buy_btn)
 		else:
 			var buy_btn := Button.new()
 			buy_btn.expand_icon = false
-			buy_btn.text = "%d" % int(item.cost) if btn_coin != null else "Buy %d" % int(item.cost)
-			if btn_coin != null:
-				buy_btn.icon = btn_coin
 			Look.apply_locked_button_style(buy_btn, compact)
-			buy_btn.add_theme_color_override("font_color", Color("e0a96d"))
-			buy_btn.add_theme_color_override("font_hover_color", Look.HEARTH)
-			buy_btn.custom_minimum_size.x = action_w
+			var ptxt := "%d" % int(item.cost) if btn_coin != null else "Buy %d" % int(item.cost)
+			Look.set_button_icon_label(buy_btn, btn_coin, ptxt, false, 16, price_fs, Color("e07b6b"), Color(0.75, 0.68, 0.62, 0.72), action_w, 8.0)
 			var need := maxi(1, int(item.cost) - burrow.coins)
 			var iname := str(item.name)
 			buy_btn.pressed.connect(func() -> void:
@@ -437,9 +438,11 @@ func relayout() -> void:
 		var grid_h := 0.0
 		if _list_grid:
 			_list_grid.reset_size()
-			grid_h = _list_grid.get_combined_minimum_size().y
-		var overhead := 164.0 if Look.is_portrait else 152.0
-		var want_scroll_h := clampf(grid_h + 4.0, 120.0, maxf(120.0, max_ph - overhead))
+			grid_h = _list_grid.get_combined_minimum_size().y + 6.0
+		var header_h := _header_row.get_combined_minimum_size().y if _header_row else 44.0
+		var prog_h := _prog_panel.get_combined_minimum_size().y if _prog_panel else 52.0
+		var overhead := header_h + prog_h + 44.0
+		var want_scroll_h := clampf(grid_h, 110.0, maxf(110.0, max_ph - overhead))
 		if _scroll:
 			_scroll.custom_minimum_size.y = want_scroll_h
 		_panel.custom_minimum_size = Vector2(pw, 0.0)

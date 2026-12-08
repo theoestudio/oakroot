@@ -72,7 +72,7 @@ func _relayout() -> void:
 	var gap := clampf(w * 0.018, 12.0, 22.0)
 	var card_w := (w - pad_x * 2.0 - gap * float(COLS - 1)) / float(COLS)
 	var card_h := (h - top_y - pad_x * 0.8 - gap) * 0.5
-	var rig_sc := clampf(card_h / 122.0, 1.35, 2.2)
+	var rig_sc := clampf(card_h / 142.0, 1.15, 1.85)
 
 	_card_rects.clear()
 	for i in CAST.size():
@@ -86,7 +86,7 @@ func _relayout() -> void:
 		)
 		_card_rects.append(rect)
 		if i < _rigs.size():
-			_rigs[i].position = Vector2(rect.position.x + rect.size.x * 0.5, rect.position.y + rect.size.y * 0.74)
+			_rigs[i].position = Vector2(rect.position.x + rect.size.x * 0.5, rect.position.y + rect.size.y * 0.78)
 			_rigs[i].scale = Vector2(rig_sc, rig_sc)
 	queue_redraw()
 

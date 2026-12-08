@@ -381,7 +381,7 @@ static func apply_scrollbar_theme(scroll: ScrollContainer) -> void:
 	var vbar := scroll.get_v_scroll_bar()
 	if not vbar:
 		return
-	vbar.custom_minimum_size.x = 10.0
+	vbar.custom_minimum_size.x = 12.0
 	var track := StyleBoxFlat.new()
 	track.bg_color = Color("1a0f09")
 	track.set_corner_radius_all(4)
@@ -416,6 +416,19 @@ static func make_box_style(bg: Color, border := PANEL_EDGE, radius := 10, border
 	sb.content_margin_right = 10
 	sb.content_margin_top = 6
 	sb.content_margin_bottom = 6
+	return sb
+
+
+static func make_modal_card_style(pad_x := 12.0, pad_y := 10.0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("2a1a11")
+	sb.border_color = Color("7a502e")
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(10)
+	sb.content_margin_left = pad_x
+	sb.content_margin_right = pad_x
+	sb.content_margin_top = pad_y
+	sb.content_margin_bottom = pad_y
 	return sb
 
 
@@ -484,8 +497,8 @@ static func _button_style_set(kind: String, compact: bool) -> Dictionary:
 		var sb: StyleBox = set_dict[sb_name]
 		sb.content_margin_left = pad_h
 		sb.content_margin_right = pad_h
-		sb.content_margin_top = 5
-		sb.content_margin_bottom = 6
+		sb.content_margin_top = 3
+		sb.content_margin_bottom = 8
 
 	var focus_sb := StyleBoxFlat.new()
 	focus_sb.bg_color = Color(0, 0, 0, 0)
@@ -495,8 +508,8 @@ static func _button_style_set(kind: String, compact: bool) -> Dictionary:
 	focus_sb.set_expand_margin_all(1)
 	focus_sb.content_margin_left = pad_h
 	focus_sb.content_margin_right = pad_h
-	focus_sb.content_margin_top = 5
-	focus_sb.content_margin_bottom = 6
+	focus_sb.content_margin_top = 3
+	focus_sb.content_margin_bottom = 8
 	set_dict["focus"] = focus_sb
 
 	_btn_styles[key] = set_dict
@@ -551,3 +564,73 @@ static func apply_locked_button_style(btn: Button, compact := false) -> void:
 	btn.add_theme_font_size_override("font_size", label_font_size(15))
 	btn.custom_minimum_size.y = 44.0
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+
+static func clear_button_icon_label(btn: Button) -> void:
+	var row := btn.get_node_or_null("__IconLabel")
+	if row:
+		btn.remove_child(row)
+		row.queue_free()
+
+
+static func set_button_icon_label(
+	btn: Button,
+	icon_tex: Texture2D,
+	label_text: String,
+	primary := false,
+	icon_px := 16,
+	font_size := 15,
+	text_color := Color(-1, 0, 0, 0),
+	icon_tint := Color.WHITE,
+	min_w := 0.0,
+	pad_x := 10.0,
+) -> void:
+	btn.text = ""
+	btn.icon = null
+	var fg := text_color if text_color.r >= 0.0 else (INK_DARK if primary else INK)
+	var row: HBoxContainer = btn.get_node_or_null("__IconLabel") as HBoxContainer
+	var tr: TextureRect
+	var lbl: Label
+	if row == null:
+		row = HBoxContainer.new()
+		row.name = "__IconLabel"
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.set_anchors_preset(Control.PRESET_FULL_RECT)
+		row.offset_left = 6.0
+		row.offset_right = -6.0
+		row.offset_top = 2.0
+		row.offset_bottom = -5.0
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 6)
+		btn.add_child(row)
+
+		tr = TextureRect.new()
+		tr.name = "Icon"
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(tr)
+
+		lbl = Label.new()
+		lbl.name = "Text"
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(lbl)
+	else:
+		tr = row.get_node("Icon") as TextureRect
+		lbl = row.get_node("Text") as Label
+
+	tr.visible = icon_tex != null
+	if icon_tex != null:
+		tr.texture = icon_tex
+		tr.custom_minimum_size = Vector2(icon_px, icon_px)
+		tr.modulate = icon_tint
+	lbl.text = label_text
+	lbl.add_theme_font_override("font", font_bold())
+	lbl.add_theme_font_size_override("font_size", font_size)
+	lbl.add_theme_color_override("font_color", fg)
+	var fnt := font_bold()
+	var tw := fnt.get_string_size(label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var iw := (float(icon_px) + 6.0) if icon_tex != null else 0.0
+	btn.custom_minimum_size.x = maxf(min_w, ceilf(iw + tw + pad_x * 2.0 + 6.0))

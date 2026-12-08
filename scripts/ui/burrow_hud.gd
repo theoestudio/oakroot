@@ -61,6 +61,7 @@ var _room_btns: Dictionary = {}     # room_id -> Button
 var _room_content: Dictionary = {}  # room_id -> VBoxContainer
 var _room_lbls: Dictionary = {}     # room_id -> Label
 var _room_pips: Dictionary = {}     # room_id -> HBoxContainer
+var _room_pip_pills: Dictionary = {} # room_id -> PanelContainer
 var _settings_btn: Button
 
 var _shop_btn: Button
@@ -279,6 +280,14 @@ func _build_ui() -> void:
 		content.add_child(tlbl)
 		_room_lbls[rid] = tlbl
 
+		var pip_pill := PanelContainer.new()
+		pip_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pip_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var empty_pill := StyleBoxEmpty.new()
+		pip_pill.add_theme_stylebox_override("panel", empty_pill)
+		content.add_child(pip_pill)
+		_room_pip_pills[rid] = pip_pill
+
 		var pips := HBoxContainer.new()
 		pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pips.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -288,9 +297,9 @@ func _build_ui() -> void:
 			pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			pip.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			pip.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			pip.custom_minimum_size = Vector2(9, 9)
+			pip.custom_minimum_size = Vector2(11, 11)
 			pips.add_child(pip)
-		content.add_child(pips)
+		pip_pill.add_child(pips)
 		_room_pips[rid] = pips
 
 	_settings_btn = Button.new()
@@ -586,7 +595,9 @@ func refresh() -> void:
 		var content_box: VBoxContainer = _room_content.get(rid)
 		var tlbl: Label = _room_lbls.get(rid)
 		var pips_box: HBoxContainer = _room_pips.get(rid)
+		var pip_pill: PanelContainer = _room_pip_pills.get(rid)
 		if unlocked:
+			Look.clear_button_icon_label(btn)
 			btn.text = ""
 			btn.icon = null
 			var active := rid == burrow.active_room
@@ -599,6 +610,18 @@ func refresh() -> void:
 				tlbl.text = base_txt
 				tlbl.add_theme_font_size_override("font_size", Look.label_font_size(13 if (portrait or rail) else 14))
 				tlbl.add_theme_color_override("font_color", Look.INK_DARK if active else Look.INK)
+			if pip_pill:
+				if active:
+					var active_pill := StyleBoxFlat.new()
+					active_pill.bg_color = Color("2b190e")
+					active_pill.set_corner_radius_all(6)
+					active_pill.content_margin_left = 5
+					active_pill.content_margin_right = 5
+					active_pill.content_margin_top = 1
+					active_pill.content_margin_bottom = 1
+					pip_pill.add_theme_stylebox_override("panel", active_pill)
+				else:
+					pip_pill.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 			if pips_box:
 				pips_box.visible = has_star_tex
 				if has_star_tex:
@@ -610,17 +633,22 @@ func refresh() -> void:
 		else:
 			if content_box:
 				content_box.visible = false
-			btn.text = base_txt
-			btn.icon = lock_tex
-			btn.clip_text = portrait
 			Look.apply_locked_button_style(btn, compact_rooms)
-			if portrait:
-				for sb_n: String in ["normal", "hover", "pressed", "disabled", "focus"]:
-					var sb_dup := btn.get_theme_stylebox(sb_n).duplicate()
-					sb_dup.content_margin_left = 6
-					sb_dup.content_margin_right = 6
-					btn.add_theme_stylebox_override(sb_n, sb_dup)
-			btn.custom_minimum_size = Vector2(port_tab_w if portrait else 0.0, 44.0)
+			if rail:
+				Look.set_button_icon_label(btn, lock_tex, base_txt, false, 14, Look.label_font_size(14), Color(Look.MUTED, 0.85), Color(1.0, 0.92, 0.72, 0.85), 0.0, 8.0)
+				btn.custom_minimum_size = Vector2(0.0, 44.0)
+			else:
+				Look.clear_button_icon_label(btn)
+				btn.text = base_txt
+				btn.icon = lock_tex
+				btn.clip_text = portrait
+				if portrait:
+					for sb_n: String in ["normal", "hover", "pressed", "disabled", "focus"]:
+						var sb_dup := btn.get_theme_stylebox(sb_n).duplicate()
+						sb_dup.content_margin_left = 6
+						sb_dup.content_margin_right = 6
+						btn.add_theme_stylebox_override(sb_n, sb_dup)
+				btn.custom_minimum_size = Vector2(port_tab_w if portrait else 0.0, 44.0)
 			var uinfo := burrow.room_unlock_requirement(rid)
 			if bool(uinfo.prev_unlocked):
 				btn.tooltip_text = "%s unlocks at %d stars in %s (%d/%d)" % [
@@ -638,22 +666,31 @@ func refresh() -> void:
 
 	var action_compact := portrait or rail or mid_desk
 	var short_act := portrait or rail or mid_desk
+	var fs_btn := Look.label_font_size(14 if (portrait or rail) else 15)
 	if _shop_btn:
 		Look.apply_button_style(_shop_btn, false, action_compact)
-		_shop_btn.icon = Look.ui_button_icon("icon_shop", 18)
+		var shop_ic := Look.ui_button_icon("icon_shop", 18)
 		var aff_count := 0
 		for item in burrow.room_items(burrow.active_room):
 			if burrow.can_buy(str(item.id)) == "":
 				aff_count += 1
+		var shop_txt := ""
+		var shop_col := Look.INK
 		if aff_count > 0:
-			_shop_btn.text = ("Shop %d" % aff_count) if narrow_rail else (("Shop (%d)" % aff_count) if short_act else ("Decor Shop (%d)" % aff_count))
-			_shop_btn.add_theme_color_override("font_color", Look.HEARTH)
-			_shop_btn.add_theme_color_override("font_hover_color", Look.HEARTH)
+			shop_txt = ("Shop %d" % aff_count) if narrow_rail else (("Shop (%d)" % aff_count) if short_act else ("Decor Shop (%d)" % aff_count))
+			shop_col = Look.HEARTH
 		else:
-			_shop_btn.text = "Shop" if short_act else "Decor Shop"
-			_shop_btn.add_theme_color_override("font_color", Look.INK)
-			_shop_btn.add_theme_color_override("font_hover_color", Look.INK)
-		_shop_btn.custom_minimum_size.x = 0.0
+			shop_txt = "Shop" if short_act else "Decor Shop"
+		if rail:
+			Look.set_button_icon_label(_shop_btn, shop_ic, shop_txt, false, 17, fs_btn, shop_col, Color.WHITE, 0.0, 8.0)
+			_shop_btn.custom_minimum_size.x = 0.0
+		else:
+			Look.clear_button_icon_label(_shop_btn)
+			_shop_btn.icon = shop_ic
+			_shop_btn.text = shop_txt
+			_shop_btn.add_theme_color_override("font_color", shop_col)
+			_shop_btn.add_theme_color_override("font_hover_color", shop_col)
+			_shop_btn.custom_minimum_size.x = 0.0
 	_refresh_tea_button()
 	if _upkeep_btn:
 		Look.apply_button_style(_upkeep_btn, true, action_compact)
@@ -662,14 +699,21 @@ func refresh() -> void:
 		_upkeep_btn.visible = burrow.has_upkeep(burrow.active_room)
 	if _more_btn:
 		Look.apply_button_style(_more_btn, false, true if portrait else action_compact)
-		_more_btn.icon = Look.ui_button_icon("icon_external", 14)
+		var ext_ic := Look.ui_button_icon("icon_external", 14)
 		if portrait and sz.x < 375.0:
+			Look.clear_button_icon_label(_more_btn)
+			_more_btn.icon = ext_ic
 			_more_btn.text = ""
 			_more_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			_more_btn.custom_minimum_size = Vector2(44.0, 44.0)
 			_more_btn.tooltip_text = "More Twinspear Games"
+		elif rail:
+			Look.set_button_icon_label(_more_btn, ext_ic, "Games", false, 14, fs_btn, Look.INK, Color.WHITE, 0.0, 8.0)
+			_more_btn.custom_minimum_size = Vector2(0.0, 44.0)
 		else:
+			Look.clear_button_icon_label(_more_btn)
 			_more_btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			_more_btn.icon = ext_ic
 			_more_btn.text = "Games" if short_act else "More Games"
 			_more_btn.custom_minimum_size = Vector2(0.0, 44.0)
 	if _play_btn:
@@ -700,17 +744,27 @@ func _refresh_tea_button() -> void:
 	var sec := ceili(cd)
 	_last_tea_sec = sec
 	var tea_coins := int(data.burrow.get("economy", {}).get("tea_coins", 25)) if data else 25
+	var tea_ic := Look.ui_button_icon("icon_tea", 18)
+	var tea_fs := Look.label_font_size(14 if (portrait or rail) else 15)
+	var tea_txt := ""
+	var tea_col := Look.INK
 	if sec <= 0:
 		Look.apply_button_style(_tea_btn, false, action_compact)
-		_tea_btn.icon = Look.ui_button_icon("icon_tea", 18)
-		_tea_btn.text = ("Tea +%d" % tea_coins) if short_tea else ("Serve Tea +%d" % tea_coins)
+		tea_txt = ("Tea +%d" % tea_coins) if short_tea else ("Serve Tea +%d" % tea_coins)
 		_tea_btn.tooltip_text = "Serve warm tea to earn +%d coins" % tea_coins
 	else:
 		Look.apply_locked_button_style(_tea_btn, action_compact)
-		_tea_btn.icon = Look.ui_button_icon("icon_tea", 18)
-		_tea_btn.text = ("Tea %ds" % sec) if short_tea else ("Tea (%ds)" % sec)
+		tea_txt = ("Tea %ds" % sec) if short_tea else ("Tea (%ds)" % sec)
+		tea_col = Color(Look.MUTED, 0.78)
 		_tea_btn.tooltip_text = "Kettle warming up (%ds left)" % sec
-	_tea_btn.add_theme_font_size_override("font_size", Look.label_font_size(14 if (portrait or rail) else 15))
+	if rail:
+		Look.set_button_icon_label(_tea_btn, tea_ic, tea_txt, false, 17, tea_fs, tea_col, Color.WHITE, 0.0, 8.0)
+		_tea_btn.custom_minimum_size.x = 0.0
+	else:
+		Look.clear_button_icon_label(_tea_btn)
+		_tea_btn.icon = tea_ic
+		_tea_btn.text = tea_txt
+		_tea_btn.add_theme_font_size_override("font_size", tea_fs)
 
 
 func _inspect_meter(key: String) -> void:

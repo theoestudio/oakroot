@@ -723,6 +723,11 @@ func _ui_flow_and_state() -> void:
 	var focus_sb := btn.get_theme_stylebox("focus")
 	check(focus_sb is StyleBoxFlat and (focus_sb as StyleBoxFlat).border_color == Look.HEARTH,
 		"buttons use warm gold HEARTH focus outline instead of engine blue")
+	var ic_tex := Look.ui_button_icon("icon_external", 14)
+	Look.set_button_icon_label(btn, ic_tex, "Follow Twinspear on Steam", true, 14, 15, Look.INK_DARK, Look.INK_DARK)
+	var row := btn.get_node_or_null("__IconLabel")
+	check(row != null and btn.text == "" and btn.custom_minimum_size.x >= 180.0,
+		"Look.set_button_icon_label mounts centered icon+label wrapper cleanly")
 	btn.free()
 
 	var gd := GameData.load_all()

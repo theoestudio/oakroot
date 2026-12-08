@@ -78,22 +78,38 @@ func _build_ui() -> void:
 	Look.apply_scrollbar_theme(scroll)
 	vbox.add_child(scroll)
 
+	var scroll_pad := MarginContainer.new()
+	scroll_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_pad.add_theme_constant_override("margin_right", 12)
+	scroll_pad.add_theme_constant_override("margin_bottom", 6)
+	scroll.add_child(scroll_pad)
+
 	_list_grid = GridContainer.new()
 	_list_grid.columns = 1
 	_list_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list_grid.add_theme_constant_override("h_separation", 10)
 	_list_grid.add_theme_constant_override("v_separation", 8)
-	scroll.add_child(_list_grid)
+	scroll_pad.add_child(_list_grid)
 
 	var footer := HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_child(footer)
 
 	var follow_btn := Button.new()
-	follow_btn.text = "Follow Twinspear on Steam"
-	follow_btn.icon = Look.ui_button_icon("icon_external", 15)
 	follow_btn.expand_icon = false
 	Look.apply_button_style(follow_btn, true)
+	Look.set_button_icon_label(
+		follow_btn,
+		Look.ui_button_icon("icon_external", 15),
+		"Follow Twinspear on Steam",
+		true,
+		15,
+		Look.label_font_size(15),
+		Look.INK_DARK,
+		Look.INK_DARK,
+		0.0,
+		14.0
+	)
 	follow_btn.pressed.connect(func() -> void: OS.shell_open(str(MoreGames.FOLLOW.url)))
 	footer.add_child(follow_btn)
 
@@ -146,11 +162,13 @@ func _rebuild_rows() -> void:
 	_last_stacked = stacked
 	_list_grid.columns = cols
 
+	var short_screen := Screen.view.y < 460.0
+	var card_sb := Look.make_modal_card_style(10.0 if short_screen else 12.0, 7.0 if short_screen else 10.0)
 	for g in _games:
 		var row := PanelContainer.new()
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		row.add_theme_stylebox_override("panel", Look.make_box_style(Look.PANEL, Look.PANEL_EDGE, 10, 1))
+		row.add_theme_stylebox_override("panel", card_sb)
 		_list_grid.add_child(row)
 
 		var t_lbl := Label.new()
@@ -168,16 +186,27 @@ func _rebuild_rows() -> void:
 		p_lbl.add_theme_font_size_override("font_size", 13 if stacked else 14)
 
 		var cta := Button.new()
-		cta.text = MoreGames.call_to_action(g)
-		cta.icon = Look.ui_button_icon("icon_external", 14)
+		var prim_cta := not bool(g.free)
 		cta.expand_icon = false
-		Look.apply_button_style(cta, not bool(g.free), stacked)
+		Look.apply_button_style(cta, prim_cta, stacked)
+		Look.set_button_icon_label(
+			cta,
+			Look.ui_button_icon("icon_external", 14),
+			MoreGames.call_to_action(g),
+			prim_cta,
+			14,
+			Look.label_font_size(14 if stacked else 15),
+			Look.INK_DARK if prim_cta else Look.INK,
+			Look.INK_DARK if prim_cta else Color.WHITE,
+			0.0 if stacked else 126.0,
+			10.0
+		)
 		var game_copy := g
 		cta.pressed.connect(func() -> void: OS.shell_open(MoreGames.link(game_copy, "menu")))
 
 		if stacked:
 			var cvbox := VBoxContainer.new()
-			cvbox.add_theme_constant_override("separation", 6)
+			cvbox.add_theme_constant_override("separation", 4 if short_screen else 6)
 			row.add_child(cvbox)
 			cvbox.add_child(t_lbl)
 			cvbox.add_child(p_lbl)
@@ -192,7 +221,6 @@ func _rebuild_rows() -> void:
 			hbox.add_child(info)
 			info.add_child(t_lbl)
 			info.add_child(p_lbl)
-			cta.custom_minimum_size.x = 126.0
 			hbox.add_child(cta)
 
 
@@ -218,7 +246,7 @@ func relayout() -> void:
 			ph = maxf(240.0, sz.y - 48.0 - Look.safe_bottom)
 		elif sz.x >= 720.0:
 			pw = minf(800.0, sz.x - 24.0)
-			ph = minf(560.0, sz.y - 24.0)
+			ph = minf(520.0, sz.y - 36.0)
 		else:
 			pw = maxf(280.0, sz.x - 16.0)
 			ph = maxf(220.0, sz.y - 24.0)

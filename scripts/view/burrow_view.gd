@@ -428,15 +428,22 @@ func _critter_screen_pos(cid: String, br: Rect2) -> Vector2:
 
 func _critter_head_top_pos(cid: String, br: Rect2) -> Vector2:
 	if _actor_nodes.has(cid):
-		var actor: Node2D = _actor_nodes[cid]
-		return actor.position + Vector2(0.0, -96.0 * actor.scale.y)
+		var actor: BurrowActor = _actor_nodes[cid] as BurrowActor
+		if actor and actor.rig and actor.rig.bones.has("head") and actor.rig.bones.has("torso"):
+			var torso_b: Bone2D = actor.rig.bones["torso"]
+			var head_b: Bone2D = actor.rig.bones["head"]
+			var head_y := (torso_b.position.y + head_b.position.y - 38.0) * actor.scale.y
+			return actor.position + Vector2(0.0, head_y)
+		if _actor_nodes[cid] is Node2D:
+			var nd: Node2D = _actor_nodes[cid]
+			return nd.position + Vector2(0.0, -96.0 * nd.scale.y)
 	return _critter_screen_pos(cid, br) + Vector2(0.0, -maxf(52.0, br.size.y * 0.11))
 
 
 func _draw() -> void:
 	var br := Look.burrow_rect
-	Shapes.rrect(self, br.grow(6.0), Look.BARK, 14.0)
-	Shapes.rrect_line(self, br.grow(6.0), Look.OUTLINE, 14.0, 3.0)
+	Shapes.rrect(self, br.grow(3.5), Look.BARK, 12.0)
+	Shapes.rrect_line(self, br.grow(4.5), Look.OUTLINE, 12.0, 2.0)
 
 	if not burrow or not data:
 		return
@@ -492,17 +499,21 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 			var bob := sin(ph) * 2.5
 			var pulse := 0.5 + 0.5 * sin(ph * 1.4)
 			var pos := sc + Vector2(0.0, bob)
-			Shapes.glow(ci, pos, 11.0 + 3.0 * pulse, Color(Look.HEARTH, 0.24 + 0.14 * pulse))
-			var star_r := 6.0 + 1.5 * pulse
+			Shapes.glow(ci, pos, 12.0 + 3.0 * pulse, Color(Look.HEARTH, 0.28 + 0.14 * pulse))
+			var star_r := 6.2 + 1.5 * pulse
+			var out_pts := PackedVector2Array()
 			var pts := PackedVector2Array()
 			for k in 8:
 				var ang := (float(k) / 8.0) * TAU
+				var out_rad := (star_r + 2.2) if k % 2 == 0 else (star_r * 0.34 + 1.8)
 				var rad := star_r if k % 2 == 0 else star_r * 0.34
+				out_pts.append(pos + Vector2(cos(ang), sin(ang)) * out_rad)
 				pts.append(pos + Vector2(cos(ang), sin(ang)) * rad)
-			Shapes.poly_around(ci, pos, pts, Color(1.0, 0.96, 0.78, 0.78 + 0.20 * pulse))
+			Shapes.poly_around(ci, pos, out_pts, Color(Look.OUTLINE, 0.88))
+			Shapes.poly_around(ci, pos, pts, Color(1.0, 0.94, 0.56, 0.96))
 
-	Shapes.rrect_line(ci, br.grow(3.5), Look.BARK, 13.0, 9.0)
-	Shapes.rrect_line(ci, br.grow(6.0), Look.OUTLINE, 14.0, 3.0)
+	Shapes.rrect_line(ci, br.grow(2.5), Look.BARK, 11.5, 4.5)
+	Shapes.rrect_line(ci, br.grow(4.5), Look.OUTLINE, 12.0, 2.0)
 
 	var pop_font := Look.font_bold()
 	for pop in _popups:
@@ -510,8 +521,10 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 		var pos: Vector2 = pop.pos + Vector2(0.0, -32.0 * t)
 		var col: Color = pop.color
 		col.a = 1.0 - t
+		var shadow_col := Color(Look.OUTLINE, col.a * 0.88)
 		var ptxt := str(pop.text)
 		var pw := maxf(96.0, pop_font.get_string_size(ptxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 16.0)
+		ci.draw_string(pop_font, pos + Vector2(-pw * 0.5 + 1.5, 1.5), ptxt, HORIZONTAL_ALIGNMENT_CENTER, pw, 18, shadow_col)
 		ci.draw_string(pop_font, pos + Vector2(-pw * 0.5, 0.0), ptxt, HORIZONTAL_ALIGNMENT_CENTER, pw, 18, col)
 
 
