@@ -13,6 +13,7 @@ signal changed
 const PREFS := "user://layout.json"
 const MODES := ["auto", "landscape", "portrait"]
 const LABELS := {auto = "Auto", landscape = "Landscape", portrait = "Portrait"}
+const SHORT_LABELS := {auto = "Auto", landscape = "Land", portrait = "Port"}
 
 var pref := "auto"
 var portrait := false
@@ -73,5 +74,9 @@ func next_pref() -> void:
 	apply()
 
 
+func short_label() -> String:
+	return SHORT_LABELS[pref]
+
+
 func label() -> String:
-	return "Layout: %s" % LABELS[pref]
+	return "View: %s" % SHORT_LABELS[pref]

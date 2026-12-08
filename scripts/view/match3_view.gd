@@ -51,7 +51,7 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	clip_contents = false
+	clip_contents = true
 	_rng.seed = 90421
 	_load_textures()
 	relayout()

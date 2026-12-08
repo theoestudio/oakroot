@@ -18,6 +18,7 @@ func _init() -> void:
 	_burrow()
 	_level_sim_and_autopilot()
 	_cutout_rig()
+	_responsive_layout()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -649,6 +650,34 @@ func _cutout_rig() -> void:
 	prop_front.free()
 	actor.free()
 	actor_b.free()
+
+
+func _responsive_layout() -> void:
+	Look.plan(Vector2(844, 390), false)
+	check(Look.is_short_landscape and Look.burrow_rail_mode and Look.match3_rail_mode,
+		"844x390 landscape enables burrow and match3 side rails")
+	check(Look.tile_size >= 44.0 and Look.burrow_rect.size.y >= 285.0,
+		"844x390 phone landscape hits >= 44px tiles (%.1f) and taller burrow (%.1f)" % [Look.tile_size, Look.burrow_rect.size.y])
+
+	Look.plan(Vector2(624, 390), false)
+	check(Look.is_short_landscape and Look.tile_size >= 44.0 and Look.burrow_rect.size.x >= 300.0,
+		"624x390 forced landscape keeps >= 44px tiles (%.1f) and clean burrow width (%.1f)" % [Look.tile_size, Look.burrow_rect.size.x])
+
+	Look.plan(Vector2(390, 844), true)
+	check(Look.is_portrait and not Look.match3_rail_mode and Look.tile_size >= 44.0 and Look.safe_bottom >= 16.0,
+		"390x844 portrait hits >= 44px tiles (%.1f) and safe bottom margin (%.1f)" % [Look.tile_size, Look.safe_bottom])
+
+	Look.plan(Vector2(360, 640), true)
+	check(Look.tile_size >= 44.0 and Look.burrow_rect.position.y >= Look.hud_rect.end.y + 100.0,
+		"360x640 minimum portrait preserves >= 44px tiles (%.1f) and room banner space" % Look.tile_size)
+
+	Look.plan(Vector2(996, 560), false)
+	check(not Look.is_short_landscape and not Look.match3_rail_mode and Look.tile_size >= 44.0,
+		"996x560 desktop layout uses top/bottom bars and >= 44px tiles (%.1f)" % Look.tile_size)
+	check(Look.label_font_size(14) < Look.label_font_size(16) and Look.label_font_size(16) < Look.label_font_size(18),
+		"desktop typography preserves distinct 14 < 16 < 18 steps (%d < %d < %d)" % [
+			Look.label_font_size(14), Look.label_font_size(16), Look.label_font_size(18)
+		])
 
 
 func _set_row_vals(b: MatchBoard, row: int, vals: Array) -> void:

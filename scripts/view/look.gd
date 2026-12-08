@@ -33,6 +33,8 @@ const METER_PANTRY := Color("6f8a5b")
 
 static var view_size := Vector2(1280, 720)
 static var is_portrait := false
+static var is_short_landscape := false
+static var safe_bottom := 0.0
 static var hud_height := 58.0
 static var bottom_height := 64.0
 static var scale_k := 1.0
@@ -42,11 +44,20 @@ static var stage_rect := Rect2(16, 70, 1248, 574)
 static var board_rect := Rect2(353, 70, 574, 574)
 static var tile_size := 82.0
 static var burrow_rect := Rect2(130, 70, 1020, 574)
+static var burrow_rail_mode := false
+static var burrow_rail_left := Rect2()
+static var burrow_rail_right := Rect2()
+static var match3_rail_mode := false
+static var match3_hud_rect := Rect2(0, 0, 1280, 58)
+static var match3_bottom_rect := Rect2(0, 674, 1280, 46)
+static var match3_rail_left := Rect2()
+static var match3_rail_right := Rect2()
 
 static var _font_regular: Font
 static var _font_bold: Font
 static var _theme: Theme
 static var _ui_icons: Dictionary = {}
+static var _btn_styles: Dictionary = {}
 
 
 static func font_regular() -> Font:
@@ -115,43 +126,134 @@ static func build_theme() -> Theme:
 static func plan(view: Vector2, portrait: bool) -> void:
 	view_size = view
 	is_portrait = portrait
-	hud_height = 96.0 if portrait else 58.0
-	bottom_height = 68.0 if portrait else 54.0
-	var pad := 12.0 if portrait else 10.0
+	is_short_landscape = (not portrait) and view.y < 500.0
+	safe_bottom = 20.0 if portrait else 0.0
+	scale_k = clampf(minf(view.x, view.y) / 560.0, 0.88, 1.04)
 
-	hud_rect = Rect2(Vector2.ZERO, Vector2(view.x, hud_height))
-	bottom_rect = Rect2(Vector2(0.0, view.y - bottom_height), Vector2(view.x, bottom_height))
-
-	var stage_w := maxf(200.0, view.x - pad * 2.0)
-	var stage_h := maxf(200.0, view.y - hud_height - bottom_height - pad * 2.0)
-	stage_rect = Rect2(Vector2(pad, hud_height + pad), Vector2(stage_w, stage_h))
-
-	var frame_k := 1.32
-	var side := maxf(180.0, minf((stage_w - 6.0) / frame_k, (stage_h - 6.0) / frame_k))
-	board_rect = Rect2(
-		Vector2(stage_rect.position.x + (stage_w - side) * 0.5, stage_rect.position.y + (stage_h - side) * 0.5),
-		Vector2(side, side)
-	)
-	tile_size = side / 7.0
-
-	# Keep exact 16:9 framing for room backdrops so furniture and critter coords never stretch.
 	var target_aspect := 16.0 / 9.0
-	var bw := stage_w
-	var bh := bw / target_aspect
-	if bh > stage_h:
-		bh = stage_h
-		bw = bh * target_aspect
-	var by := stage_rect.position.y + (stage_h - bh) * (0.42 if portrait else 0.5)
-	burrow_rect = Rect2(
-		Vector2(stage_rect.position.x + (stage_w - bw) * 0.5, by),
-		Vector2(bw, bh)
-	)
+	burrow_rail_mode = is_short_landscape
+	match3_rail_mode = is_short_landscape
 
-	scale_k = clampf(minf(view.x, view.y) / 720.0, 0.55, 1.45)
+	if portrait:
+		# Burrow portrait: 2-row top bar + room banner + 16:9 diorama + status card + safe-area bottom bar.
+		hud_height = 104.0
+		bottom_height = 60.0 + safe_bottom
+		hud_rect = Rect2(Vector2.ZERO, Vector2(view.x, hud_height))
+		bottom_rect = Rect2(Vector2(0.0, view.y - bottom_height), Vector2(view.x, bottom_height))
+		burrow_rail_left = Rect2()
+		burrow_rail_right = Rect2()
+
+		var pad := 8.0
+		var stage_w := maxf(200.0, view.x - pad * 2.0)
+		var stage_h := maxf(200.0, view.y - hud_height - bottom_height - pad * 2.0)
+		stage_rect = Rect2(Vector2(pad, hud_height + pad), Vector2(stage_w, stage_h))
+
+		var max_bh := maxf(140.0, stage_h - 230.0)
+		var bw := stage_w
+		var bh := bw / target_aspect
+		if bh > max_bh:
+			bh = max_bh
+			bw = bh * target_aspect
+		var min_by := hud_rect.end.y + 108.0
+		var max_by := maxf(min_by, bottom_rect.position.y - bh - 126.0)
+		var by := clampf(hud_rect.end.y + 114.0, min_by, max_by)
+		burrow_rect = Rect2(Vector2(stage_rect.position.x + (stage_w - bw) * 0.5, by), Vector2(bw, bh))
+
+		# Match-3 portrait: 2-row header (nav + moves/goals), large >=44px board, wrapped footer above safe area.
+		var m_hud_h := 114.0
+		var m_bot_h := 64.0 + safe_bottom
+		match3_hud_rect = Rect2(Vector2.ZERO, Vector2(view.x, m_hud_h))
+		match3_bottom_rect = Rect2(Vector2(0.0, view.y - m_bot_h), Vector2(view.x, m_bot_h))
+		match3_rail_left = Rect2()
+		match3_rail_right = Rect2()
+
+		var m_stage_h := maxf(200.0, match3_bottom_rect.position.y - match3_hud_rect.end.y - 16.0)
+		var side := maxf(180.0, minf(view.x - 42.0, (m_stage_h - 8.0) / 1.32))
+		board_rect = Rect2(
+			Vector2((view.x - side) * 0.5, match3_hud_rect.end.y + 8.0 + (m_stage_h - side) * 0.5),
+			Vector2(side, side)
+		)
+		tile_size = side / 7.0
+	elif is_short_landscape:
+		# Short phone landscape (e.g. 844x390 or forced 624x390): dock actions/HUD into side rails.
+		hud_height = 56.0
+		bottom_height = 0.0
+		hud_rect = Rect2(Vector2.ZERO, Vector2(view.x, hud_height))
+		bottom_rect = Rect2(Vector2(0.0, view.y), Vector2(view.x, 0.0))
+
+		var rail_w := clampf(view.x * 0.165, 114.0, 138.0)
+		var rail_top := hud_rect.end.y + 6.0
+		var rail_h := maxf(160.0, view.y - rail_top - 6.0)
+		burrow_rail_left = Rect2(6.0, rail_top, rail_w, rail_h)
+		burrow_rail_right = Rect2(view.x - rail_w - 6.0, rail_top, rail_w, rail_h)
+
+		var cx := rail_w + 14.0
+		var cw := maxf(200.0, view.x - (rail_w + 14.0) * 2.0)
+		var ch := maxf(160.0, rail_h - 8.0)
+		stage_rect = Rect2(cx, rail_top + 4.0, cw, ch)
+
+		var bw := cw
+		var bh := bw / target_aspect
+		if bh > ch:
+			bh = ch
+			bw = bh * target_aspect
+		burrow_rect = Rect2(
+			Vector2(cx + (cw - bw) * 0.5, stage_rect.position.y + (ch - bh) * 0.5),
+			Vector2(bw, bh)
+		)
+
+		match3_hud_rect = Rect2()
+		match3_bottom_rect = Rect2()
+		var m_lw := clampf(view.x * 0.21, 126.0, 178.0)
+		var m_rw := clampf(view.x * 0.20, 120.0, 168.0)
+		match3_rail_left = Rect2(8.0, 8.0, m_lw, maxf(180.0, view.y - 16.0))
+		match3_rail_right = Rect2(view.x - m_rw - 8.0, 8.0, m_rw, maxf(180.0, view.y - 16.0))
+
+		var mx := match3_rail_left.end.x + 8.0
+		var mw := maxf(200.0, match3_rail_right.position.x - mx - 8.0)
+		var side := maxf(180.0, minf(mw - 28.0, view.y - 44.0))
+		board_rect = Rect2(Vector2(mx + (mw - side) * 0.5, (view.y - side) * 0.5), Vector2(side, side))
+		tile_size = side / 7.0
+	else:
+		# Desktop & tall landscape.
+		hud_height = 62.0
+		bottom_height = 60.0
+		hud_rect = Rect2(Vector2.ZERO, Vector2(view.x, hud_height))
+		bottom_rect = Rect2(Vector2(0.0, view.y - bottom_height), Vector2(view.x, bottom_height))
+		burrow_rail_left = Rect2()
+		burrow_rail_right = Rect2()
+
+		var pad := 10.0
+		var stage_w := maxf(200.0, view.x - pad * 2.0)
+		var stage_h := maxf(200.0, view.y - hud_height - bottom_height - pad * 2.0)
+		stage_rect = Rect2(Vector2(pad, hud_height + pad), Vector2(stage_w, stage_h))
+
+		var bw := stage_w
+		var bh := bw / target_aspect
+		if bh > stage_h:
+			bh = stage_h
+			bw = bh * target_aspect
+		burrow_rect = Rect2(
+			Vector2(stage_rect.position.x + (stage_w - bw) * 0.5, stage_rect.position.y + (stage_h - bh) * 0.5),
+			Vector2(bw, bh)
+		)
+
+		match3_hud_rect = Rect2(Vector2.ZERO, Vector2(view.x, 62.0))
+		match3_bottom_rect = Rect2(Vector2(0.0, view.y - 46.0), Vector2(view.x, 46.0))
+		match3_rail_left = Rect2()
+		match3_rail_right = Rect2()
+
+		var m_stage_h := maxf(200.0, match3_bottom_rect.position.y - match3_hud_rect.end.y - 16.0)
+		var side := maxf(180.0, minf((stage_w - 6.0) / 1.32, (m_stage_h - 6.0) / 1.32))
+		board_rect = Rect2(
+			Vector2(pad + (stage_w - side) * 0.5, match3_hud_rect.end.y + 8.0 + (m_stage_h - side) * 0.5),
+			Vector2(side, side)
+		)
+		tile_size = side / 7.0
 
 
 static func label_font_size(base := 16) -> int:
-	return maxi(14, roundi(float(base) * clampf(scale_k, 0.88, 1.25)))
+	return maxi(12, roundi(float(base) * scale_k))
 
 
 static func make_wood_plaque(bg := Color("432b1d"), edge := Color("8b5d34"), radius := 10, border_w := 2) -> StyleBoxFlat:
@@ -205,24 +307,83 @@ static func make_box_style(bg: Color, border := PANEL_EDGE, radius := 10, border
 	return sb
 
 
-static func apply_button_style(btn: Button, primary := false) -> void:
-	var bg := BTN_PRIMARY if primary else Color("543726")
-	var hov := BTN_PRIMARY_HOVER if primary else Color("6b4630")
+static func _button_style_set(kind: String, compact: bool) -> Dictionary:
+	var key := "%s_%d" % [kind, 1 if compact else 0]
+	if _btn_styles.has(key):
+		return _btn_styles[key]
+
+	var pad_h := 6 if compact else 10
+	var set_dict: Dictionary = {}
+	match kind:
+		"prim":
+			var bg := BTN_PRIMARY
+			var hov := BTN_PRIMARY_HOVER
+			var edge := Color("593718")
+			set_dict = {
+				normal = make_wood_plaque(bg, edge, 10, 2),
+				hover = make_wood_plaque(hov, HEARTH, 10, 2),
+				pressed = make_wood_plaque(hov.darkened(0.14), HEARTH, 10, 2),
+				disabled = make_wood_plaque(Color(bg, 0.45), Color(edge, 0.42), 10, 1),
+			}
+		"lock":
+			set_dict = {
+				normal = make_wood_plaque(Color(Color("342117"), 0.78), Color(Color("6e4a2d"), 0.72), 10, 1),
+				hover = make_wood_plaque(Color(Color("452d1f"), 0.88), Color(Color("9a6a3d"), 0.85), 10, 1),
+				pressed = make_wood_plaque(Color(Color("2b1b12"), 0.90), HEARTH, 10, 1),
+				disabled = make_wood_plaque(Color(Color("342117"), 0.78), Color(Color("6e4a2d"), 0.72), 10, 1),
+			}
+		_:
+			var bg := Color("543726")
+			var hov := Color("6b4630")
+			var edge := Color("96663a")
+			set_dict = {
+				normal = make_wood_plaque(bg, edge, 10, 2),
+				hover = make_wood_plaque(hov, HEARTH, 10, 2),
+				pressed = make_wood_plaque(hov.darkened(0.14), HEARTH, 10, 2),
+				disabled = make_wood_plaque(Color(bg, 0.45), Color(edge, 0.42), 10, 1),
+			}
+
+	for sb_name: String in set_dict.keys():
+		var sb: StyleBoxFlat = set_dict[sb_name]
+		sb.content_margin_left = pad_h
+		sb.content_margin_right = pad_h
+		sb.content_margin_top = 6
+		sb.content_margin_bottom = 7
+
+	_btn_styles[key] = set_dict
+	return set_dict
+
+
+static func apply_button_style(btn: Button, primary := false, compact := false) -> void:
+	var set_dict := _button_style_set("prim" if primary else "sec", compact)
 	var fg := INK_DARK if primary else INK
-	var edge := Color("593718") if primary else Color("96663a")
-	var norm_sb := make_wood_plaque(bg, edge, 10, 2)
-	var hov_sb := make_wood_plaque(hov, HEARTH, 10, 2)
-	var press_sb := make_wood_plaque(hov.darkened(0.14), HEARTH, 10, 2)
-	var dis_sb := make_wood_plaque(Color(bg, 0.45), Color(edge, 0.42), 10, 1)
-	btn.add_theme_stylebox_override("normal", norm_sb)
-	btn.add_theme_stylebox_override("hover", hov_sb)
-	btn.add_theme_stylebox_override("pressed", press_sb)
-	btn.add_theme_stylebox_override("disabled", dis_sb)
+	for sb_name: String in ["normal", "hover", "pressed", "disabled"]:
+		btn.add_theme_stylebox_override(sb_name, set_dict[sb_name])
 	btn.add_theme_color_override("font_color", fg)
 	btn.add_theme_color_override("font_hover_color", fg)
 	btn.add_theme_color_override("font_pressed_color", fg)
 	btn.add_theme_color_override("font_disabled_color", Color(fg, 0.52))
+	btn.add_theme_color_override("icon_normal_color", Color.WHITE)
+	btn.add_theme_color_override("icon_hover_color", Color.WHITE)
+	btn.add_theme_color_override("icon_pressed_color", Color.WHITE)
 	btn.add_theme_font_override("font", font_bold())
 	btn.add_theme_font_size_override("font_size", label_font_size(15))
-	btn.custom_minimum_size.y = 42.0
+	btn.custom_minimum_size.y = 44.0
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+
+static func apply_locked_button_style(btn: Button, compact := false) -> void:
+	var set_dict := _button_style_set("lock", compact)
+	for sb_name: String in ["normal", "hover", "pressed", "disabled"]:
+		btn.add_theme_stylebox_override(sb_name, set_dict[sb_name])
+	btn.add_theme_color_override("font_color", Color(MUTED, 0.78))
+	btn.add_theme_color_override("font_hover_color", INK)
+	btn.add_theme_color_override("font_pressed_color", INK)
+	btn.add_theme_color_override("font_disabled_color", Color(MUTED, 0.55))
+	btn.add_theme_color_override("icon_normal_color", Color(1.0, 0.92, 0.72, 0.85))
+	btn.add_theme_color_override("icon_hover_color", HEARTH)
+	btn.add_theme_color_override("icon_pressed_color", HEARTH)
+	btn.add_theme_font_override("font", font_bold())
+	btn.add_theme_font_size_override("font_size", label_font_size(15))
+	btn.custom_minimum_size.y = 44.0
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER

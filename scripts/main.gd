@@ -104,6 +104,7 @@ func _mount_screens() -> void:
 	)
 	burrow_hud.shop_pressed.connect(open_shop)
 	burrow_hud.tea_pressed.connect(_on_tea_pressed)
+	burrow_hud.upkeep_pressed.connect(_on_upkeep_pressed)
 	burrow_hud.play_pressed.connect(resume_or_start_level)
 	burrow_hud.more_pressed.connect(open_more_games)
 
@@ -150,6 +151,15 @@ func _on_tea_pressed() -> void:
 		burrow_hud.refresh()
 	elif toast_banner:
 		toast_banner.show_toast("Kettle warming up (%ds)" % ceili(float(res.cooldown_left)))
+
+
+func _on_upkeep_pressed() -> void:
+	var res := burrow.do_upkeep(burrow.active_room)
+	if res.ok:
+		Sfx.play("coin")
+		burrow_view.trigger_upkeep_celebration(int(res.coins))
+		save_all()
+		burrow_hud.refresh()
 
 
 func _on_item_purchased(res: Dictionary) -> void:

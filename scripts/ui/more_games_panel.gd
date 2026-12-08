@@ -5,9 +5,12 @@ extends Control
 
 var _backdrop: ColorRect
 var _panel: PanelContainer
-var _list_box: VBoxContainer
+var _title_lbl: Label
+var _list_grid: GridContainer
 var _http: HTTPRequest
 var _games: Array[Dictionary] = []
+var _last_cols := 0
+var _last_stacked := false
 
 
 func _ready() -> void:
@@ -19,12 +22,26 @@ func _ready() -> void:
 	_fetch_live_feed()
 
 
+func _input(event: InputEvent) -> void:
+	if visible and event.is_action_pressed("ui_cancel"):
+		close()
+		get_viewport().set_input_as_handled()
+
+
 func _build_ui() -> void:
 	_backdrop = ColorRect.new()
 	_backdrop.color = Color(0.08, 0.04, 0.02, 0.76)
+	_backdrop.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			var mb: InputEventMouseButton = ev
+			if _panel and not _panel.get_rect().has_point(mb.position):
+				close()
+				accept_event()
+	)
 	add_child(_backdrop)
 
 	_panel = PanelContainer.new()
+	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_panel.add_theme_stylebox_override("panel", Look.make_wood_plaque(Look.BARK, Look.HEARTH, 14, 3))
 	_backdrop.add_child(_panel)
 
@@ -36,17 +53,19 @@ func _build_ui() -> void:
 	header.add_theme_constant_override("separation", 10)
 	vbox.add_child(header)
 
-	var title := Label.new()
-	title.text = "More from Twinspear"
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_override("font", Look.font_bold())
-	title.add_theme_color_override("font_color", Look.HEARTH)
-	title.add_theme_font_size_override("font_size", 18)
-	header.add_child(title)
+	_title_lbl = Label.new()
+	_title_lbl.text = "More from Twinspear"
+	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title_lbl.clip_text = true
+	_title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_title_lbl.add_theme_font_override("font", Look.font_bold())
+	_title_lbl.add_theme_color_override("font_color", Look.HEARTH)
+	_title_lbl.add_theme_font_size_override("font_size", 18)
+	header.add_child(_title_lbl)
 
 	var close_btn := Button.new()
 	close_btn.text = "Close"
-	Look.apply_button_style(close_btn, false)
+	Look.apply_button_style(close_btn, false, true)
 	close_btn.pressed.connect(close)
 	header.add_child(close_btn)
 
@@ -55,10 +74,12 @@ func _build_ui() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vbox.add_child(scroll)
 
-	_list_box = VBoxContainer.new()
-	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list_box.add_theme_constant_override("separation", 8)
-	scroll.add_child(_list_box)
+	_list_grid = GridContainer.new()
+	_list_grid.columns = 1
+	_list_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list_grid.add_theme_constant_override("h_separation", 10)
+	_list_grid.add_theme_constant_override("v_separation", 8)
+	scroll.add_child(_list_grid)
 
 	var footer := HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -88,6 +109,7 @@ func _fetch_live_feed() -> void:
 
 func open_panel() -> void:
 	visible = true
+	_rebuild_rows()
 	relayout()
 
 
@@ -95,46 +117,72 @@ func close() -> void:
 	visible = false
 
 
+func _layout_params() -> Dictionary:
+	var cols := 2 if (not Look.is_portrait and Screen.view.x >= 720.0) else 1
+	var stacked := Look.is_portrait or cols == 2
+	return {cols = cols, stacked = stacked}
+
+
 func _rebuild_rows() -> void:
-	if not _list_box:
+	if not _list_grid:
 		return
-	for ch in _list_box.get_children():
+	for ch in _list_grid.get_children():
+		_list_grid.remove_child(ch)
 		ch.queue_free()
+
+	var lp := _layout_params()
+	var cols := int(lp.cols)
+	var stacked := bool(lp.stacked)
+	_last_cols = cols
+	_last_stacked = stacked
+	_list_grid.columns = cols
 
 	for g in _games:
 		var row := PanelContainer.new()
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		row.add_theme_stylebox_override("panel", Look.make_box_style(Look.PANEL, Look.PANEL_EDGE, 10, 1))
-		_list_box.add_child(row)
-
-		var hbox := HBoxContainer.new()
-		hbox.add_theme_constant_override("separation", 10)
-		row.add_child(hbox)
-
-		var info := VBoxContainer.new()
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		hbox.add_child(info)
+		_list_grid.add_child(row)
 
 		var t_lbl := Label.new()
 		t_lbl.text = str(g.title)
 		t_lbl.add_theme_font_override("font", Look.font_bold())
 		t_lbl.add_theme_color_override("font_color", Look.INK)
 		t_lbl.add_theme_font_size_override("font_size", Look.label_font_size(15))
-		info.add_child(t_lbl)
 
 		var p_lbl := Label.new()
 		p_lbl.text = str(g.pitch)
 		p_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		p_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		p_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		p_lbl.add_theme_color_override("font_color", Look.MUTED)
-		p_lbl.add_theme_font_size_override("font_size", 14)
-		info.add_child(p_lbl)
+		p_lbl.add_theme_font_size_override("font_size", 13 if stacked else 14)
 
 		var cta := Button.new()
 		cta.text = MoreGames.call_to_action(g)
-		Look.apply_button_style(cta, not bool(g.free))
+		Look.apply_button_style(cta, not bool(g.free), stacked)
 		var game_copy := g
 		cta.pressed.connect(func() -> void: OS.shell_open(MoreGames.link(game_copy, "menu")))
-		cta.custom_minimum_size.x = 126.0
-		hbox.add_child(cta)
+
+		if stacked:
+			var cvbox := VBoxContainer.new()
+			cvbox.add_theme_constant_override("separation", 6)
+			row.add_child(cvbox)
+			cvbox.add_child(t_lbl)
+			cvbox.add_child(p_lbl)
+			cta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cvbox.add_child(cta)
+		else:
+			var hbox := HBoxContainer.new()
+			hbox.add_theme_constant_override("separation", 10)
+			row.add_child(hbox)
+			var info := VBoxContainer.new()
+			info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			hbox.add_child(info)
+			info.add_child(t_lbl)
+			info.add_child(p_lbl)
+			cta.custom_minimum_size.x = 126.0
+			hbox.add_child(cta)
 
 
 func relayout() -> void:
@@ -144,8 +192,27 @@ func relayout() -> void:
 	if _backdrop:
 		_backdrop.position = Vector2.ZERO
 		_backdrop.size = sz
+
+	var lp := _layout_params()
+	var cols := int(lp.cols)
+	var stacked := bool(lp.stacked)
+	if visible and (cols != _last_cols or stacked != _last_stacked):
+		_rebuild_rows()
+
 	if _panel:
-		var pw := minf(640.0, sz.x - 24.0)
-		var ph := minf(560.0, sz.y - 40.0)
+		var pw := 0.0
+		var ph := 0.0
+		if Look.is_portrait:
+			pw = minf(440.0, sz.x - 20.0)
+			ph = maxf(240.0, sz.y - 48.0 - Look.safe_bottom)
+		elif sz.x >= 720.0:
+			pw = minf(800.0, sz.x - 24.0)
+			ph = minf(560.0, sz.y - 24.0)
+		else:
+			pw = maxf(280.0, sz.x - 16.0)
+			ph = maxf(220.0, sz.y - 24.0)
+		_panel.custom_minimum_size = Vector2(pw, 0.0)
 		_panel.size = Vector2(pw, ph)
-		_panel.position = Vector2((sz.x - pw) * 0.5, (sz.y - ph) * 0.5)
+		_panel.position = Vector2((sz.x - pw) * 0.5, (sz.y - Look.safe_bottom - ph) * 0.5)
+	if _title_lbl:
+		_title_lbl.add_theme_font_size_override("font_size", 16 if Look.is_portrait else 18)

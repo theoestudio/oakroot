@@ -336,16 +336,6 @@ func _gui_input(event: InputEvent) -> void:
 		if not br.has_point(mb.position):
 			return
 		var rid := burrow.active_room
-		if burrow.has_upkeep(rid):
-			var up_rect := _upkeep_rect(br)
-			if up_rect.has_point(mb.position):
-				var ures := burrow.do_upkeep(rid)
-				if ures.ok:
-					add_popup(up_rect.get_center(), "+%d Tidy!" % int(ures.coins), Look.HEARTH)
-					Sfx.play("coin")
-					burrow_changed.emit()
-					accept_event()
-					return
 
 		# Check critters in room.
 		for cid in burrow.unlocked_critters(rid):
@@ -400,6 +390,12 @@ func celebrate_decor(iid: String, item_name := "") -> void:
 	add_popup(pt + Vector2(0.0, -34.0), item_name if item_name != "" else "Placed!", Look.HEARTH)
 
 
+func trigger_upkeep_celebration(coins_earned: int) -> void:
+	var c := Look.burrow_rect.get_center()
+	add_popup(c + Vector2(0.0, -12.0), "+%d Tidy!" % coins_earned, Look.HEARTH)
+	add_hearts(c + Vector2(0.0, 10.0), 4)
+
+
 func add_popup(pos: Vector2, text: String, col := Look.HEARTH) -> void:
 	_popups.append({pos = pos, text = text, color = col, age = 0.0, duration = 1.1})
 	if _front_layer:
@@ -426,10 +422,6 @@ func _critter_screen_pos(cid: String, br: Rect2) -> Vector2:
 		return actor.position + Vector2(0.0, -34.0 * actor.scale.y)
 	var st: Dictionary = _critter_pos.get(cid, {x = 0.5, y = 0.8})
 	return br.position + Vector2(float(st.x) * br.size.x, float(st.y) * br.size.y)
-
-
-func _upkeep_rect(br: Rect2) -> Rect2:
-	return Rect2(br.position + Vector2(br.size.x - 146.0, br.size.y - 54.0), Vector2(134.0, 42.0))
 
 
 func _draw() -> void:
@@ -482,13 +474,6 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 	var rinfo: Dictionary = data.room_slots.get("rooms", {}).get(rid, {})
 
 	BurrowLight.draw_room_atmosphere(ci, rid, rinfo, br, burrow, _clock_t, _hearts)
-
-	if burrow.has_upkeep(rid):
-		var ur := _upkeep_rect(br)
-		Shapes.rrect(ci, ur, Look.PANEL, 10.0)
-		Shapes.rrect_line(ci, ur, Look.HEARTH, 10.0, 2.0)
-		var font := Look.font_bold()
-		ci.draw_string(font, ur.position + Vector2(12.0, 27.0), "Tidy Up +35", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Look.HEARTH)
 
 	var pop_font := Look.font_bold()
 	for pop in _popups:

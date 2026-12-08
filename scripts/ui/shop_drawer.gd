@@ -14,9 +14,12 @@ var _panel: PanelContainer
 var _title_lbl: Label
 var _coin_icon: TextureRect
 var _coins_lbl: Label
-var _list_box: VBoxContainer
+var _scroll: ScrollContainer
+var _list_grid: GridContainer
 var _close_btn: Button
 var _thumbs: Dictionary = {}
+var _last_cols := 0
+var _last_compact := false
 
 
 func _ready() -> void:
@@ -25,12 +28,26 @@ func _ready() -> void:
 	relayout()
 
 
+func _input(event: InputEvent) -> void:
+	if visible and event.is_action_pressed("ui_cancel"):
+		close()
+		get_viewport().set_input_as_handled()
+
+
 func _build_ui() -> void:
 	_backdrop = ColorRect.new()
 	_backdrop.color = Color(0.08, 0.04, 0.02, 0.72)
+	_backdrop.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			var mb: InputEventMouseButton = ev
+			if _panel and not _panel.get_rect().has_point(mb.position):
+				close()
+				accept_event()
+	)
 	add_child(_backdrop)
 
 	_panel = PanelContainer.new()
+	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_panel.add_theme_stylebox_override("panel", Look.make_wood_plaque(Look.BARK, Look.HEARTH, 14, 3))
 	_backdrop.add_child(_panel)
 
@@ -48,7 +65,7 @@ func _build_ui() -> void:
 	_title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title_lbl.add_theme_font_override("font", Look.font_bold())
 	_title_lbl.add_theme_color_override("font_color", Look.HEARTH)
-	_title_lbl.add_theme_font_size_override("font_size", 16 if Screen.portrait else 18)
+	_title_lbl.add_theme_font_size_override("font_size", 16 if Look.is_portrait else 18)
 	header.add_child(_title_lbl)
 
 	var coin_plaque := PanelContainer.new()
@@ -73,19 +90,21 @@ func _build_ui() -> void:
 
 	_close_btn = Button.new()
 	_close_btn.text = "Close"
-	Look.apply_button_style(_close_btn, false)
+	Look.apply_button_style(_close_btn, false, true)
 	_close_btn.pressed.connect(close)
 	header.add_child(_close_btn)
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	vbox.add_child(scroll)
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(_scroll)
 
-	_list_box = VBoxContainer.new()
-	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list_box.add_theme_constant_override("separation", 8)
-	scroll.add_child(_list_box)
+	_list_grid = GridContainer.new()
+	_list_grid.columns = 1
+	_list_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list_grid.add_theme_constant_override("h_separation", 10)
+	_list_grid.add_theme_constant_override("v_separation", 8)
+	_scroll.add_child(_list_grid)
 
 
 func bind(p_data: GameData, p_burrow: Burrow) -> void:
@@ -105,14 +124,16 @@ func close() -> void:
 	closed.emit()
 
 
+func _layout_params() -> Dictionary:
+	var cols := 2 if (not Look.is_portrait and Screen.view.x >= 720.0) else 1
+	var compact := Look.is_portrait or Screen.view.y < 460.0 or cols == 2
+	return {cols = cols, compact = compact}
+
+
 func _rebuild_rows() -> void:
-	if not burrow or not data:
+	if not burrow or not data or not _list_grid:
 		return
-	var rname := room_id
-	for r: Dictionary in data.burrow.get("rooms", []):
-		if str(r.id) == room_id:
-			rname = str(r.name)
-			break
+	var rname := burrow.room_name(room_id)
 	_title_lbl.text = "%s Decor" % rname
 	var c_tex := Look.ui_icon("coin")
 	var btn_coin := Look.ui_button_icon("coin", 16)
@@ -121,25 +142,39 @@ func _rebuild_rows() -> void:
 		_coin_icon.visible = c_tex != null
 	_coins_lbl.text = "%d" % burrow.coins if c_tex != null else "Coins: %d" % burrow.coins
 
-	for ch in _list_box.get_children():
+	for ch in _list_grid.get_children():
+		_list_grid.remove_child(ch)
 		ch.queue_free()
 
-	var compact := Screen.portrait
+	var lp := _layout_params()
+	var cols := int(lp.cols)
+	var compact := bool(lp.compact)
+	_last_cols = cols
+	_last_compact = compact
+	_list_grid.columns = cols
+
+	var thumb_sb := Look.make_parchment_plaque(8)
+	thumb_sb.content_margin_left = 4
+	thumb_sb.content_margin_right = 4
+	thumb_sb.content_margin_top = 4
+	thumb_sb.content_margin_bottom = 4
+
 	for item in burrow.room_items(room_id):
 		var iid := str(item.id)
 		var row := PanelContainer.new()
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_theme_stylebox_override("panel", Look.make_wood_plaque(Color("3b2417"), Color("78502e"), 10, 1))
-		_list_box.add_child(row)
+		_list_grid.add_child(row)
 
 		var hbox := HBoxContainer.new()
 		hbox.add_theme_constant_override("separation", 8 if compact else 10)
 		row.add_child(hbox)
 
-		var thumb_sz := 40.0 if compact else 52.0
+		var thumb_sz := 42.0 if compact else 52.0
 		var thumb_box := PanelContainer.new()
-		thumb_box.add_theme_stylebox_override("panel", Look.make_parchment_plaque(8))
-		thumb_box.custom_minimum_size = Vector2(thumb_sz + 8.0, thumb_sz + 8.0)
+		thumb_box.add_theme_stylebox_override("panel", thumb_sb)
+		thumb_box.custom_minimum_size = Vector2(thumb_sz + 12.0, thumb_sz + 12.0)
+		thumb_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		hbox.add_child(thumb_box)
 
 		var tex := _thumb_for(iid)
@@ -158,6 +193,7 @@ func _rebuild_rows() -> void:
 
 		var info := VBoxContainer.new()
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		info.add_theme_constant_override("separation", 3)
 		hbox.add_child(info)
 
@@ -171,7 +207,7 @@ func _rebuild_rows() -> void:
 		info.add_child(name_lbl)
 
 		var stats_row := HBoxContainer.new()
-		stats_row.add_theme_constant_override("separation", 8 if compact else 12)
+		stats_row.add_theme_constant_override("separation", 6 if compact else 12)
 		info.add_child(stats_row)
 		for st in [
 			["comfort", "icon_comfort", Look.METER_COMFORT, int(item.comfort)],
@@ -189,7 +225,7 @@ func _rebuild_rows() -> void:
 				si.texture = st_tex
 				si.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 				si.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-				si.custom_minimum_size = Vector2(15, 15)
+				si.custom_minimum_size = Vector2(14, 14)
 				chip.add_child(si)
 			else:
 				var dot := ColorRect.new()
@@ -211,15 +247,15 @@ func _rebuild_rows() -> void:
 		if owned:
 			buy_btn.text = "Owned"
 			buy_btn.disabled = true
-			Look.apply_button_style(buy_btn, false)
+			Look.apply_button_style(buy_btn, false, compact)
 		else:
 			buy_btn.text = "%d" % int(item.cost) if btn_coin != null else "Buy %d" % int(item.cost)
 			if btn_coin != null:
 				buy_btn.icon = btn_coin
 			buy_btn.disabled = not can
-			Look.apply_button_style(buy_btn, can)
+			Look.apply_button_style(buy_btn, can, compact)
 			buy_btn.pressed.connect(func() -> void: _on_buy(iid))
-		buy_btn.custom_minimum_size.x = 76.0 if compact else 104.0
+		buy_btn.custom_minimum_size.x = 76.0 if compact else 96.0
 		hbox.add_child(buy_btn)
 
 
@@ -250,11 +286,34 @@ func relayout() -> void:
 	if _backdrop:
 		_backdrop.position = Vector2.ZERO
 		_backdrop.size = sz
+
+	var lp := _layout_params()
+	var cols := int(lp.cols)
+	var compact := bool(lp.compact)
+	if visible and (cols != _last_cols or compact != _last_compact):
+		_rebuild_rows()
+
 	if _panel:
-		var pw := minf(580.0, sz.x - 16.0)
-		var ph := minf(520.0, sz.y - 40.0)
+		var pw := 0.0
+		var max_ph := 0.0
+		if Look.is_portrait:
+			pw = minf(440.0, sz.x - 16.0)
+			max_ph = maxf(240.0, sz.y - 48.0 - Look.safe_bottom)
+		elif sz.x >= 720.0:
+			pw = minf(800.0, sz.x - 24.0)
+			max_ph = minf(520.0, sz.y - 24.0)
+		else:
+			pw = maxf(280.0, sz.x - 16.0)
+			max_ph = maxf(220.0, sz.y - 24.0)
+		var grid_h := _list_grid.get_combined_minimum_size().y if _list_grid else 0.0
+		var overhead := 96.0
+		var want_scroll_h := clampf(grid_h + 6.0, 120.0, maxf(120.0, max_ph - overhead))
+		if _scroll:
+			_scroll.custom_minimum_size.y = want_scroll_h
 		_panel.custom_minimum_size = Vector2(pw, 0.0)
+		_panel.reset_size()
+		var ph := clampf(maxf(_panel.get_combined_minimum_size().y, want_scroll_h + overhead), 180.0, max_ph)
 		_panel.size = Vector2(pw, ph)
-		_panel.position = Vector2((sz.x - pw) * 0.5, (sz.y - ph) * 0.5)
+		_panel.position = Vector2((sz.x - pw) * 0.5, (sz.y - Look.safe_bottom - ph) * 0.5)
 	if _title_lbl:
-		_title_lbl.add_theme_font_size_override("font_size", 15 if Screen.portrait else 18)
+		_title_lbl.add_theme_font_size_override("font_size", 15 if Look.is_portrait else 18)

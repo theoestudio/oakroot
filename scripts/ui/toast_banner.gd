@@ -53,7 +53,6 @@ func _build_ui() -> void:
 
 	_action_btn = Button.new()
 	Look.apply_button_style(_action_btn, true)
-	_action_btn.custom_minimum_size.y = 40.0
 	_action_btn.pressed.connect(func() -> void:
 		var aid := _pending_action_id
 		hide_banner()
@@ -65,7 +64,6 @@ func _build_ui() -> void:
 	_dismiss_btn = Button.new()
 	_dismiss_btn.text = "Later"
 	Look.apply_button_style(_dismiss_btn, false)
-	_dismiss_btn.custom_minimum_size.y = 40.0
 	_dismiss_btn.pressed.connect(hide_banner)
 	_action_row.add_child(_dismiss_btn)
 
