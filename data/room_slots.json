@@ -28,18 +28,18 @@
       "tea_spot": [0.50, 0.80],
       "anchors": [
         { "id": "lib_chair", "x": 0.680, "y": 0.762, "facing": -1, "tag": "hearth_chair", "state": "sit_read" },
-        { "id": "lib_left_bay", "x": 0.47, "y": 0.76, "tag": "pantry_shelf", "state": "idle" },
-        { "id": "lib_globe", "x": 0.39, "y": 0.775, "facing": -1, "tag": "tea_table", "state": "idle" },
-        { "id": "lib_runner", "x": 0.51, "y": 0.825, "tag": "floor_rug", "state": "idle" },
-        { "id": "lib_window", "x": 0.57, "y": 0.765, "tag": "window_seat", "state": "idle" }
+        { "id": "lib_left_bay", "x": 0.470, "y": 0.782, "tag": "pantry_shelf", "state": "idle" },
+        { "id": "lib_globe", "x": 0.390, "y": 0.778, "facing": -1, "tag": "tea_table", "state": "idle" },
+        { "id": "lib_runner", "x": 0.510, "y": 0.828, "tag": "floor_rug", "state": "idle" },
+        { "id": "lib_window", "x": 0.570, "y": 0.770, "tag": "window_seat", "state": "idle" }
       ],
       "slots": {
         "library_chair": { "x": 0.682, "y": 0.70, "w": 0.148, "sort_y": 0.735, "front_id": "library_chair_front", "front_y_off": 0.0, "front_sort_y": 0.795, "shadow": "floor" },
-        "library_bookcase": { "x": 0.355, "y": 0.56, "w": 0.165, "z": 2, "shadow": "floor" },
+        "library_bookcase": { "x": 0.354, "y": 0.5744, "w": 0.150, "z": 2, "shadow": "floor", "shadow_y_off": 0.492, "shadow_rx_scale": 0.51, "shadow_ry_scale": 0.075, "shadow_alpha": 0.52 },
         "library_lamp": { "x": 0.750, "y": 0.648, "w": 0.068, "z": 2, "shadow": "floor" },
         "library_globe": { "x": 0.288, "y": 0.735, "w": 0.082, "sort_y": 0.788, "shadow": "floor" },
-        "library_runner": { "x": 0.50, "y": 0.815, "w": 0.28, "z": 1, "shadow": "none" },
-        "library_ladder": { "x": 0.448, "y": 0.588, "w": 0.066, "z": 3, "shadow": "none" }
+        "library_runner": { "x": 0.505, "y": 0.828, "w": 0.285, "z": 1, "shadow": "rug" },
+        "library_ladder": { "x": 0.451, "y": 0.6236, "w": 0.072, "z": 3, "shadow": "floor", "shadow_x_off": 0.195, "shadow_y_off": 0.492, "shadow_rx_scale": 0.32, "shadow_ry_scale": 0.075, "shadow_alpha": 0.44 }
       }
     },
     "cellar_pantry": {

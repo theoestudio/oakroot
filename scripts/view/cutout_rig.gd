@@ -387,7 +387,7 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 			_pose_bone("tail", Vector2.ZERO, 8.0 + sway * 6.0)
 			_pose_bone("arm_back", Vector2(1.5, 1.5), -10.0)
 			_pose_bone("arm_front", Vector2(2.0, 2.5), -11.0 + sway * 2.0)
-			_pose_bone("prop", Vector2(3.0, 4.0), 8.0)
+			_pose_bone("prop", Vector2(0.0, 1.0), 6.0)
 			_pose_bone("foot_l", Vector2(3.5, -3.5), -22.0)
 			_pose_bone("foot_r", Vector2(5.0, -3.0), -18.0)
 			squash = 0.03
