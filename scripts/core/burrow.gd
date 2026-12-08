@@ -201,8 +201,11 @@ func buy(item_id: String) -> Dictionary:
 			newly_unlocked_rooms = [],
 			newly_unlocked_critters = [],
 			stars = 0,
+			star_gained = false,
 		}
 	var item: Dictionary = _decor_by_id[item_id]
+	var room_id := str(item.get("room", ""))
+	var prev_stars := int(room_meters(room_id).stars)
 	coins -= int(item.get("cost", 0))
 	owned_decor.append(item_id)
 	var prev_rooms := unlocked_rooms.duplicate()
@@ -218,14 +221,15 @@ func buy(item_id: String) -> Dictionary:
 		if not cid in prev_critters:
 			new_critters.append(cid)
 
-	var room_id := str(item.get("room", ""))
+	var new_stars := int(room_meters(room_id).stars)
 	return {
 		ok = true,
 		reason = "",
 		item = item,
 		newly_unlocked_rooms = new_rooms,
 		newly_unlocked_critters = new_critters,
-		stars = int(room_meters(room_id).stars),
+		stars = new_stars,
+		star_gained = new_stars > prev_stars,
 	}
 
 

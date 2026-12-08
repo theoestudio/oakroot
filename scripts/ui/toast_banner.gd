@@ -12,6 +12,8 @@ var _dismiss_btn: Button
 
 var _timer := 0.0
 var _pending_action_id := ""
+var _anchor_mode := "burrow"  # "burrow" | "match3" | "modal"
+var _queued_toast: Dictionary = {}
 
 
 func _ready() -> void:
@@ -68,8 +70,25 @@ func _build_ui() -> void:
 	_action_row.add_child(_dismiss_btn)
 
 
+func set_anchor_mode(p_mode: String) -> void:
+	if _anchor_mode == p_mode:
+		return
+	_anchor_mode = p_mode
+	if visible:
+		relayout()
+
+
+func has_active_unlock() -> bool:
+	return visible and _pending_action_id != ""
+
+
 func show_toast(msg: String, duration := 3.2) -> void:
+	if has_active_unlock():
+		_queued_toast = {msg = msg, duration = duration}
+		return
 	_pending_action_id = ""
+	if _panel:
+		_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if _action_row:
 		_action_row.visible = false
 	if _lbl:
@@ -81,7 +100,10 @@ func show_toast(msg: String, duration := 3.2) -> void:
 
 
 func show_unlock(msg: String, action_label: String, action_id: String, duration := 6.5) -> void:
+	_queued_toast.clear()
 	_pending_action_id = action_id
+	if _panel:
+		_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	if _lbl:
 		_lbl.text = msg
 	if _action_btn:
@@ -95,9 +117,25 @@ func show_unlock(msg: String, action_label: String, action_id: String, duration 
 
 
 func hide_banner() -> void:
+	var was_action := _pending_action_id != ""
 	_timer = 0.0
 	_pending_action_id = ""
 	visible = false
+	if _panel:
+		_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if was_action and not _queued_toast.is_empty():
+		var q := _queued_toast
+		_queued_toast.clear()
+		show_toast(str(q.get("msg", "")), float(q.get("duration", 3.0)))
+
+
+func hide_all_clear_queue() -> void:
+	_queued_toast.clear()
+	_timer = 0.0
+	_pending_action_id = ""
+	visible = false
+	if _panel:
+		_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 func _process(delta: float) -> void:
@@ -113,7 +151,8 @@ func relayout() -> void:
 	size = sz
 	if not _panel or not _lbl:
 		return
-	var tw := minf(440.0, sz.x - 24.0)
+	var max_tw := 320.0 if (_anchor_mode == "match3" and Look.match3_rail_mode) else 440.0
+	var tw := minf(max_tw, sz.x - 24.0)
 	var inner_w := maxf(120.0, tw - 32.0)
 	var fs := 15 if Look.is_portrait else 16
 	_lbl.add_theme_font_size_override("font_size", fs)
@@ -126,4 +165,15 @@ func relayout() -> void:
 	_panel.reset_size()
 	var mh := maxf(46.0, _panel.get_combined_minimum_size().y)
 	_panel.size = Vector2(tw, mh)
-	_panel.position = Vector2((sz.x - tw) * 0.5, Look.hud_rect.end.y + 10.0)
+
+	var y := Look.hud_rect.end.y + 10.0
+	if _anchor_mode == "modal":
+		y = 8.0
+	elif _anchor_mode == "match3":
+		if Look.match3_rail_mode:
+			y = 8.0
+		else:
+			y = Look.match3_hud_rect.end.y + 8.0
+	elif Look.is_portrait:
+		y = maxf(Look.hud_rect.end.y + 8.0, Look.bottom_rect.position.y - mh - 10.0)
+	_panel.position = Vector2((sz.x - tw) * 0.5, y)

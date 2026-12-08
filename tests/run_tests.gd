@@ -717,6 +717,11 @@ func _ui_flow_and_state() -> void:
 
 	var gd := GameData.load_all()
 	var b := Burrow.create(gd.burrow)
+	b.coins = 500
+	var bres1 := b.buy("kitchen_hearth")
+	var bres2 := b.buy("kitchen_table")
+	check(bool(bres1.get("ok", false)) and not bool(bres1.get("star_gained", true)) and bool(bres2.get("star_gained", false)) and int(bres2.get("stars", 0)) == 1,
+		"Burrow.buy reports star_gained when crossing a room star threshold")
 	var prev_coins := b.coins
 	var r1 := b.record_level_win(1, 3)
 	check(b.coins == prev_coins + int(r1.coins_earned) and b.current_level == 2,

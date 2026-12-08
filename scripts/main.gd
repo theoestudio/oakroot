@@ -167,16 +167,20 @@ func _mount_screens() -> void:
 	_overlay_root.add_child(shop_drawer)
 	shop_drawer.bind(data, burrow)
 	shop_drawer.item_purchased.connect(_on_item_purchased)
+	shop_drawer.closed.connect(_sync_toast_anchor)
 	shop_drawer.purchase_blocked.connect(func(msg: String) -> void:
 		if toast_banner:
+			_sync_toast_anchor()
 			toast_banner.show_toast(msg, 2.4)
 	)
 
 	more_games_panel = MoreGamesPanel.new()
+	more_games_panel.closed.connect(_sync_toast_anchor)
 	_overlay_root.add_child(more_games_panel)
 
 	settings_panel = SettingsPanel.new()
 	_overlay_root.add_child(settings_panel)
+	settings_panel.closed.connect(_sync_toast_anchor)
 	settings_panel.restart_pressed.connect(func() -> void:
 		if level_sim and (level_sim.won or level_sim.lost):
 			return
@@ -225,13 +229,28 @@ func _on_item_purchased(res: Dictionary) -> void:
 	burrow_view.refresh()
 	burrow_hud.refresh()
 	burrow_view.celebrate_decor(str(res.item.get("id", "")), str(res.item.get("name", "")))
+	_sync_toast_anchor()
 	var new_rooms: Array = res.get("newly_unlocked_rooms", [])
+	var new_critters: Array = res.get("newly_unlocked_critters", [])
+	var star_gained := bool(res.get("star_gained", false))
 	if not new_rooms.is_empty() and toast_banner:
 		var rid := str(new_rooms[0])
 		var rname := burrow.room_name(rid)
 		var short_name := str(BurrowHud.ROOM_SHORT.get(rid, rname))
 		Sfx.play("win")
 		toast_banner.show_unlock("New burrow room unlocked: %s!" % rname, "Visit %s" % short_name, rid)
+	elif (star_gained or not new_critters.is_empty()) and toast_banner:
+		Sfx.play("win")
+		var rname_now := burrow.room_name(burrow.active_room)
+		var msg := "Star %d/3 earned in %s!" % [int(res.get("stars", 1)), rname_now]
+		if not new_critters.is_empty():
+			var cnames: Array[String] = []
+			for cid: Variant in new_critters:
+				for cdef: Dictionary in data.burrow.get("critters", []):
+					if str(cdef.get("id", "")) == str(cid):
+						cnames.append(str(cdef.get("name", cid)))
+			msg = "%s moved into %s!" % [", ".join(cnames), rname_now] if not star_gained else "%s %s moved in!" % [msg, ", ".join(cnames)]
+		toast_banner.show_toast(msg, 3.6)
 
 
 func _on_screen_changed() -> void:
@@ -260,8 +279,23 @@ func _on_screen_changed() -> void:
 		more_games_panel.relayout()
 	if settings_panel:
 		settings_panel.relayout()
+	_sync_toast_anchor()
 	if toast_banner:
 		toast_banner.relayout()
+
+
+func _sync_toast_anchor() -> void:
+	if not toast_banner:
+		return
+	var modal_open := (shop_drawer != null and shop_drawer.visible) \
+		or (settings_panel != null and settings_panel.visible) \
+		or (more_games_panel != null and more_games_panel.visible)
+	if modal_open:
+		toast_banner.set_anchor_mode("modal")
+	elif mode == "match3":
+		toast_banner.set_anchor_mode("match3")
+	else:
+		toast_banner.set_anchor_mode("burrow")
 
 
 func show_burrow() -> void:
@@ -272,7 +306,8 @@ func show_burrow() -> void:
 	_burrow_root.visible = true
 	_match3_root.visible = false
 	if toast_banner:
-		toast_banner.hide_banner()
+		toast_banner.hide_all_clear_queue()
+	_sync_toast_anchor()
 	if burrow_view:
 		burrow_view.refresh()
 	if burrow_hud:
@@ -305,7 +340,8 @@ func _enter_match3(sim: LevelSim) -> void:
 	_match3_root.visible = true
 	_close_all_overlays()
 	if toast_banner:
-		toast_banner.hide_banner()
+		toast_banner.hide_all_clear_queue()
+	_sync_toast_anchor()
 	if match3_view:
 		match3_view.bind_sim(level_sim)
 	if match3_hud:
@@ -359,18 +395,21 @@ func _open_settings(in_match3: bool, start_guide := false) -> void:
 	_close_all_overlays(settings_panel)
 	var allow_restart := level_sim != null and not level_sim.won and not level_sim.lost
 	settings_panel.open_panel(in_match3, start_guide, allow_restart)
+	_sync_toast_anchor()
 
 
 func open_shop() -> void:
 	if shop_drawer:
 		_close_all_overlays(shop_drawer)
 		shop_drawer.open_for_room(burrow.active_room)
+		_sync_toast_anchor()
 
 
 func open_more_games() -> void:
 	if more_games_panel:
 		_close_all_overlays(more_games_panel)
 		more_games_panel.open_panel()
+		_sync_toast_anchor()
 
 
 func save_all() -> void:

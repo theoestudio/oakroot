@@ -3,6 +3,8 @@ extends Control
 ## Modal panel listing the other Twinspear games from data/more_games.json
 ## (plus an optional non-blocking refresh from the live blog JSON feed).
 
+signal closed
+
 var _backdrop: ColorRect
 var _panel: PanelContainer
 var _title_lbl: Label
@@ -121,6 +123,7 @@ func open_panel() -> void:
 
 func close() -> void:
 	visible = false
+	closed.emit()
 
 
 func _layout_params() -> Dictionary:
