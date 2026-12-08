@@ -514,6 +514,31 @@ def darken_fringe(img: Image.Image) -> Image.Image:
         rgb[rim] = np.clip(rgb[rim] * 0.25 + OUTLINE_RGB[None, :] * 0.75, 0.0, 255.0)
         arr[:, :, :3] = np.round(rgb).astype(np.uint8)
     return Image.fromarray(arr, mode="RGBA")
+
+
+def perspective_wall(img: Image.Image, cfg: dict) -> Image.Image:
+    """Warp a frontal wall sprite into a vertical-preserving 3D trapezoid matching a receding wall."""
+    slope_y = float(cfg.get("slope_y", 0.0))
+    right_scale = float(cfg.get("right_scale", 1.0))
+    if abs(slope_y) < 1e-4 and abs(right_scale - 1.0) < 1e-4:
+        return img
+    w, h = img.size
+    dy_top = int(round(w * slope_y))
+    h_right = int(round(h * right_scale))
+    out_h = max(h, dy_top + h_right)
+    src_pts = [(0.0, 0.0), (float(w), 0.0), (float(w), float(h)), (0.0, float(h))]
+    dst_pts = [(0.0, 0.0), (float(w), float(dy_top)), (float(w), float(dy_top + h_right)), (0.0, float(h))]
+    matrix: list[list[float]] = []
+    rhs: list[float] = []
+    for (x, y), (u, v) in zip(dst_pts, src_pts):
+        matrix.append([x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y])
+        matrix.append([0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y])
+        rhs.extend([u, v])
+    coeffs = np.linalg.solve(np.array(matrix, dtype=np.float64), np.array(rhs, dtype=np.float64)).tolist()
+    return img.transform((w, out_h), Image.Transform.PERSPECTIVE, coeffs, resample=Image.Resampling.BICUBIC)
+
+
+def render_procedural_wheel(kind: str, size: int, hub_ratio: float = 0.54) -> Image.Image:
     """Render a 4x-supersampled side-view circular wheel part and downsample with LANCZOS."""
     ss = 4
     dim = size * ss
@@ -671,6 +696,9 @@ def run_manifest(manifest_path: str, contact_out: str | None) -> None:
             im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
         if spec.get("trim", True):
             im = trim_alpha(im, margin=int(spec.get("margin", 2)))
+        if "perspective_wall" in spec:
+            im = perspective_wall(im, spec["perspective_wall"])
+            im = trim_alpha(im, margin=2)
         s = global_scale * float(spec.get("extra_scale", 1.0))
         if abs(s - 1.0) > 1e-4:
             nw = max(4, int(round(im.width * s)))

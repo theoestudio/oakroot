@@ -563,6 +563,9 @@ func _draw_decor_piece(iid: String, slot_type: String, _label_name: String, slot
 			# Silhouette-hugging drop shadow so brackets, herb bundles, and wreath centers stay crisp.
 			draw_texture_rect(tex, Rect2(dst.position + Vector2(3.5, 6.0), dst.size), false, Color(0.05, 0.02, 0.01, 0.11))
 			draw_texture_rect(tex, Rect2(dst.position + Vector2(2.0, 3.5), dst.size), false, Color(0.05, 0.02, 0.01, 0.16))
+		elif smode == "mantel":
+			var sx := center.x + float(slot.get("shadow_x_off", 0.0)) * w
+			Shapes.glow_ellipse(self, Vector2(sx, center.y + h * 0.48), w * 0.36, maxf(3.0, w * 0.07), Color(0.06, 0.03, 0.01, 0.38))
 		draw_texture_rect(tex, dst, false)
 		return
 	_draw_decor_placeholder(self, slot_type, center, w)

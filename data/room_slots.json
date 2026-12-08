@@ -18,8 +18,8 @@
         "kitchen_rug": { "x": 0.37, "y": 0.788, "w": 0.195, "z": 1, "shadow": "none" },
         "kitchen_shelf": { "x": 0.562, "y": 0.448, "w": 0.172, "z": 2, "shadow": "wall" },
         "kitchen_table": { "x": 0.59, "y": 0.75, "w": 0.17, "sort_y": 0.805, "shadow": "floor" },
-        "kitchen_herbs": { "x": 0.24, "y": 0.44, "w": 0.135, "z": 2, "shadow": "wall" },
-        "kitchen_kettle": { "x": 0.785, "y": 0.479, "w": 0.056, "z": 3, "shadow": "none" }
+        "kitchen_herbs": { "x": 0.226, "y": 0.498, "w": 0.084, "z": 2, "shadow": "wall" },
+        "kitchen_kettle": { "x": 0.792, "y": 0.493, "w": 0.036, "z": 3, "shadow": "mantel", "shadow_x_off": 0.09 }
       }
     },
     "trunk_library": {

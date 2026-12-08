@@ -38,13 +38,14 @@
       "rect": [588, 434, 366, 277],
       "mode": "flood",
       "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 24},
+      "perspective_wall": {"slope_y": 0.18, "right_scale": 0.86},
       "margin": 4
     },
     "kitchen_kettle": {
       "source": "kitchen_sheet.png",
       "rect": [1029, 426, 259, 277],
       "mode": "flood",
-      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 24},
+      "clear_holes": {"tol": 34.0, "max_chroma": 25.0, "min_area": 7},
       "margin": 4
     },
     "library_chair": {
