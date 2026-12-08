@@ -556,11 +556,14 @@ func _draw_decor_piece(iid: String, slot_type: String, _label_name: String, slot
 	if tex:
 		var h := w * (float(tex.get_height()) / maxf(float(tex.get_width()), 1.0))
 		var smode := str(slot.get("shadow", ""))
+		var dst := Rect2(center - Vector2(w * 0.5, h * 0.5), Vector2(w, h))
 		if smode == "floor":
 			Shapes.glow_ellipse(self, Vector2(center.x, center.y + h * 0.47), w * 0.48, maxf(7.0, w * 0.09), Color(0.06, 0.03, 0.01, 0.34))
 		elif smode == "wall":
-			Shapes.glow_ellipse(self, Vector2(center.x + 3.0, center.y + h * 0.28), w * 0.46, maxf(8.0, h * 0.22), Color(0.06, 0.03, 0.01, 0.22))
-		draw_texture_rect(tex, Rect2(center - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), false)
+			# Silhouette-hugging drop shadow so brackets, herb bundles, and wreath centers stay crisp.
+			draw_texture_rect(tex, Rect2(dst.position + Vector2(3.5, 6.0), dst.size), false, Color(0.05, 0.02, 0.01, 0.11))
+			draw_texture_rect(tex, Rect2(dst.position + Vector2(2.0, 3.5), dst.size), false, Color(0.05, 0.02, 0.01, 0.16))
+		draw_texture_rect(tex, dst, false)
 		return
 	_draw_decor_placeholder(self, slot_type, center, w)
 
