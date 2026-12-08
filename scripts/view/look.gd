@@ -127,7 +127,7 @@ static func build_theme() -> Theme:
 static func plan(view: Vector2, portrait: bool) -> void:
 	view_size = view
 	is_portrait = portrait
-	is_short_landscape = (not portrait) and view.y < 500.0
+	is_short_landscape = (not portrait) and (view.y < 500.0 or view.x < 860.0)
 	safe_bottom = 20.0 if portrait else 0.0
 	scale_k = clampf(minf(view.x, view.y) / 560.0, 0.88, 1.04)
 
@@ -136,9 +136,9 @@ static func plan(view: Vector2, portrait: bool) -> void:
 	match3_rail_mode = is_short_landscape
 
 	if portrait:
-		# Burrow portrait: 2-row top bar + room banner + 16:9 diorama + status card + safe-area bottom bar.
-		hud_height = 104.0
-		bottom_height = 60.0 + safe_bottom
+		# Burrow portrait: single-row top bar + room banner + 16:9 diorama + status card + 3-button bottom bar.
+		hud_height = 58.0
+		bottom_height = 58.0 + safe_bottom
 		hud_rect = Rect2(Vector2.ZERO, Vector2(view.x, hud_height))
 		bottom_rect = Rect2(Vector2(0.0, view.y - bottom_height), Vector2(view.x, bottom_height))
 		burrow_rail_left = Rect2()
@@ -149,15 +149,16 @@ static func plan(view: Vector2, portrait: bool) -> void:
 		var stage_h := maxf(200.0, view.y - hud_height - bottom_height - pad * 2.0)
 		stage_rect = Rect2(Vector2(pad, hud_height + pad), Vector2(stage_w, stage_h))
 
-		var max_bh := maxf(140.0, stage_h - 230.0)
+		var max_bh := maxf(150.0, stage_h - 240.0)
 		var bw := stage_w
 		var bh := bw / target_aspect
 		if bh > max_bh:
 			bh = max_bh
 			bw = bh * target_aspect
-		var min_by := hud_rect.end.y + 108.0
-		var max_by := maxf(min_by, bottom_rect.position.y - bh - 126.0)
-		var by := clampf(hud_rect.end.y + 114.0, min_by, max_by)
+		var min_by := hud_rect.end.y + 104.0
+		var max_by := maxf(min_by, bottom_rect.position.y - bh - 142.0)
+		var slack := maxf(0.0, stage_h - (bh + 248.0))
+		var by := clampf(min_by + minf(64.0, slack * 0.36), min_by, max_by)
 		burrow_rect = Rect2(Vector2(stage_rect.position.x + (stage_w - bw) * 0.5, by), Vector2(bw, bh))
 
 		# Match-3 portrait: 2-row header (nav + moves/goals), large >=44px board, wrapped footer above safe area.

@@ -22,6 +22,8 @@ var _restart_btn: Button
 var _guide_box: VBoxContainer
 var _guide_scroll: ScrollContainer
 var _guide_back_btn: Button
+var _guide_name_lbls: Array[Label] = []
+var _guide_desc_lbls: Array[Label] = []
 
 
 func _ready() -> void:
@@ -168,12 +170,14 @@ func _build_ui() -> void:
 		name_lbl.add_theme_color_override("font_color", Look.HEARTH)
 		name_lbl.add_theme_font_size_override("font_size", Look.label_font_size(14))
 		txt_col.add_child(name_lbl)
+		_guide_name_lbls.append(name_lbl)
 		var desc_lbl := Label.new()
 		desc_lbl.text = entry[2]
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc_lbl.add_theme_color_override("font_color", Look.INK)
 		desc_lbl.add_theme_font_size_override("font_size", Look.label_font_size(13))
 		txt_col.add_child(desc_lbl)
+		_guide_desc_lbls.append(desc_lbl)
 
 	_guide_back_btn = Button.new()
 	_guide_back_btn.text = "Got It"
@@ -238,7 +242,7 @@ func relayout() -> void:
 			var gw := minf(480.0, sz.x - 24.0)
 			var gh := minf(520.0, sz.y - 24.0 - Look.safe_bottom)
 			if _guide_scroll:
-				_guide_scroll.custom_minimum_size.y = maxf(140.0, gh - 124.0)
+				_guide_scroll.custom_minimum_size.y = 0.0
 			_panel.custom_minimum_size = Vector2(gw, gh)
 			_panel.size = Vector2(gw, gh)
 			_panel.position = Vector2((sz.x - gw) * 0.5, (sz.y - Look.safe_bottom - gh) * 0.5)
@@ -252,6 +256,10 @@ func relayout() -> void:
 			var ph := clampf(_panel.get_combined_minimum_size().y, 170.0, max_ph)
 			_panel.size = Vector2(pw, ph)
 			_panel.position = Vector2((sz.x - pw) * 0.5, (sz.y - Look.safe_bottom - ph) * 0.5)
+	for nl: Label in _guide_name_lbls:
+		nl.add_theme_font_size_override("font_size", Look.label_font_size(14))
+	for dl: Label in _guide_desc_lbls:
+		dl.add_theme_font_size_override("font_size", Look.label_font_size(13))
 	if _title_lbl:
 		_title_lbl.add_theme_font_size_override("font_size", Look.label_font_size(18))
 	if _close_btn:

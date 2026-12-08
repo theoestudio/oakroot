@@ -11,6 +11,8 @@ signal settings_pressed
 var sim: LevelSim
 
 var _top_panel: PanelContainer
+var _top_bar_wrap: Control
+var _goal_center_wrap: CenterContainer
 var _top_row1: HBoxContainer
 var _top_row2: HBoxContainer
 var _bottom_panel: PanelContainer
@@ -68,9 +70,21 @@ func _build_ui() -> void:
 	_top_panel.add_theme_stylebox_override("panel", Look.make_bar_style(false, true))
 	add_child(_top_panel)
 
+	_top_bar_wrap = Control.new()
+	_top_bar_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_top_bar_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_top_bar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_panel.add_child(_top_bar_wrap)
+
 	var top_vbox := VBoxContainer.new()
+	top_vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
 	top_vbox.add_theme_constant_override("separation", 6)
-	_top_panel.add_child(top_vbox)
+	_top_bar_wrap.add_child(top_vbox)
+
+	_goal_center_wrap = CenterContainer.new()
+	_goal_center_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_goal_center_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_bar_wrap.add_child(_goal_center_wrap)
 
 	_top_row1 = HBoxContainer.new()
 	_top_row1.add_theme_constant_override("separation", 8)
@@ -464,6 +478,8 @@ func relayout() -> void:
 	if rail:
 		_top_panel.visible = false
 		_bottom_panel.visible = false
+		if _goal_center_wrap:
+			_goal_center_wrap.visible = false
 		_left_rail_panel.visible = true
 		_right_rail_panel.visible = true
 		_left_rail_panel.position = Look.match3_rail_left.position
@@ -492,6 +508,10 @@ func relayout() -> void:
 	elif portrait:
 		_left_rail_panel.visible = false
 		_right_rail_panel.visible = false
+		if _goal_center_wrap:
+			_goal_center_wrap.visible = false
+		if _sp2:
+			_sp2.visible = true
 		_top_panel.visible = true
 		_top_panel.position = Look.match3_hud_rect.position
 		_top_panel.size = Look.match3_hud_rect.size
@@ -526,6 +546,8 @@ func relayout() -> void:
 	else:
 		_left_rail_panel.visible = false
 		_right_rail_panel.visible = false
+		if _goal_center_wrap:
+			_goal_center_wrap.visible = true
 		_top_panel.visible = true
 		_top_panel.position = Look.match3_hud_rect.position
 		_top_panel.size = Look.match3_hud_rect.size
@@ -533,12 +555,17 @@ func relayout() -> void:
 		_bottom_panel.position = Look.match3_bottom_rect.position
 		_bottom_panel.size = Look.match3_bottom_rect.size
 
-		var row1_nodes := [_back_btn, _moves_plaque, _sp1, _goal_plaque, _sp2, _settings_btn]
+		var row1_nodes := [_back_btn, _moves_plaque, _sp1, _settings_btn]
 		for i in row1_nodes.size():
 			var n: Control = row1_nodes[i]
 			_reparent(n, _top_row1)
-			n.size_flags_horizontal = Control.SIZE_EXPAND_FILL if (n == _sp1 or n == _sp2) else Control.SIZE_SHRINK_CENTER
+			n.size_flags_horizontal = Control.SIZE_EXPAND_FILL if n == _sp1 else Control.SIZE_SHRINK_CENTER
 			_top_row1.move_child(n, i)
+		if _sp2:
+			_sp2.visible = false
+		if _goal_center_wrap and _goal_plaque:
+			_reparent(_goal_plaque, _goal_center_wrap)
+			_goal_plaque.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 
 		_top_row2.visible = false
 		_level_lbl.visible = false

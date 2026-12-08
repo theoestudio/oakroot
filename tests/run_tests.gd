@@ -687,9 +687,14 @@ func _responsive_layout() -> void:
 	check(Look.is_portrait and not Look.match3_rail_mode and Look.tile_size >= 44.0 and Look.safe_bottom >= 16.0,
 		"390x844 portrait hits >= 44px tiles (%.1f) and safe bottom margin (%.1f)" % [Look.tile_size, Look.safe_bottom])
 
+	Look.plan(Vector2(800, 500), false)
+	check(Look.is_short_landscape and Look.burrow_rail_mode and Look.match3_rail_mode,
+		"800x500 narrow desktop enables rail mode cleanly instead of overflowing bars")
+
 	Look.plan(Vector2(360, 640), true)
-	check(Look.tile_size >= 44.0 and Look.burrow_rect.position.y >= Look.hud_rect.end.y + 100.0,
-		"360x640 minimum portrait preserves >= 44px tiles (%.1f) and room banner space" % Look.tile_size)
+	var avail_below_360 := Look.bottom_rect.position.y - Look.burrow_rect.end.y
+	check(Look.tile_size >= 44.0 and Look.burrow_rect.position.y >= Look.hud_rect.end.y + 100.0 and avail_below_360 >= 180.0,
+		"360x640 minimum portrait preserves >= 44px tiles (%.1f), banner space, and %.1fpx below burrow for card + Tidy Up" % [Look.tile_size, avail_below_360])
 
 	Look.plan(Vector2(1280, 720), false)
 	var frame_h_desktop := Look.board_rect.size.y / (1.0 - 0.154 - 0.154)

@@ -34,10 +34,13 @@ var resume_level := 0
 
 var _top_panel: PanelContainer
 var _bottom_panel: PanelContainer
+var _bottom_bar_wrap: Control
+var _bottom_hbox: HBoxContainer
+var _bottom_center_wrap: CenterContainer
 var _top_hbox: HBoxContainer
 var _top_row2: HBoxContainer
 var _top_spacer: Control
-var _bottom_hbox: HBoxContainer
+var _rail_room_lbl: Label
 var _left_rail_panel: PanelContainer
 var _left_rail_vbox: VBoxContainer
 var _right_rail_panel: PanelContainer
@@ -79,6 +82,7 @@ var _portrait_companions_lbl: Label
 var _portrait_hint_lbl: Label
 var _portrait_stat_lbls: Dictionary = {}
 var _portrait_stat_icons: Dictionary = {}
+var _portrait_stat_bars: Dictionary = {}
 
 
 func _ready() -> void:
@@ -182,6 +186,7 @@ func _build_ui() -> void:
 		var key: String = m[0]
 		var mbox := HBoxContainer.new()
 		mbox.add_theme_constant_override("separation", 4)
+		mbox.custom_minimum_size.y = 40.0
 		mbox.tooltip_text = m[1]
 		mbox.mouse_filter = Control.MOUSE_FILTER_STOP
 		mbox.gui_input.connect(func(ev: InputEvent) -> void:
@@ -194,6 +199,7 @@ func _build_ui() -> void:
 		mi.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		mi.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		mi.custom_minimum_size = Vector2(20, 20)
+		mi.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		mi.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		mbox.add_child(mi)
 		_meter_icons[key] = mi
@@ -230,6 +236,17 @@ func _build_ui() -> void:
 	_top_spacer = Control.new()
 	_top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_top_hbox.add_child(_top_spacer)
+
+	_rail_room_lbl = Label.new()
+	_rail_room_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rail_room_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_rail_room_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rail_room_lbl.clip_text = true
+	_rail_room_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_rail_room_lbl.add_theme_font_override("font", Look.font_bold())
+	_rail_room_lbl.add_theme_color_override("font_color", Look.HEARTH)
+	_rail_room_lbl.visible = false
+	_top_hbox.add_child(_rail_room_lbl)
 
 	for rid in ROOM_ORDER:
 		var btn := Button.new()
@@ -371,21 +388,47 @@ func _build_ui() -> void:
 		["warmth", Look.METER_WARMTH],
 		["pantry", Look.METER_PANTRY],
 	]:
+		var mkey: String = m[0]
+		var svbox := VBoxContainer.new()
+		svbox.add_theme_constant_override("separation", 3)
+		svbox.alignment = BoxContainer.ALIGNMENT_CENTER
 		var sbox := HBoxContainer.new()
 		sbox.add_theme_constant_override("separation", 4)
+		sbox.alignment = BoxContainer.ALIGNMENT_CENTER
 		var si := TextureRect.new()
 		si.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		si.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		si.custom_minimum_size = Vector2(18, 18)
+		si.custom_minimum_size = Vector2(16, 16)
 		sbox.add_child(si)
-		_portrait_stat_icons[m[0]] = si
+		_portrait_stat_icons[mkey] = si
 
 		var sl := Label.new()
 		sl.add_theme_font_override("font", Look.font_bold())
 		sl.add_theme_color_override("font_color", Look.INK_DARK)
 		sbox.add_child(sl)
-		stats_row.add_child(sbox)
-		_portrait_stat_lbls[m[0]] = sl
+		svbox.add_child(sbox)
+		_portrait_stat_lbls[mkey] = sl
+
+		var spb := ProgressBar.new()
+		spb.min_value = 0
+		spb.max_value = 100
+		spb.show_percentage = false
+		spb.custom_minimum_size = Vector2(76, 7)
+		spb.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		spb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sbg := StyleBoxFlat.new()
+		sbg.bg_color = Color("bfa984")
+		sbg.border_color = Color("7b5835")
+		sbg.set_border_width_all(1)
+		sbg.set_corner_radius_all(3)
+		var sfill := StyleBoxFlat.new()
+		sfill.bg_color = m[1]
+		sfill.set_corner_radius_all(3)
+		spb.add_theme_stylebox_override("background", sbg)
+		spb.add_theme_stylebox_override("fill", sfill)
+		svbox.add_child(spb)
+		_portrait_stat_bars[mkey] = spb
+		stats_row.add_child(svbox)
 
 	_portrait_hint_lbl = Label.new()
 	_portrait_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -398,10 +441,22 @@ func _build_ui() -> void:
 	_bottom_panel.add_theme_stylebox_override("panel", Look.make_bar_style(true, false))
 	add_child(_bottom_panel)
 
+	_bottom_bar_wrap = Control.new()
+	_bottom_bar_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bottom_bar_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_bottom_bar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bottom_panel.add_child(_bottom_bar_wrap)
+
 	_bottom_hbox = HBoxContainer.new()
+	_bottom_hbox.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_bottom_hbox.add_theme_constant_override("separation", 10)
 	_bottom_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	_bottom_panel.add_child(_bottom_hbox)
+	_bottom_bar_wrap.add_child(_bottom_hbox)
+
+	_bottom_center_wrap = CenterContainer.new()
+	_bottom_center_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_bottom_center_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bottom_bar_wrap.add_child(_bottom_center_wrap)
 
 	_shop_btn = Button.new()
 	_shop_btn.text = "Decor Shop"
@@ -511,8 +566,17 @@ func refresh() -> void:
 	var portrait := Look.is_portrait
 	var rail := Look.burrow_rail_mode
 	var sz := Screen.view
+	var mid_desk := (not portrait) and (not rail) and sz.x < 960.0
+	var narrow_rail := rail and Look.burrow_rail_right.size.x < 126.0
 	var compact_rooms := portrait or sz.x < 1080.0
-	var lock_tex := Look.ui_button_icon("lock", 13 if portrait else 14)
+	var lock_tex := Look.ui_button_icon("lock", 12 if portrait else 14)
+	var port_tab_w := floorf((minf(sz.x - 16.0, 420.0) - 22.0 - 18.0) / 4.0) if portrait else 0.0
+	var desk_room_w := 82.0 if mid_desk else 94.0
+
+	if _rail_room_lbl:
+		_rail_room_lbl.visible = rail
+		_rail_room_lbl.text = str(ROOM_META.get(burrow.active_room, "Oakroot Burrow"))
+		_rail_room_lbl.add_theme_font_size_override("font_size", Look.label_font_size(16))
 
 	for rid in ROOM_ORDER:
 		var btn: Button = _room_btns[rid]
@@ -527,7 +591,7 @@ func refresh() -> void:
 			btn.icon = null
 			var active := rid == burrow.active_room
 			Look.apply_button_style(btn, active, compact_rooms)
-			btn.custom_minimum_size = Vector2(0.0, 46.0) if (portrait or rail) else Vector2(96.0, 46.0)
+			btn.custom_minimum_size = Vector2(port_tab_w if portrait else 0.0, 44.0) if (portrait or rail) else Vector2(desk_room_w, 44.0)
 			btn.tooltip_text = str(ROOM_META.get(rid, base_txt))
 			if content_box:
 				content_box.visible = true
@@ -548,8 +612,15 @@ func refresh() -> void:
 				content_box.visible = false
 			btn.text = base_txt
 			btn.icon = lock_tex
+			btn.clip_text = portrait
 			Look.apply_locked_button_style(btn, compact_rooms)
-			btn.custom_minimum_size = Vector2(0.0, 44.0)
+			if portrait:
+				for sb_n: String in ["normal", "hover", "pressed", "disabled", "focus"]:
+					var sb_dup := btn.get_theme_stylebox(sb_n).duplicate()
+					sb_dup.content_margin_left = 6
+					sb_dup.content_margin_right = 6
+					btn.add_theme_stylebox_override(sb_n, sb_dup)
+			btn.custom_minimum_size = Vector2(port_tab_w if portrait else 0.0, 44.0)
 			var uinfo := burrow.room_unlock_requirement(rid)
 			if bool(uinfo.prev_unlocked):
 				btn.tooltip_text = "%s unlocks at %d stars in %s (%d/%d)" % [
@@ -563,9 +634,10 @@ func refresh() -> void:
 		_settings_btn.icon = Look.ui_button_icon("icon_gear", 22)
 		_settings_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_settings_btn.text = ""
-		_settings_btn.custom_minimum_size = Vector2(48.0, 44.0)
+		_settings_btn.custom_minimum_size = Vector2(46.0 if portrait else 48.0, 44.0)
 
-	var action_compact := portrait or rail
+	var action_compact := portrait or rail or mid_desk
+	var short_act := portrait or rail or mid_desk
 	if _shop_btn:
 		Look.apply_button_style(_shop_btn, false, action_compact)
 		_shop_btn.icon = Look.ui_button_icon("icon_shop", 18)
@@ -574,35 +646,46 @@ func refresh() -> void:
 			if burrow.can_buy(str(item.id)) == "":
 				aff_count += 1
 		if aff_count > 0:
-			_shop_btn.text = ("Shop (%d)" % aff_count) if (portrait or rail) else ("Decor Shop (%d)" % aff_count)
+			_shop_btn.text = ("Shop %d" % aff_count) if narrow_rail else (("Shop (%d)" % aff_count) if short_act else ("Decor Shop (%d)" % aff_count))
 			_shop_btn.add_theme_color_override("font_color", Look.HEARTH)
 			_shop_btn.add_theme_color_override("font_hover_color", Look.HEARTH)
 		else:
-			_shop_btn.text = "Shop" if (portrait or rail) else "Decor Shop"
+			_shop_btn.text = "Shop" if short_act else "Decor Shop"
 			_shop_btn.add_theme_color_override("font_color", Look.INK)
 			_shop_btn.add_theme_color_override("font_hover_color", Look.INK)
+		_shop_btn.custom_minimum_size.x = 0.0
 	_refresh_tea_button()
 	if _upkeep_btn:
 		Look.apply_button_style(_upkeep_btn, true, action_compact)
 		var up_coins := int(data.burrow.get("economy", {}).get("upkeep_coins", 35)) if data else 35
-		_upkeep_btn.text = ("Tidy +%d" % up_coins) if rail else ("Tidy Up +%d" % up_coins)
+		_upkeep_btn.text = ("Tidy +%d" % up_coins) if (rail or mid_desk) else ("Tidy Up +%d" % up_coins)
 		_upkeep_btn.visible = burrow.has_upkeep(burrow.active_room)
 	if _more_btn:
-		Look.apply_button_style(_more_btn, false, action_compact)
+		Look.apply_button_style(_more_btn, false, true if portrait else action_compact)
 		_more_btn.icon = Look.ui_button_icon("icon_external", 14)
-		_more_btn.text = "Games" if (portrait or rail) else "More Games"
+		if portrait and sz.x < 375.0:
+			_more_btn.text = ""
+			_more_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_more_btn.custom_minimum_size = Vector2(44.0, 44.0)
+			_more_btn.tooltip_text = "More Twinspear Games"
+		else:
+			_more_btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			_more_btn.text = "Games" if short_act else "More Games"
+			_more_btn.custom_minimum_size = Vector2(0.0, 44.0)
 	if _play_btn:
 		Look.apply_button_style(_play_btn, true, action_compact)
 		var short_play := portrait or rail
 		if resume_level > 0:
-			_play_btn.text = "Resume Lv %d" % resume_level if short_play else "Resume Level %d" % resume_level
+			_play_btn.text = ("Lv %d" % resume_level) if narrow_rail else ("Resume Lv %d" % resume_level if short_play else "Resume Level %d" % resume_level)
 		else:
-			_play_btn.text = "Play Lv %d" % burrow.current_level if short_play else "Play Level %d" % burrow.current_level
-		_play_btn.custom_minimum_size = Vector2(0.0, 44.0) if (portrait or rail) else Vector2(240.0, 46.0)
+			_play_btn.text = ("Lv %d" % burrow.current_level) if narrow_rail else ("Play Lv %d" % burrow.current_level if short_play else "Play Level %d" % burrow.current_level)
+		_play_btn.custom_minimum_size = Vector2(0.0, 44.0) if (portrait or rail) else Vector2(168.0 if mid_desk else 220.0, 44.0)
 
 	if portrait:
 		_refresh_portrait_cards(m)
 		_position_portrait_cards()
+	elif not rail:
+		_arrange_desktop_bottom_bar()
 
 
 func _refresh_tea_button() -> void:
@@ -610,7 +693,9 @@ func _refresh_tea_button() -> void:
 		return
 	var portrait := Look.is_portrait
 	var rail := Look.burrow_rail_mode
-	var action_compact := portrait or rail
+	var mid_desk := (not portrait) and (not rail) and Screen.view.x < 960.0
+	var action_compact := portrait or rail or mid_desk
+	var short_tea := portrait or rail or mid_desk
 	var cd := burrow.tea_cooldown_left(Burrow.now_unix())
 	var sec := ceili(cd)
 	_last_tea_sec = sec
@@ -618,12 +703,12 @@ func _refresh_tea_button() -> void:
 	if sec <= 0:
 		Look.apply_button_style(_tea_btn, false, action_compact)
 		_tea_btn.icon = Look.ui_button_icon("icon_tea", 18)
-		_tea_btn.text = ("Tea +%d" % tea_coins) if (portrait or rail) else ("Serve Tea +%d" % tea_coins)
+		_tea_btn.text = ("Tea +%d" % tea_coins) if short_tea else ("Serve Tea +%d" % tea_coins)
 		_tea_btn.tooltip_text = "Serve warm tea to earn +%d coins" % tea_coins
 	else:
 		Look.apply_locked_button_style(_tea_btn, action_compact)
 		_tea_btn.icon = Look.ui_button_icon("icon_tea", 18)
-		_tea_btn.text = ("Tea %ds" % sec) if (portrait or rail) else ("Tea (%ds)" % sec)
+		_tea_btn.text = ("Tea %ds" % sec) if short_tea else ("Tea (%ds)" % sec)
 		_tea_btn.tooltip_text = "Kettle warming up (%ds left)" % sec
 	_tea_btn.add_theme_font_size_override("font_size", Look.label_font_size(14 if (portrait or rail) else 15))
 
@@ -655,6 +740,8 @@ func _refresh_portrait_cards(m: Dictionary) -> void:
 		var key: String = pair[0]
 		if _portrait_stat_lbls.has(key):
 			(_portrait_stat_lbls[key] as Label).text = "%s %d" % [pair[1], int(m[key])]
+		if _portrait_stat_bars.has(key):
+			(_portrait_stat_bars[key] as ProgressBar).value = int(m[key])
 		if _portrait_stat_icons.has(key):
 			var itex := Look.ui_icon(pair[2])
 			var tr: TextureRect = _portrait_stat_icons[key]
@@ -699,10 +786,56 @@ func _position_portrait_cards() -> void:
 		_portrait_hint_lbl.custom_minimum_size = Vector2(card_w - 28.0, 0.0)
 	_portrait_card.custom_minimum_size = Vector2(card_w, 0.0)
 	_portrait_card.reset_size()
-	var avail_below := maxf(100.0, Look.bottom_rect.position.y - Look.burrow_rect.end.y - 18.0)
-	var ch := minf(maxf(104.0, _portrait_card.get_combined_minimum_size().y), avail_below)
+	var upkeep_vis := _upkeep_btn != null and _upkeep_btn.visible
+	var avail_below := maxf(96.0, Look.bottom_rect.position.y - Look.burrow_rect.end.y - (70.0 if upkeep_vis else 18.0))
+	var ch := minf(maxf(96.0, _portrait_card.get_combined_minimum_size().y), avail_below)
 	_portrait_card.size = Vector2(card_w, ch)
 	_portrait_card.position = Vector2(card_x, Look.burrow_rect.end.y + 10.0)
+
+	if upkeep_vis:
+		var uw := minf(220.0, card_w)
+		var uy := minf(_portrait_card.position.y + ch + 8.0, Look.bottom_rect.position.y - 52.0)
+		_upkeep_btn.position = Vector2((sz.x - uw) * 0.5, uy)
+		_upkeep_btn.size = Vector2(uw, 44.0)
+
+
+func _arrange_desktop_bottom_bar() -> void:
+	if Look.is_portrait or Look.burrow_rail_mode or not _bottom_bar_wrap or not _bottom_center_wrap or not _play_btn:
+		return
+	var sep := 10.0
+	var left_w := _shop_btn.get_combined_minimum_size().x + sep + _tea_btn.get_combined_minimum_size().x
+	if _upkeep_btn.visible:
+		left_w += sep + _upkeep_btn.get_combined_minimum_size().x
+	var right_w := _more_btn.get_combined_minimum_size().x
+	var play_w := maxf(_play_btn.custom_minimum_size.x, _play_btn.get_combined_minimum_size().x)
+	var half_usable := maxf(0.0, Screen.view.x * 0.5 - 12.0)
+	var fits_center := (left_w + 12.0 <= half_usable - play_w * 0.5) and (right_w + 12.0 <= half_usable - play_w * 0.5)
+
+	if fits_center:
+		_bottom_center_wrap.visible = true
+		_reparent(_play_btn, _bottom_center_wrap)
+		if _bot_sp_l:
+			_bot_sp_l.visible = true
+		if _bot_sp_r:
+			_bot_sp_r.visible = false
+		var order: Array[Control] = [_shop_btn, _tea_btn, _upkeep_btn, _bot_sp_l, _more_btn]
+		for i in order.size():
+			var c: Control = order[i]
+			_reparent(c, _bottom_hbox)
+			c.size_flags_horizontal = Control.SIZE_EXPAND_FILL if c == _bot_sp_l else Control.SIZE_SHRINK_CENTER
+			_bottom_hbox.move_child(c, i)
+	else:
+		_bottom_center_wrap.visible = false
+		if _bot_sp_l:
+			_bot_sp_l.visible = true
+		if _bot_sp_r:
+			_bot_sp_r.visible = true
+		var order: Array[Control] = [_shop_btn, _tea_btn, _upkeep_btn, _bot_sp_l, _play_btn, _bot_sp_r, _more_btn]
+		for i in order.size():
+			var c: Control = order[i]
+			_reparent(c, _bottom_hbox)
+			c.size_flags_horizontal = Control.SIZE_EXPAND_FILL if (c == _bot_sp_l or c == _bot_sp_r) else Control.SIZE_SHRINK_CENTER
+			_bottom_hbox.move_child(c, i)
 
 
 func relayout() -> void:
@@ -726,15 +859,18 @@ func relayout() -> void:
 	if _top_hbox:
 		_top_hbox.add_theme_constant_override("separation", 6 if compact_top else 8)
 
-	if _meters_panel and _top_row2 and _top_hbox:
-		var m_parent: Node = _top_row2 if portrait else _top_hbox
-		_reparent(_meters_panel, m_parent)
-		if not portrait:
-			_top_hbox.move_child(_meters_panel, mini(2, _top_hbox.get_child_count() - 1))
-		_top_row2.visible = portrait
-		var bar_w := 60.0 if portrait else (36.0 if rail else (40.0 if sz.x < 1080.0 else 48.0))
+	if _meters_panel and _top_hbox:
+		_reparent(_meters_panel, _top_hbox)
+		_top_hbox.move_child(_meters_panel, mini(2, _top_hbox.get_child_count() - 1))
+		_meters_panel.visible = not portrait
+		if _top_row2:
+			_top_row2.visible = false
+		var bar_w := 36.0 if rail else (40.0 if sz.x < 1080.0 else 48.0)
 		for pb: ProgressBar in _meter_bars.values():
 			pb.custom_minimum_size = Vector2(bar_w, 13.0)
+
+	if _top_spacer:
+		_top_spacer.visible = not rail
 
 	# Room buttons: portrait banner / landscape left rail / desktop top bar.
 	var r_parent: Node = _portrait_rooms_box if portrait else (_left_rail_vbox if rail else _top_hbox)
@@ -745,11 +881,17 @@ func relayout() -> void:
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if (portrait or rail) else Control.SIZE_SHRINK_CENTER
 		if not portrait and not rail:
 			_top_hbox.move_child(btn, mini(4 + i, _top_hbox.get_child_count() - 1))
+	if portrait and _top_hbox and _more_btn:
+		_reparent(_more_btn, _top_hbox)
+		_more_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_top_hbox.move_child(_more_btn, _top_hbox.get_child_count() - 1)
 	if _top_hbox and _settings_btn:
 		_top_hbox.move_child(_settings_btn, _top_hbox.get_child_count() - 1)
 
-	# Action buttons: landscape right rail vs bottom bar (+ upkeep in portrait card).
+	# Action buttons: landscape right rail vs bottom bar (+ upkeep docked below portrait card).
 	if rail:
+		if _bottom_center_wrap:
+			_bottom_center_wrap.visible = false
 		if _bot_sp_l:
 			_bot_sp_l.visible = false
 		if _bot_sp_r:
@@ -761,33 +903,24 @@ func relayout() -> void:
 			abtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			_right_rail_vbox.move_child(abtn, i)
 	elif portrait:
+		if _bottom_center_wrap:
+			_bottom_center_wrap.visible = false
 		if _bot_sp_l:
 			_bot_sp_l.visible = false
 		if _bot_sp_r:
 			_bot_sp_r.visible = false
-		var order := [_shop_btn, _tea_btn, _play_btn, _more_btn]
+		var order := [_shop_btn, _tea_btn, _play_btn]
 		for i in order.size():
 			var abtn: Button = order[i]
 			_reparent(abtn, _bottom_hbox)
 			abtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if abtn == _play_btn else Control.SIZE_SHRINK_CENTER
 			_bottom_hbox.move_child(abtn, i)
-		if _upkeep_btn and _portrait_card_vbox:
-			_reparent(_upkeep_btn, _portrait_card_vbox)
-			_upkeep_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if _upkeep_btn:
+			_reparent(_upkeep_btn, self)
 	else:
-		if _bot_sp_l:
-			_bot_sp_l.visible = true
-		if _bot_sp_r:
-			_bot_sp_r.visible = true
-		var desktop_order: Array[Control] = [_shop_btn, _tea_btn, _upkeep_btn, _bot_sp_l, _play_btn, _bot_sp_r, _more_btn]
-		for i in desktop_order.size():
-			var ctrl: Control = desktop_order[i]
-			_reparent(ctrl, _bottom_hbox)
-			if ctrl == _bot_sp_l or ctrl == _bot_sp_r:
-				ctrl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			else:
-				ctrl.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-			_bottom_hbox.move_child(ctrl, i)
+		if _bottom_center_wrap:
+			_bottom_center_wrap.visible = true
+		_arrange_desktop_bottom_bar()
 
 	if _left_rail_panel and _right_rail_panel:
 		_left_rail_panel.visible = rail
@@ -810,7 +943,8 @@ func relayout() -> void:
 			bot_sb.content_margin_left = bmx
 			bot_sb.content_margin_right = bmx
 	if _bottom_hbox:
-		_bottom_hbox.add_theme_constant_override("separation", 5 if portrait else 10)
+		_bottom_hbox.add_theme_constant_override("separation", 8 if portrait else 10)
+		_bottom_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
 
 	if _portrait_banner and _portrait_card:
 		_portrait_banner.visible = portrait
@@ -822,13 +956,13 @@ func relayout() -> void:
 	if _stars_fallback_lbl:
 		_stars_fallback_lbl.add_theme_font_size_override("font_size", Look.label_font_size(15))
 	if _portrait_room_title:
-		_portrait_room_title.add_theme_font_size_override("font_size", Look.label_font_size(18))
+		_portrait_room_title.add_theme_font_size_override("font_size", Look.label_font_size(17))
 	if _portrait_companions_lbl:
-		_portrait_companions_lbl.add_theme_font_size_override("font_size", Look.label_font_size(15))
+		_portrait_companions_lbl.add_theme_font_size_override("font_size", Look.label_font_size(14))
 	if _portrait_hint_lbl:
-		_portrait_hint_lbl.add_theme_font_size_override("font_size", Look.label_font_size(14))
+		_portrait_hint_lbl.add_theme_font_size_override("font_size", Look.label_font_size(13))
 	for lbl: Label in _portrait_stat_lbls.values():
-		lbl.add_theme_font_size_override("font_size", Look.label_font_size(15))
+		lbl.add_theme_font_size_override("font_size", Look.label_font_size(13 if portrait else 15))
 	for btn in [_shop_btn, _tea_btn, _upkeep_btn, _play_btn, _more_btn]:
 		if btn:
 			btn.add_theme_font_size_override("font_size", fs)
