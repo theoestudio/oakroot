@@ -80,3 +80,13 @@ Seating and tables that critters interact with (armchair, tea table, bay window 
 - **Boosters (3):** `line_h` / `line_v` (brass arrow token), `ember_bomb` (glowing hearth ember), `golden_acorn` (ornate gilded acorn)
 - **Blockers (3):** `dirt` (1-2 layer packed soil under cell), `roots` (interlaced root cage), `jam_jar` (wax-sealed berry jam jar)
 - **Goal drop piece (1):** `pinecone`
+
+## Visual review and compositing gate
+
+Run `make review-crops` and inspect all generated 3x zoom sheets (`/tmp/oakroot/review/crops_rigs.png` and `crops_<room>.png`) in-situ before approving any art repaint, `room_slots.json` adjustment, wall/floor shadow edit, or rig tweak. Full `1280x720` screenshots hide pixel-scale rig gaps, oblique perspective mismatches, and fringe halos.
+
+During multi-agent UI or visual reviews, assign one dedicated reviewer to **Scene Compositing & Rig Seams** working directly from `make review-crops` output to verify:
+1. **Perspective and architectural fit:** Props match their wall or floor plane angle and stay inside bays, alcoves, and firebox recesses without clipping arches, mantels, or timber ribs.
+2. **Shadow grounding:** Contact and wall shadows hug the piece's real base or silhouette (no floating oval smudges or ungrounded flat-cut bases).
+3. **Matting and style cohesion:** Zero grey alpha-fringe halos, bitten highlights, or line-weight mismatches at 3x zoom.
+4. **Rig joint continuity:** Every neck, shoulder, and hip/skirt junction stays continuously attached with zero gaps, hip notches, or dark outlines slicing across fur in both `idle` and `waddle`.

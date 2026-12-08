@@ -18,6 +18,7 @@ func _init() -> void:
 	_burrow()
 	_level_sim_and_autopilot()
 	_cutout_rig()
+	_rig_and_decor_compositing()
 	_responsive_layout()
 	_ui_flow_and_state()
 	print("\n%d passed, %d failed" % [_passed, _failed])
@@ -670,6 +671,141 @@ func _cutout_rig() -> void:
 	prop_front.free()
 	actor.free()
 	actor_b.free()
+
+
+func _rig_and_decor_compositing() -> void:
+	# Rig limb attachment guard: foot shaft columns must overlap torso belly/hem cleanly so
+	# legs never detach in idle breathe or waddle stride.
+	for cid in ["hedgehog", "field_mouse", "badger", "squirrel", "dormouse", "little_owl"]:
+		var rig_raw := FileAccess.get_file_as_string("res://data/rigs/%s.json" % cid)
+		var spec: Variant = JSON.parse_string(rig_raw)
+		check(spec is Dictionary, "%s rig JSON parses for compositing audit" % cid)
+		if not (spec is Dictionary):
+			continue
+		var sdict: Dictionary = spec
+		var bs := float(sdict.get("base_scale", 0.5))
+		var bone_world := {}
+		for b: Dictionary in sdict.get("bones", []):
+			var p_arr: Array = b.get("pos", [0.0, 0.0])
+			var pos := Vector2(float(p_arr[0]), float(p_arr[1]))
+			var parent := str(b.get("parent", ""))
+			if parent != "" and bone_world.has(parent):
+				bone_world[str(b.get("name", ""))] = (bone_world[parent] as Vector2) + pos
+			else:
+				bone_world[str(b.get("name", ""))] = pos
+
+		var parts_map := {}
+		for p: Dictionary in sdict.get("parts", []):
+			parts_map[str(p.get("name", ""))] = p
+
+		var tpart: Dictionary = parts_map.get("torso", {})
+		var t_img := Image.load_from_file(ProjectSettings.globalize_path("res://art/characters/%s/%s" % [cid, str(tpart.get("tex", ""))]))
+		check(t_img != null and not t_img.is_empty(), "%s torso.png loads for joint overlap guard" % cid)
+		if t_img == null or t_img.is_empty():
+			continue
+		var tw := t_img.get_width()
+		var th := t_img.get_height()
+		var tb: Vector2 = bone_world.get(str(tpart.get("bone", "torso")), Vector2.ZERO)
+		var toff: Array = tpart.get("offset", [0.0, 0.0])
+		var tc := tb + Vector2(float(toff[0]), float(toff[1]))
+		var tps := bs * float(tpart.get("scale", 1.0))
+
+		for pname in ["foot_l", "foot_r"]:
+			var fp: Dictionary = parts_map.get(pname, {})
+			var f_img := Image.load_from_file(ProjectSettings.globalize_path("res://art/characters/%s/%s" % [cid, str(fp.get("tex", ""))]))
+			check(f_img != null and not f_img.is_empty(), "%s %s loads for joint overlap guard" % [cid, pname])
+			if f_img == null or f_img.is_empty():
+				continue
+			var fw := f_img.get_width()
+			var fh := f_img.get_height()
+			var fb: Vector2 = bone_world.get(str(fp.get("bone", pname)), Vector2.ZERO)
+			var foff: Array = fp.get("offset", [0.0, 0.0])
+			var fc := fb + Vector2(float(foff[0]), float(foff[1]))
+			var fps := bs * float(fp.get("scale", 1.0))
+
+			var top_cols: Array[Vector2i] = []
+			var min_fy := fh
+			for fx in fw:
+				for fy in fh:
+					if f_img.get_pixel(fx, fy).a > 0.5:
+						top_cols.append(Vector2i(fx, fy))
+						if fy < min_fy:
+							min_fy = fy
+						break
+
+			var limit_fy := float(min_fy) + maxf(4.0, float(fh) * 0.22)
+			var ovs: Array[float] = []
+			for col_pt in top_cols:
+				if float(col_pt.y) > limit_fy:
+					continue
+				var rx := fc.x + (float(col_pt.x) - float(fw) * 0.5) * fps
+				var ry := fc.y + (float(col_pt.y) - float(fh) * 0.5) * fps
+				var tx := roundi((rx - tc.x) / tps + float(tw) * 0.5)
+				if tx < 0 or tx >= tw:
+					continue
+				for ty in range(th - 1, -1, -1):
+					if t_img.get_pixel(tx, ty).a > 0.5:
+						var t_bot_y := tc.y + (float(ty) - float(th) * 0.5) * tps
+						ovs.append(t_bot_y - ry)
+						break
+
+			ovs.sort()
+			var med_ov := ovs[ovs.size() / 2] if not ovs.is_empty() else -999.0
+			var p20_ov := ovs[int(floor(float(ovs.size()) * 0.20))] if not ovs.is_empty() else -999.0
+			check(med_ov >= 4.0 and p20_ov >= 2.5,
+				"%s %s overlaps torso hem cleanly (med=%.1f, p20=%.1f)" % [cid, pname, med_ov, p20_ov])
+
+	# Decor compositing guard: verify firebox cavity containment, shelf plaster bay fit,
+	# winter parlor furniture clearance, and silhouette wall shadows.
+	var rs_raw := FileAccess.get_file_as_string("res://data/room_slots.json")
+	var rs: Variant = JSON.parse_string(rs_raw)
+	check(rs is Dictionary, "room_slots.json parses cleanly")
+	if rs is Dictionary:
+		var rooms: Dictionary = (rs as Dictionary).get("rooms", {})
+		var kitchen_slots: Dictionary = rooms.get("oak_kitchen", {}).get("slots", {})
+		var hearth_box := _decor_norm_rect("kitchen_hearth", kitchen_slots.get("kitchen_hearth", {}))
+		check(
+			hearth_box.position.x >= 0.745 and hearth_box.end.x <= 0.818 \
+			and hearth_box.position.y >= 0.575 and hearth_box.end.y <= 0.702,
+			"kitchen_hearth fits inside stone firebox cavity (%.3f..%.3f x %.3f..%.3f)" % [
+				hearth_box.position.x, hearth_box.end.x, hearth_box.position.y, hearth_box.end.y
+			]
+		)
+		var shelf_box := _decor_norm_rect("kitchen_shelf", kitchen_slots.get("kitchen_shelf", {}))
+		check(
+			shelf_box.position.x >= 0.464 and shelf_box.end.x <= 0.665 and shelf_box.position.y >= 0.345,
+			"kitchen_shelf stays within flat plaster bay (%.3f..%.3f, top=%.3f)" % [
+				shelf_box.position.x, shelf_box.end.x, shelf_box.position.y
+			]
+		)
+
+		var parlor_slots: Dictionary = rooms.get("winter_parlor", {}).get("slots", {})
+		var seat_box := _decor_norm_rect("parlor_seat", parlor_slots.get("parlor_seat", {}))
+		var quilts_box := _decor_norm_rect("parlor_quilts", parlor_slots.get("parlor_quilts", {}))
+		var sofa_box := _decor_norm_rect("parlor_sofa", parlor_slots.get("parlor_sofa", {}))
+		check(
+			seat_box.end.x <= quilts_box.position.x + 0.005 and quilts_box.end.x <= sofa_box.position.x + 0.005,
+			"winter_parlor floor slots stay horizontally separated (seat_r=%.3f, quilts=%.3f..%.3f, sofa_l=%.3f)" % [
+				seat_box.end.x, quilts_box.position.x, quilts_box.end.x, sofa_box.position.x
+			]
+		)
+
+	var bv_src := FileAccess.get_file_as_string("res://scripts/view/burrow_view.gd")
+	var wall_idx := bv_src.find("elif smode == \"wall\":")
+	var wall_block := bv_src.substr(wall_idx, 360) if wall_idx >= 0 else ""
+	check(
+		wall_block != "" and wall_block.contains("draw_texture_rect") and not wall_block.contains("Shapes.glow_ellipse"),
+		"BurrowView wall shadows use silhouette draw_texture_rect instead of generic glow_ellipse"
+	)
+
+
+func _decor_norm_rect(iid: String, slot: Dictionary) -> Rect2:
+	var x := float(slot.get("x", 0.5))
+	var y := float(slot.get("y", 0.5))
+	var w := float(slot.get("w", 0.1))
+	var img := Image.load_from_file(ProjectSettings.globalize_path("res://art/decor/%s.png" % iid))
+	var hn := w * (16.0 / 9.0) * (float(img.get_height()) / maxf(float(img.get_width()), 1.0)) if img and not img.is_empty() else w * 0.52
+	return Rect2(x - w * 0.5, y - hn * 0.5, w, hn)
 
 
 func _responsive_layout() -> void:

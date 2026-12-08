@@ -5,7 +5,7 @@ GODOT ?= godot
 XVFB  := __GLX_VENDOR_LIBRARY_NAME=mesa xvfb-run -a -s "-screen 0 1920x1080x24"
 PORT  ?= 8062
 
-.PHONY: help import test selfplay economy shots shots-phone shots-portrait cut-parts rigs rigs-shot play export serve
+.PHONY: help import test selfplay economy shots shots-phone shots-portrait review-crops cut-parts rigs rigs-shot play export serve
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -30,6 +30,13 @@ shots-phone: import ## Same at phone landscape size into /tmp/oakroot/shots-phon
 
 shots-portrait: import ## Same in portrait phone size into /tmp/oakroot/shots-portrait
 	$(XVFB) $(GODOT) --rendering-driver opengl3 --resolution 390x844 res://tests/shot.tscn -- /tmp/oakroot/shots-portrait
+
+review-crops: import ## Capture 4 furnished rooms + rigs and build 3x review crops into /tmp/oakroot/review
+	mkdir -p /tmp/oakroot/review/rooms /tmp/oakroot/review/rigs
+	rm -rf /tmp/oakroot/review/rooms/*.png /tmp/oakroot/review/rigs/frame-*.png /tmp/oakroot/review/rigs/rig-key-*.png /tmp/oakroot/review/crops_*.png
+	timeout 90 env $(XVFB) $(GODOT) --rendering-driver opengl3 --resolution 1280x720 res://tests/shot.tscn -- /tmp/oakroot/review/rooms rooms
+	timeout 90 env $(XVFB) $(GODOT) --rendering-driver opengl3 --resolution 1280x720 res://tests/rig_test.tscn -- /tmp/oakroot/review/rigs
+	uv run --with pillow --with numpy python3 tools/review-crops.py --rooms-dir /tmp/oakroot/review/rooms --rigs-dir /tmp/oakroot/review/rigs --out-dir /tmp/oakroot/review
 
 cut-parts: ## Cut character parts from art/source/*/cuts.json into 2x game sprites
 	@for f in art/source/*/cuts.json; do \
