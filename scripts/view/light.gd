@@ -48,9 +48,9 @@ static func draw_room_atmosphere(ci: CanvasItem, rid: String, rinfo: Dictionary,
 			Color(0.84, 0.92, 1.0, 0.14 * shimmer)
 		)
 
-	# Warm feathered hearth glow pool ONLY when an owned hearth/kettle fixture is active in the room.
+	# Warm feathered hearth glow pool ONLY when an owned hearth/lamp fixture is active in the room.
 	var lit_count := 0
-	for iid in ["kitchen_hearth", "kitchen_kettle", "library_lamp", "cellar_lantern", "parlor_mantle"]:
+	for iid in ["kitchen_hearth", "library_lamp", "cellar_lantern", "parlor_mantle"]:
 		if burrow.is_owned(iid):
 			for item in burrow.room_items(rid):
 				if str(item.id) == iid:
@@ -113,8 +113,8 @@ static func draw_room_atmosphere(ci: CanvasItem, rid: String, rinfo: Dictionary,
 		var pulse := 0.24 + 0.18 * sin(clock_t * 2.1 + fi * 1.9)
 		Shapes.disc(ci, mp, maxf(1.4, br.size.y * 0.0035), Color(Look.PLASTER, pulse))
 
-	# Kettle steam wisps rising from the left spout tip when kitchen_kettle is owned in oak_kitchen.
-	if burrow.is_owned("kitchen_kettle") and rid == "oak_kitchen" and rslots.has("kitchen_kettle"):
+	# Kettle steam wisps rising from the left spout tip only when both firebox fire and kettle are lit.
+	if burrow.is_owned("kitchen_hearth") and burrow.is_owned("kitchen_kettle") and rid == "oak_kitchen" and rslots.has("kitchen_kettle"):
 		var ks: Dictionary = rslots["kitchen_kettle"]
 		var sp := br.position + Vector2((float(ks.x) - float(ks.w) * 0.42) * br.size.x, (float(ks.y) - 0.012) * br.size.y)
 		for w_i in 3:

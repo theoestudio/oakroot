@@ -24,6 +24,7 @@ var tea_t := 0.0
 
 var _blink_timer := 3.0
 var _blink_left := 0.0
+var _pet_seated := false
 var _rng := RandomNumberGenerator.new()
 
 
@@ -181,10 +182,12 @@ func step(delta: float, p_data: GameData, p_burrow: Burrow, claimed_anchors: Dic
 
 	if rig:
 		rig.set_facing(facing)
-		rig.step_anim(state, state_t, _blink_left > 0.0)
+		var prop_ovr := "book" if (pet_t > 0.0 and _pet_seated) else ""
+		rig.step_anim(state, state_t, _blink_left > 0.0, prop_ovr)
 
 
 func react_pet() -> void:
+	_pet_seated = (state == "sit_read")
 	pet_t = 1.15
 	state = "happy_hop"
 
@@ -226,7 +229,11 @@ func _move_toward_target(delta: float) -> bool:
 	if dist <= step_dist:
 		norm_pos = target_pos
 		return false
-	norm_pos += diff.normalized() * step_dist
+	# Route long horizontal cross-room walks through the foreground floor lane to avoid clipping furniture.
+	var dir_vec := diff.normalized()
+	if absf(diff.x) > 0.14 and norm_pos.y < 0.795:
+		dir_vec = (Vector2(diff.x, maxf(diff.y, 0.805 - norm_pos.y))).normalized()
+	norm_pos += dir_vec * step_dist
 	return true
 
 

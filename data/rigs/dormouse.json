@@ -29,7 +29,7 @@
     {"name": "prop_none", "bone": "prop", "tex": ""},
     {"name": "prop_mug", "bone": "prop", "tex": "prop_mug.png", "offset": [5.0, 1.0], "scale": 1.15, "z": 4},
     {"name": "prop_teacup", "bone": "prop", "tex": "res://art/characters/field_mouse/prop_teacup.png", "offset": [6.5, 1.5], "scale": 1.32, "z": 4},
-    {"name": "prop_book", "bone": "prop", "tex": "res://art/characters/badger/prop_book.png", "offset": [6.0, 2.0], "scale": 1.04, "z": 6}
+    {"name": "prop_book", "bone": "prop", "tex": "res://art/characters/badger/prop_book.png", "offset": [4.0, 1.0], "scale": 1.02, "z": 4}
   ],
   "groups": {
     "face": ["face_neutral", "face_blink", "face_happy", "face_sip"],

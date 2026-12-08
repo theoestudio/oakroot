@@ -62,12 +62,22 @@ class _DecorNode extends Node2D:
 	var draw_shadow := false
 	var shadow_rx := 32.0
 	var shadow_ry := 8.0
+	var shadow_alpha := 0.34
+	var shadow_feet: Array = []
 	var fallback_fn: Callable
 
 	func _draw() -> void:
 		if draw_shadow:
-			var base_pt := Vector2(local_rect.get_center().x, local_rect.end.y - shadow_ry * 0.5)
-			Shapes.glow_ellipse(self, base_pt, shadow_rx, shadow_ry, Color(0.06, 0.03, 0.01, 0.34))
+			if not shadow_feet.is_empty():
+				for ft in shadow_feet:
+					if ft is Array and (ft as Array).size() >= 3:
+						var fpt := Vector2(local_rect.position.x + float(ft[0]) * local_rect.size.x, local_rect.position.y + float(ft[1]) * local_rect.size.y)
+						var rx := maxf(6.0, local_rect.size.x * float(ft[2]))
+						var ry := maxf(4.2, rx * 0.28)
+						Shapes.glow_ellipse(self, fpt, rx, ry, Color(0.06, 0.03, 0.01, shadow_alpha))
+			else:
+				var base_pt := Vector2(local_rect.get_center().x, local_rect.end.y - shadow_ry * 0.5)
+				Shapes.glow_ellipse(self, base_pt, shadow_rx, shadow_ry, Color(0.06, 0.03, 0.01, shadow_alpha))
 		if tex:
 			draw_texture_rect(tex, local_rect, false)
 		elif fallback_fn.is_valid():
@@ -207,8 +217,10 @@ func _sync_decor_nodes() -> void:
 		dn.tex = tex
 		dn.local_rect = Rect2(center - Vector2(w * 0.5, h * 0.5) - dn.position, Vector2(w, h))
 		dn.draw_shadow = (str(slot.get("shadow", "floor")) != "none")
-		dn.shadow_rx = w * 0.48
-		dn.shadow_ry = maxf(7.0, w * 0.095)
+		dn.shadow_rx = w * float(slot.get("shadow_rx_scale", 0.48))
+		dn.shadow_ry = maxf(7.0, w * float(slot.get("shadow_ry_scale", 0.095)))
+		dn.shadow_alpha = float(slot.get("shadow_alpha", 0.36))
+		dn.shadow_feet = slot.get("shadow_feet", [])
 		if tex == null:
 			var slot_type := str(item.slot)
 			var local_center := center - dn.position
@@ -339,6 +351,18 @@ func _critter_hit_rect(cid: String, br: Rect2) -> Rect2:
 	return Rect2(cpos.x - hw, top, hw * 2.0, maxf(48.0, bottom - top))
 
 
+func _sorted_critters_frontmost(rid: String) -> Array[String]:
+	var list: Array[String] = []
+	for cid in burrow.unlocked_critters(rid):
+		list.append(cid)
+	list.sort_custom(func(a: String, b: String) -> bool:
+		var za := (_actor_nodes[a] as Node2D).z_index if _actor_nodes.has(a) and _actor_nodes[a] is Node2D else 5
+		var zb := (_actor_nodes[b] as Node2D).z_index if _actor_nodes.has(b) and _actor_nodes[b] is Node2D else 5
+		return za > zb
+	)
+	return list
+
+
 func _gui_input(event: InputEvent) -> void:
 	if not burrow or not data:
 		return
@@ -347,7 +371,7 @@ func _gui_input(event: InputEvent) -> void:
 		var mm: InputEventMouseMotion = event
 		var hovering := false
 		if br.has_point(mm.position):
-			for cid in burrow.unlocked_critters(burrow.active_room):
+			for cid in _sorted_critters_frontmost(burrow.active_room):
 				if _critter_hit_rect(cid, br).has_point(mm.position):
 					hovering = true
 					break
@@ -359,8 +383,8 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		var rid := burrow.active_room
 
-		# Check critters in room.
-		for cid in burrow.unlocked_critters(rid):
+		# Check frontmost critters first so depth-sorted foreground actors win taps.
+		for cid in _sorted_critters_frontmost(rid):
 			var cpos := _critter_screen_pos(cid, br)
 			var hit_r := maxf(32.0, br.size.y * 0.11)
 			if _critter_hit_rect(cid, br).has_point(mb.position):
@@ -558,14 +582,37 @@ func _draw_decor_piece(iid: String, slot_type: String, _label_name: String, slot
 		var smode := str(slot.get("shadow", ""))
 		var dst := Rect2(center - Vector2(w * 0.5, h * 0.5), Vector2(w, h))
 		if smode == "floor":
-			var sx := center.x + float(slot.get("shadow_x_off", 0.0)) * w
-			var sy := center.y + h * float(slot.get("shadow_y_off", 0.47))
-			var srx := w * float(slot.get("shadow_rx_scale", 0.48))
-			var sry := maxf(6.0, w * float(slot.get("shadow_ry_scale", 0.09)))
-			var sa := float(slot.get("shadow_alpha", 0.34))
-			Shapes.glow_ellipse(self, Vector2(sx, sy), srx, sry, Color(0.06, 0.03, 0.01, sa))
+			var s_feet: Array = slot.get("shadow_feet", [])
+			var sa := float(slot.get("shadow_alpha", 0.36))
+			if not s_feet.is_empty():
+				for ft in s_feet:
+					if ft is Array and (ft as Array).size() >= 3:
+						var fpt := Vector2(dst.position.x + float(ft[0]) * w, dst.position.y + float(ft[1]) * h)
+						var rx := maxf(6.0, w * float(ft[2]))
+						var ry := maxf(4.2, rx * 0.28)
+						Shapes.glow_ellipse(self, fpt, rx, ry, Color(0.06, 0.03, 0.01, sa))
+			else:
+				var sx := center.x + float(slot.get("shadow_x_off", 0.0)) * w
+				var sy := center.y + h * float(slot.get("shadow_y_off", 0.47))
+				var srx := w * float(slot.get("shadow_rx_scale", 0.48))
+				var sry := maxf(6.0, w * float(slot.get("shadow_ry_scale", 0.09)))
+				Shapes.glow_ellipse(self, Vector2(sx, sy), srx, sry, Color(0.06, 0.03, 0.01, sa))
 		elif smode == "rug":
-			draw_texture_rect(tex, Rect2(dst.position + Vector2(0.0, 2.0), dst.size), false, Color(0.06, 0.03, 0.01, 0.24))
+			var rshape := str(slot.get("rug_shape", "trapezoid"))
+			if rshape == "oval":
+				Shapes.glow_ellipse(self, center + Vector2(0.0, 2.5), w * 0.49, h * 0.47, Color(0.06, 0.03, 0.01, 0.24))
+			else:
+				# Inset body shadow skipping outer cream fringe tassels so fringes never double-shadow.
+				var pad_top_x := w * 0.145
+				var pad_bot_x := w * 0.075
+				var pad_y := h * 0.04
+				var pts := PackedVector2Array([
+					Vector2(dst.position.x + pad_top_x, dst.position.y + pad_y + 2.0),
+					Vector2(dst.end.x - pad_top_x, dst.position.y + pad_y + 2.0),
+					Vector2(dst.end.x - pad_bot_x, dst.end.y - pad_y + 2.5),
+					Vector2(dst.position.x + pad_bot_x, dst.end.y - pad_y + 2.5),
+				])
+				Shapes.poly(self, pts, Color(0.06, 0.03, 0.01, 0.22))
 		elif smode == "wall":
 			# Silhouette-hugging drop shadow so brackets, herb bundles, and wreath centers stay crisp.
 			draw_texture_rect(tex, Rect2(dst.position + Vector2(3.5, 6.0), dst.size), false, Color(0.05, 0.02, 0.01, 0.11))

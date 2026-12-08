@@ -436,11 +436,11 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 			if bones.has("arm_front"):
 				var af: Bone2D = bones["arm_front"]
 				var af_rest_deg := rad_to_deg(float(rest_rot.get("arm_front", 0.0)))
-				var lift_span := 16.0 if af_rest_deg < -10.0 else 22.0
+				var lift_span := 24.0 if af_rest_deg < -10.0 else 32.0
 				var base_deg := minf(af_rest_deg - 4.0, -6.0)
-				af.position = (rest_pos["arm_front"] as Vector2) + Vector2(1.5 * sip_lift, -1.5 * sip_lift)
+				af.position = (rest_pos["arm_front"] as Vector2) + Vector2(2.0 * sip_lift, -3.5 * sip_lift)
 				af.rotation = deg_to_rad(base_deg - lift_span * sip_lift)
-			_pose_bone("prop", Vector2.ZERO, 12.0 * sip_lift)
+			_pose_bone("prop", Vector2.ZERO, 16.0 * sip_lift)
 			_pose_bone("foot_l", Vector2.ZERO, 0.0)
 			_pose_bone("foot_r", Vector2(1.0, 0.0), 0.0)
 			squash = 0.02 * sip_lift
@@ -452,7 +452,8 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 			_pose_bone("torso", Vector2(0.0, (1.0 - arc) * 2.5), bounce * 4.0, Vector2(0.96 + (1.0 - arc) * 0.08, 1.05 - (1.0 - arc) * 0.08))
 			_pose_bone("head", Vector2(0.0, -arc * 1.6), -bounce * 5.0)
 			_pose_bone("tail", Vector2.ZERO, sin(p_t * 11.0) * 16.0)
-			_pose_bone("arm_back", Vector2(1.5, -3.0), -105.0 + arc * 16.0)
+			var ab_deg := (-48.0 + arc * 14.0) if rig_id == "little_owl" else (-105.0 + arc * 16.0)
+			_pose_bone("arm_back", Vector2(1.5, -3.0), ab_deg)
 			_pose_bone("arm_front", Vector2(1.5, 1.0), -22.0 + arc * 10.0)
 			_pose_bone("prop", Vector2(2.0, 2.0), bounce * 7.0)
 			_pose_bone("foot_l", Vector2(0.8, -arc * 2.5), -10.0 * arc)
@@ -467,8 +468,8 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 			_pose_bone("tail", Vector2(-1.5, 2.0), 18.0 + breath * 3.5)
 			_pose_bone("arm_back", Vector2(-1.0, 1.5), 11.0)
 			_pose_bone("arm_front", Vector2(1.5, 1.5), 14.0)
-			_pose_bone("foot_l", Vector2(2.0, 0.5), -10.0)
-			_pose_bone("foot_r", Vector2(3.5, 0.5), -8.0)
+			_pose_bone("foot_l", Vector2(1.5, 1.5), -2.0)
+			_pose_bone("foot_r", Vector2(2.5, 1.0), -2.0)
 			squash = 0.04 + breath * 0.02
 			amp = 0.010
 		_:
