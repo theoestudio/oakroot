@@ -37,6 +37,7 @@ cut-parts: ## Cut character parts from art/source/*/cuts.json into 2x game sprit
 		id=$$(basename "$$(dirname "$$f")"); \
 		uv run --with pillow --with numpy python3 tools/cut-parts.py "$$f" --contact "/tmp/oakroot/rigs/parts_$$id.png"; \
 	done
+	uv run --with pillow --with numpy python3 tools/make-ui-chrome.py
 
 rigs: import ## Open the cutout animation test scene in a desktop window
 	$(GODOT) --path . res://tests/rig_test.tscn

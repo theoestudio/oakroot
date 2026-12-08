@@ -216,8 +216,8 @@ func _rebuild_rows() -> void:
 	var card_sb := Look.make_wood_plaque(Color("3b2417"), Color("78502e"), 10, 1)
 	card_sb.content_margin_left = 12
 	card_sb.content_margin_right = 12
-	card_sb.content_margin_top = 8
-	card_sb.content_margin_bottom = 8
+	card_sb.content_margin_top = 9
+	card_sb.content_margin_bottom = 9
 
 	var raw_items := burrow.room_items(room_id)
 	var sorted_entries: Array[Dictionary] = []
@@ -314,7 +314,7 @@ func _rebuild_rows() -> void:
 
 		var owned := burrow.is_owned(iid)
 		var can := burrow.can_buy(iid) == ""
-		var action_w := 76.0 if compact else 96.0
+		var action_w := 82.0 if compact else 98.0
 		if owned:
 			var owned_badge := PanelContainer.new()
 			owned_badge.add_theme_stylebox_override("panel", Look.make_inset_plaque(Color("222e1c"), Color("6f8a5b"), 8))

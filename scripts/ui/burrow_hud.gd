@@ -245,8 +245,12 @@ func _build_ui() -> void:
 		var content := VBoxContainer.new()
 		content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		content.set_anchors_preset(Control.PRESET_FULL_RECT)
+		content.offset_left = 6.0
+		content.offset_right = -6.0
+		content.offset_top = 4.0
+		content.offset_bottom = -5.0
 		content.alignment = BoxContainer.ALIGNMENT_CENTER
-		content.add_theme_constant_override("separation", 1)
+		content.add_theme_constant_override("separation", 0)
 		btn.add_child(content)
 		_room_content[rid] = content
 
@@ -274,7 +278,7 @@ func _build_ui() -> void:
 
 	_settings_btn = Button.new()
 	Look.apply_button_style(_settings_btn, false, true)
-	_settings_btn.custom_minimum_size = Vector2(52, 44)
+	_settings_btn.custom_minimum_size = Vector2(48, 44)
 	_settings_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_settings_btn.expand_icon = false
 	_settings_btn.tooltip_text = "Settings (Layout, Sound, Board Guide)"
@@ -315,10 +319,10 @@ func _build_ui() -> void:
 	# Portrait dedicated Room Banner above the cutaway frame.
 	_portrait_banner = PanelContainer.new()
 	var pb_sb := Look.make_wood_plaque(Color("352116"), Color("9b6938"), 12, 2)
-	pb_sb.content_margin_left = 8
-	pb_sb.content_margin_right = 8
-	pb_sb.content_margin_top = 6
-	pb_sb.content_margin_bottom = 6
+	pb_sb.content_margin_left = 10
+	pb_sb.content_margin_right = 10
+	pb_sb.content_margin_top = 8
+	pb_sb.content_margin_bottom = 9
 	_portrait_banner.add_theme_stylebox_override("panel", pb_sb)
 	_portrait_banner.visible = false
 	add_child(_portrait_banner)
@@ -523,7 +527,7 @@ func refresh() -> void:
 			btn.icon = null
 			var active := rid == burrow.active_room
 			Look.apply_button_style(btn, active, compact_rooms)
-			btn.custom_minimum_size = Vector2(0.0, 46.0) if (portrait or rail) else Vector2(92.0, 46.0)
+			btn.custom_minimum_size = Vector2(0.0, 46.0) if (portrait or rail) else Vector2(96.0, 46.0)
 			btn.tooltip_text = str(ROOM_META.get(rid, base_txt))
 			if content_box:
 				content_box.visible = true
@@ -559,7 +563,7 @@ func refresh() -> void:
 		_settings_btn.icon = Look.ui_button_icon("icon_gear", 22)
 		_settings_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_settings_btn.text = ""
-		_settings_btn.custom_minimum_size = Vector2(52.0, 44.0)
+		_settings_btn.custom_minimum_size = Vector2(48.0, 44.0)
 
 	var action_compact := portrait or rail
 	if _shop_btn:

@@ -54,34 +54,6 @@
       "clear_holes": {"tol": 22.0, "max_chroma": 20.0, "min_area": 30},
       "margin": 4
     },
-    "panel_wood": {
-      "source": "chrome_sheet.png",
-      "rect": [50, 92, 555, 298],
-      "extra_scale": 0.72,
-      "mode": "flood",
-      "margin": 2
-    },
-    "panel_parchment": {
-      "source": "chrome_sheet.png",
-      "rect": [660, 92, 555, 298],
-      "extra_scale": 0.72,
-      "mode": "flood",
-      "margin": 2
-    },
-    "btn_wood": {
-      "source": "chrome_sheet.png",
-      "rect": [48, 459, 556, 298],
-      "extra_scale": 0.66,
-      "mode": "flood",
-      "margin": 2
-    },
-    "btn_gold": {
-      "source": "chrome_sheet.png",
-      "rect": [660, 458, 556, 299],
-      "extra_scale": 0.66,
-      "mode": "flood",
-      "margin": 2
-    },
     "lock": {
       "rect": [350, 510, 170, 212],
       "mode": "flood",

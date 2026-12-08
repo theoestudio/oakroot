@@ -317,7 +317,7 @@ static func make_inset_plaque(bg := Color("1c1009"), edge := Color("694528"), ra
 
 static func make_wood_plaque(bg := Color("432b1d"), edge := Color("8b5d34"), radius := 10, border_w := 2) -> StyleBox:
 	if radius > 0:
-		var nine := _make_nine_slice("panel_wood", 26.0, 22.0, Color.WHITE, 16.0, 12.0)
+		var nine := _make_nine_slice("panel_wood", 15.0, 15.0, Color.WHITE, 14.0, 10.0)
 		if nine:
 			return nine
 	var sb := StyleBoxFlat.new()
@@ -340,7 +340,7 @@ static func make_wood_plaque(bg := Color("432b1d"), edge := Color("8b5d34"), rad
 
 static func make_parchment_plaque(radius := 10) -> StyleBox:
 	if radius > 0:
-		var nine := _make_nine_slice("panel_parchment", 24.0, 18.0, Color.WHITE, 16.0, 10.0)
+		var nine := _make_nine_slice("panel_parchment", 14.0, 14.0, Color.WHITE, 14.0, 9.0)
 		if nine:
 			return nine
 	var sb := StyleBoxFlat.new()
@@ -430,24 +430,24 @@ static func _button_style_set(kind: String, compact: bool) -> Dictionary:
 		match kind:
 			"prim":
 				set_dict = {
-					normal = _make_nine_slice("btn_gold", 20.0, 16.0, Color.WHITE, pad_h, 6.0),
-					hover = _make_nine_slice("btn_gold", 20.0, 16.0, Color(1.10, 1.07, 1.02), pad_h, 6.0),
-					pressed = _make_nine_slice("btn_gold", 20.0, 16.0, Color(0.84, 0.80, 0.74), pad_h, 6.0),
-					disabled = _make_nine_slice("btn_gold", 20.0, 16.0, Color(0.62, 0.56, 0.50, 0.58), pad_h, 6.0),
+					normal = _make_nine_slice("btn_gold", 12.0, 12.0, Color.WHITE, pad_h, 5.0),
+					hover = _make_nine_slice("btn_gold", 12.0, 12.0, Color(1.10, 1.07, 1.02), pad_h, 5.0),
+					pressed = _make_nine_slice("btn_gold", 12.0, 12.0, Color(0.84, 0.80, 0.74), pad_h, 5.0),
+					disabled = _make_nine_slice("btn_gold", 12.0, 12.0, Color(0.62, 0.56, 0.50, 0.58), pad_h, 5.0),
 				}
 			"lock":
 				set_dict = {
-					normal = _make_nine_slice("btn_wood", 20.0, 16.0, Color(0.68, 0.62, 0.58, 0.88), pad_h, 6.0),
-					hover = _make_nine_slice("btn_wood", 20.0, 16.0, Color(0.86, 0.80, 0.74, 0.96), pad_h, 6.0),
-					pressed = _make_nine_slice("btn_wood", 20.0, 16.0, Color(0.56, 0.50, 0.46, 0.92), pad_h, 6.0),
-					disabled = _make_nine_slice("btn_wood", 20.0, 16.0, Color(0.55, 0.50, 0.46, 0.65), pad_h, 6.0),
+					normal = _make_nine_slice("btn_wood", 12.0, 12.0, Color(0.68, 0.62, 0.58, 0.88), pad_h, 5.0),
+					hover = _make_nine_slice("btn_wood", 12.0, 12.0, Color(0.86, 0.80, 0.74, 0.96), pad_h, 5.0),
+					pressed = _make_nine_slice("btn_wood", 12.0, 12.0, Color(0.56, 0.50, 0.46, 0.92), pad_h, 5.0),
+					disabled = _make_nine_slice("btn_wood", 12.0, 12.0, Color(0.55, 0.50, 0.46, 0.65), pad_h, 5.0),
 				}
 			_:
 				set_dict = {
-					normal = _make_nine_slice("btn_wood", 20.0, 16.0, Color.WHITE, pad_h, 6.0),
-					hover = _make_nine_slice("btn_wood", 20.0, 16.0, Color(1.12, 1.09, 1.04), pad_h, 6.0),
-					pressed = _make_nine_slice("btn_wood", 20.0, 16.0, Color(0.84, 0.80, 0.76), pad_h, 6.0),
-					disabled = _make_nine_slice("btn_wood", 20.0, 16.0, Color(0.60, 0.56, 0.52, 0.58), pad_h, 6.0),
+					normal = _make_nine_slice("btn_wood", 12.0, 12.0, Color.WHITE, pad_h, 5.0),
+					hover = _make_nine_slice("btn_wood", 12.0, 12.0, Color(1.12, 1.09, 1.04), pad_h, 5.0),
+					pressed = _make_nine_slice("btn_wood", 12.0, 12.0, Color(0.84, 0.80, 0.76), pad_h, 5.0),
+					disabled = _make_nine_slice("btn_wood", 12.0, 12.0, Color(0.60, 0.56, 0.52, 0.58), pad_h, 5.0),
 				}
 	else:
 		match kind:
@@ -483,8 +483,8 @@ static func _button_style_set(kind: String, compact: bool) -> Dictionary:
 		var sb: StyleBox = set_dict[sb_name]
 		sb.content_margin_left = pad_h
 		sb.content_margin_right = pad_h
-		sb.content_margin_top = 6
-		sb.content_margin_bottom = 7
+		sb.content_margin_top = 5
+		sb.content_margin_bottom = 6
 
 	_btn_styles[key] = set_dict
 	return set_dict

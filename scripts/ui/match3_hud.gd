@@ -115,12 +115,12 @@ func _build_ui() -> void:
 	_goal_plaque = PanelContainer.new()
 	_goal_plaque.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var gsb := Look.make_parchment_plaque(10)
-	gsb.content_margin_left = 18
-	gsb.content_margin_right = 18
-	gsb.content_margin_top = 8
-	gsb.content_margin_bottom = 8
+	gsb.content_margin_left = 14
+	gsb.content_margin_right = 14
+	gsb.content_margin_top = 6
+	gsb.content_margin_bottom = 7
 	_goal_plaque.add_theme_stylebox_override("panel", gsb)
-	_goal_plaque.custom_minimum_size = Vector2(88.0, 44.0)
+	_goal_plaque.custom_minimum_size = Vector2(78.0, 42.0)
 	_top_row1.add_child(_goal_plaque)
 
 	_goals_box = GridContainer.new()
@@ -136,7 +136,7 @@ func _build_ui() -> void:
 
 	_settings_btn = Button.new()
 	Look.apply_button_style(_settings_btn, false, true)
-	_settings_btn.custom_minimum_size = Vector2(52, 44)
+	_settings_btn.custom_minimum_size = Vector2(48, 44)
 	_settings_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_settings_btn.expand_icon = false
 	_settings_btn.tooltip_text = "Settings (Layout, Sound, Guide, Restart)"
@@ -260,7 +260,7 @@ func refresh() -> void:
 		_settings_btn.icon = Look.ui_button_icon("icon_gear", 22)
 		_settings_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_settings_btn.text = ""
-		_settings_btn.custom_minimum_size = Vector2(52.0, 44.0)
+		_settings_btn.custom_minimum_size = Vector2(48.0, 44.0)
 	if not sim:
 		return
 
