@@ -50,7 +50,7 @@ func set_music(enabled: bool) -> void:
 	save_settings()
 
 
-func play(id: String, pitch := 1.0) -> void:
+func play(id: String, pitch := 1.0, vol_db := 0.0) -> void:
 	if not sound_on or _pool.is_empty():
 		return
 	var stream := _load_stream(id)
@@ -59,6 +59,7 @@ func play(id: String, pitch := 1.0) -> void:
 	var player := _pick_player()
 	player.stream = stream
 	player.pitch_scale = pitch
+	player.volume_db = vol_db
 	player.play()
 
 

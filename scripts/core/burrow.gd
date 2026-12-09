@@ -3,6 +3,8 @@ extends RefCounted
 ## Pure headless burrow progression, decor catalog, room meters, critter unlocks,
 ## interactive petting/tea/upkeep, and save-file serialization.
 
+const MAX_SUPPLY_COUNT := 9
+
 var catalog: Dictionary = {}
 var _room_order: Array[String] = []
 var _room_by_id: Dictionary = {}
@@ -18,6 +20,10 @@ var unlocked_rooms: Array[String] = []
 var pet_last_sec: Dictionary = {}  # critter_id -> float (UTC unix sec)
 var tea_last_sec := 0.0
 var upkeep_pending: Dictionary = {}  # room_id -> bool
+var tea_buff_moves := 0
+var pet_buff_booster := false
+var supplies: Dictionary = {"hammer": 0, "bomb": 0, "shuffle": 0}
+var burrow_celebrated := false
 
 
 static func now_unix() -> float:
@@ -164,6 +170,153 @@ func total_stars() -> int:
 	return n
 
 
+func total_meters() -> Dictionary:
+	var comfort := 0
+	var warmth := 0
+	var pantry := 0
+	for rid in _room_order:
+		var m := room_meters(rid)
+		comfort += int(m.comfort)
+		warmth += int(m.warmth)
+		pantry += int(m.pantry)
+	return {
+		comfort = comfort,
+		warmth = warmth,
+		pantry = pantry,
+		stars = total_stars(),
+		max_stars = _room_order.size() * 3,
+	}
+
+
+func match3_perks() -> Dictionary:
+	var tm := total_meters()
+	var comfort := int(tm.comfort)
+	var warmth := int(tm.warmth)
+	var pantry := int(tm.pantry)
+	var pet_tea_mult := 1.0 + clampf(float(comfort) / 200.0, 0.0, 2.0)
+	var warmth_extra_moves := clampi(warmth / 100, 0, 4)
+	var pantry_coin_per_move := clampi((pantry / 100) * 4, 0, 16)
+	var start_booster := ""
+	if pantry >= 400:
+		start_booster = "both"
+	elif pantry >= 250:
+		start_booster = "ember_bomb"
+	elif pantry >= 100:
+		start_booster = "line"
+	return {
+		comfort = comfort,
+		warmth = warmth,
+		pantry = pantry,
+		stars = int(tm.stars),
+		max_stars = int(tm.max_stars),
+		pet_tea_mult = pet_tea_mult,
+		warmth_extra_moves = warmth_extra_moves,
+		pantry_coin_per_move = pantry_coin_per_move,
+		start_booster = start_booster,
+	}
+
+
+func is_burrow_complete() -> bool:
+	return not _room_order.is_empty() and total_stars() >= _room_order.size() * 3
+
+
+func peek_next_level_buffs() -> Dictionary:
+	var perks := match3_perks()
+	var boosters: Array[String] = []
+	var sb := str(perks.start_booster)
+	if sb == "both":
+		boosters.append("line_h")
+		boosters.append("ember_bomb")
+	elif sb == "ember_bomb":
+		boosters.append("ember_bomb")
+	elif sb == "line":
+		boosters.append("line_h")
+	if pet_buff_booster:
+		boosters.append("line_v")
+	return {
+		warmth_moves = int(perks.warmth_extra_moves),
+		tea_moves = tea_buff_moves,
+		extra_moves = int(perks.warmth_extra_moves) + tea_buff_moves,
+		pet_booster = pet_buff_booster,
+		pantry_booster = sb,
+		starting_specials = boosters,
+	}
+
+
+func consume_next_level_buffs() -> Dictionary:
+	var snap := peek_next_level_buffs()
+	tea_buff_moves = 0
+	pet_buff_booster = false
+	return snap
+
+
+static func supply_catalog() -> Array[Dictionary]:
+	return [
+		{
+			id = "hammer",
+			name = "Acorn Hammer",
+			cost = 50,
+			short = "Hammer",
+			desc = "Smash 1 cell or obstacle without spending a move.",
+		},
+		{
+			id = "bomb",
+			name = "Ember Satchel",
+			cost = 75,
+			short = "Bomb",
+			desc = "Blast a 3x3 area anywhere without spending a move.",
+		},
+		{
+			id = "shuffle",
+			name = "Forest Breeze",
+			cost = 45,
+			short = "Shuffle",
+			desc = "Reshuffle loose tiles cleanly without spending a move.",
+		},
+	]
+
+
+func supply_count(supply_id: String) -> int:
+	return maxi(int(supplies.get(supply_id, 0)), 0)
+
+
+func _supply_def(supply_id: String) -> Dictionary:
+	for item in supply_catalog():
+		if str(item.id) == supply_id:
+			return item
+	return {}
+
+
+func can_buy_supply(supply_id: String) -> String:
+	var item := _supply_def(supply_id)
+	if item.is_empty():
+		return "unknown supply"
+	if supply_count(supply_id) >= MAX_SUPPLY_COUNT:
+		return "bag full"
+	if coins < int(item.cost):
+		return "not enough coins"
+	return ""
+
+
+func buy_supply(supply_id: String) -> Dictionary:
+	var reason := can_buy_supply(supply_id)
+	if reason != "":
+		return {ok = false, reason = reason, item = {}, count = supply_count(supply_id), coins = coins}
+	var item := _supply_def(supply_id)
+	coins -= int(item.cost)
+	var next_count := supply_count(supply_id) + 1
+	supplies[supply_id] = next_count
+	return {ok = true, reason = "", item = item, count = next_count, coins = coins}
+
+
+func use_supply(supply_id: String) -> bool:
+	var cur := supply_count(supply_id)
+	if cur <= 0:
+		return false
+	supplies[supply_id] = cur - 1
+	return true
+
+
 func unlocked_critters(room_id := "") -> Array[String]:
 	var out: Array[String] = []
 	for rid in unlocked_rooms:
@@ -213,30 +366,48 @@ func buy(item_id: String) -> Dictionary:
 	_sync_room_unlocks()
 
 	var new_rooms: Array[String] = []
+	var gift_supplies: Array[Dictionary] = []
 	for rid in unlocked_rooms:
 		if not rid in prev_rooms:
 			new_rooms.append(rid)
+			var gift_id := ""
+			if rid == "trunk_library":
+				gift_id = "hammer"
+			elif rid == "cellar_pantry":
+				gift_id = "bomb"
+			elif rid == "winter_parlor":
+				gift_id = "shuffle"
+			if gift_id != "":
+				var cur_sup := supply_count(gift_id)
+				if cur_sup < MAX_SUPPLY_COUNT:
+					supplies[gift_id] = cur_sup + 1
+					var gdef := _supply_def(gift_id)
+					gift_supplies.append({id = gift_id, count = 1, name = str(gdef.get("name", gift_id))})
 	var new_critters: Array[String] = []
 	for cid in unlocked_critters():
 		if not cid in prev_critters:
 			new_critters.append(cid)
 
 	var new_stars := int(room_meters(room_id).stars)
+	var just_completed := is_burrow_complete() and not burrow_celebrated
 	return {
 		ok = true,
 		reason = "",
 		item = item,
 		newly_unlocked_rooms = new_rooms,
 		newly_unlocked_critters = new_critters,
+		gift_supplies = gift_supplies,
 		stars = new_stars,
 		star_gained = new_stars > prev_stars,
+		burrow_completed = just_completed,
 	}
 
 
 func record_level_win(level_num: int, moves_left: int, coin_reward := -1) -> Dictionary:
 	var econ: Dictionary = catalog.get("economy", {})
+	var perks := match3_perks()
 	var base := int(econ.get("base_win_coins", 120))
-	var per_move := int(econ.get("move_bonus_coins", 12))
+	var per_move := int(econ.get("move_bonus_coins", 12)) + int(perks.pantry_coin_per_move)
 	var clamped_moves := maxi(moves_left, 0)
 	var base_coins := coin_reward if coin_reward >= 0 else base
 	var move_bonus := 0 if coin_reward >= 0 else clamped_moves * per_move
@@ -306,9 +477,20 @@ func pet_critter(critter_id: String, now_sec := -1.0) -> Dictionary:
 	if rem > 0.0:
 		return {ok = false, reason = "cooling down", coins = 0, cooldown_left = rem}
 	pet_last_sec[critter_id] = t
-	var tip := int(cdef.get("pet_coins", 10))
+	var perks := match3_perks()
+	var base_tip := int(cdef.get("pet_coins", 10))
+	var tip := int(round(float(base_tip) * float(perks.pet_tea_mult)))
 	coins += tip
-	return {ok = true, reason = "", coins = tip, cooldown_left = cd}
+	var buff_granted := not pet_buff_booster
+	pet_buff_booster = true
+	return {
+		ok = true,
+		reason = "",
+		coins = tip,
+		cooldown_left = cd,
+		pet_buff_booster = pet_buff_booster,
+		buff_granted = buff_granted,
+	}
 
 
 func serve_tea(now_sec := -1.0) -> Dictionary:
@@ -319,9 +501,20 @@ func serve_tea(now_sec := -1.0) -> Dictionary:
 	if rem > 0.0:
 		return {ok = false, reason = "cooling down", coins = 0, cooldown_left = rem}
 	tea_last_sec = t
-	var tip := int(econ.get("tea_coins", 25))
+	var perks := match3_perks()
+	var base_tip := int(econ.get("tea_coins", 25))
+	var tip := int(round(float(base_tip) * float(perks.pet_tea_mult)))
 	coins += tip
-	return {ok = true, reason = "", coins = tip, cooldown_left = cd}
+	var buff_granted := tea_buff_moves < 2
+	tea_buff_moves = maxi(tea_buff_moves, 2)
+	return {
+		ok = true,
+		reason = "",
+		coins = tip,
+		cooldown_left = cd,
+		tea_buff_moves = tea_buff_moves,
+		buff_granted = buff_granted,
+	}
 
 
 func has_upkeep(room_id: String) -> bool:
@@ -371,6 +564,10 @@ func to_dict() -> Dictionary:
 		pet_last_sec = pet_last_sec.duplicate(),
 		tea_last_sec = tea_last_sec,
 		upkeep_pending = upkeep_pending.duplicate(),
+		tea_buff_moves = tea_buff_moves,
+		pet_buff_booster = pet_buff_booster,
+		supplies = supplies.duplicate(),
+		burrow_celebrated = burrow_celebrated,
 	}
 
 
@@ -410,6 +607,14 @@ static func from_dict(burrow_data: Dictionary, d: Dictionary, now_sec := -1.0) -
 		for k: Variant in up.keys():
 			if bool(up[k]):
 				b.upkeep_pending[str(k)] = true
+	b.tea_buff_moves = clampi(int(d.get("tea_buff_moves", 0)), 0, 4)
+	b.pet_buff_booster = bool(d.get("pet_buff_booster", false))
+	b.burrow_celebrated = bool(d.get("burrow_celebrated", false))
+	var sup: Variant = d.get("supplies", {})
+	if sup is Dictionary:
+		for sk in ["hammer", "bomb", "shuffle"]:
+			if sup.has(sk):
+				b.supplies[sk] = clampi(int(sup[sk]), 0, MAX_SUPPLY_COUNT)
 	return b
 
 

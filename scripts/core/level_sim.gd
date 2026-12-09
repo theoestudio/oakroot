@@ -7,6 +7,9 @@ var level_def: Dictionary = {}
 var board: MatchBoard
 var moves_left := 20
 var moves_total := 20
+var extra_moves := 0
+var active_buffs: Dictionary = {}
+var starting_specials: Array[Dictionary] = []
 var won := false
 var lost := false
 
@@ -19,18 +22,26 @@ var progress := {
 }
 
 
-static func create(p_level_def: Dictionary, seed_override := -1) -> LevelSim:
+static func create(p_level_def: Dictionary, seed_override := -1, buffs := {}) -> LevelSim:
 	var sim := LevelSim.new()
 	sim.level_def = p_level_def
 	sim.level_num = int(p_level_def.get("id", 1))
 	var rows := int(p_level_def.get("rows", MatchBoard.DEFAULT_ROWS))
 	var cols := int(p_level_def.get("cols", MatchBoard.DEFAULT_COLS))
 	var seed_val := seed_override if seed_override >= 0 else int(p_level_def.get("seed", sim.level_num * 101 + 7))
-	sim.moves_total = maxi(int(p_level_def.get("moves", 20)), 1)
+	sim.active_buffs = buffs.duplicate(true)
+	sim.extra_moves = maxi(int(buffs.get("extra_moves", 0)), 0)
+	sim.moves_total = maxi(int(p_level_def.get("moves", 20)) + sim.extra_moves, 1)
 	sim.moves_left = sim.moves_total
 
 	sim.board = MatchBoard.create(rows, cols, seed_val)
 	sim._apply_layout(p_level_def)
+	var specs_raw: Variant = buffs.get("starting_specials", [])
+	if specs_raw is Array and not specs_raw.is_empty():
+		var specs: Array[String] = []
+		for sv: Variant in specs_raw:
+			specs.append(str(sv))
+		sim.starting_specials = sim.board.spawn_starting_specials(specs)
 	sim._init_goals(p_level_def)
 	return sim
 
@@ -108,6 +119,24 @@ func activate_special(pos: Vector2i) -> Dictionary:
 	if won or lost:
 		return {ok = false, won = won, lost = lost, moves_left = moves_left, goal_states = goal_status()}
 	return _apply_board_result(board.activate_special(pos))
+
+
+func use_hammer(pos: Vector2i) -> Dictionary:
+	if won or lost:
+		return {ok = false, won = won, lost = lost, moves_left = moves_left, goal_states = goal_status()}
+	return _apply_board_result(board.apply_hammer(pos))
+
+
+func use_supply_bomb(pos: Vector2i) -> Dictionary:
+	if won or lost:
+		return {ok = false, won = won, lost = lost, moves_left = moves_left, goal_states = goal_status()}
+	return _apply_board_result(board.apply_supply_bomb(pos))
+
+
+func use_supply_shuffle() -> Dictionary:
+	if won or lost:
+		return {ok = false, won = won, lost = lost, moves_left = moves_left, goal_states = goal_status()}
+	return _apply_board_result(board.apply_supply_shuffle())
 
 
 func _apply_board_result(res: Dictionary) -> Dictionary:
@@ -231,6 +260,9 @@ func to_dict() -> Dictionary:
 		level_def = level_def,
 		moves_left = moves_left,
 		moves_total = moves_total,
+		extra_moves = extra_moves,
+		active_buffs = active_buffs.duplicate(true),
+		starting_specials = starting_specials.duplicate(true),
 		won = won,
 		lost = lost,
 		goals = goals.duplicate(true),
@@ -245,6 +277,14 @@ static func from_dict(d: Dictionary) -> LevelSim:
 	sim.level_def = d.get("level_def", {})
 	sim.moves_left = int(d.get("moves_left", 20))
 	sim.moves_total = int(d.get("moves_total", 20))
+	sim.extra_moves = int(d.get("extra_moves", 0))
+	var ab: Variant = d.get("active_buffs", {})
+	sim.active_buffs = ab.duplicate(true) if ab is Dictionary else {}
+	var sspecs: Variant = d.get("starting_specials", [])
+	if sspecs is Array:
+		for item: Variant in sspecs:
+			if item is Dictionary:
+				sim.starting_specials.append(item.duplicate(true))
 	sim.won = bool(d.get("won", false))
 	sim.lost = bool(d.get("lost", false))
 	sim.goals = []

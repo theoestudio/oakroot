@@ -378,6 +378,100 @@ func activate_special(pos: Vector2i) -> Dictionary:
 	return _finish_move(pos, pos, cascades, events, stats)
 
 
+func apply_hammer(pos: Vector2i) -> Dictionary:
+	if not in_bounds(pos):
+		return _empty_move_result()
+	if not has_jar(pos) and not has_roots(pos) and dirt_at(pos) <= 0 \
+			and (tile_at(pos) == "" or tile_at(pos) == TILE_PINECONE):
+		return _empty_move_result()
+	return _apply_direct_cells(pos, [pos], "hammer")
+
+
+func apply_supply_bomb(pos: Vector2i) -> Dictionary:
+	if not in_bounds(pos):
+		return _empty_move_result()
+	return _apply_direct_cells(pos, _square_cells(pos, 1), SPECIAL_BOMB)
+
+
+func apply_supply_shuffle() -> Dictionary:
+	_reshuffle()
+	return {
+		ok = true,
+		cascades = 0,
+		cleared = 0,
+		cleared_by_kind = {},
+		dirt_cleared = 0,
+		roots_cleared = 0,
+		jars_broken = 0,
+		pinecones_dropped = 0,
+		specials_created = 0,
+		moves_used = 0,
+		events = [{type = "shuffled", post_state = _visual_snapshot()}],
+	}
+
+
+func spawn_starting_specials(specs: Array[String]) -> Array[Dictionary]:
+	var placed: Array[Dictionary] = []
+	for sp_kind in specs:
+		if not sp_kind in [SPECIAL_LINE_H, SPECIAL_LINE_V, SPECIAL_BOMB, SPECIAL_ACORN]:
+			continue
+		var cands: Array[Vector2i] = []
+		for r in rows:
+			for c in cols:
+				var p := Vector2i(c, r)
+				if is_swappable(p) and not is_fixed_blocker(p) \
+						and special_at(p) == SPECIAL_NONE and _is_matchable_tile(tile_at(p)):
+					cands.append(p)
+		if cands.is_empty():
+			continue
+		# Shuffle indices using seeded rng, preferring placements that preserve valid moves.
+		for i in range(cands.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var tmp := cands[i]
+			cands[i] = cands[j]
+			cands[j] = tmp
+		var chosen := Vector2i(-1, -1)
+		for cand in cands:
+			special[cand.y][cand.x] = sp_kind
+			if not find_valid_moves().is_empty():
+				chosen = cand
+				break
+			special[cand.y][cand.x] = SPECIAL_NONE
+		if chosen == Vector2i(-1, -1):
+			chosen = cands[0]
+			special[chosen.y][chosen.x] = sp_kind
+		placed.append({pos = chosen, special = sp_kind})
+	return placed
+
+
+func _apply_direct_cells(origin: Vector2i, raw_targets: Array[Vector2i], sp_label: String) -> Dictionary:
+	var targets: Array[Vector2i] = []
+	for tp in raw_targets:
+		if in_bounds(tp):
+			targets.append(tp)
+	if targets.is_empty():
+		return _empty_move_result()
+	var events: Array[Dictionary] = []
+	var stats := _new_move_stats()
+	var detonated := {}
+	var blast_queue: Array[Dictionary] = []
+	var pre_cleared := _capture_cells_visual(targets)
+	var hit := _apply_blast_cells(targets, detonated, {}, blast_queue, stats)
+	events.append({
+		type = "blasted",
+		cascade = 1,
+		origin = origin,
+		special = sp_label,
+		cells = hit,
+		cleared_tiles = pre_cleared,
+		post_state = _visual_snapshot(),
+	})
+	if not blast_queue.is_empty():
+		_resolve_blast_queue(1, blast_queue, detonated, {}, events, stats)
+	_settle_and_refill(1, events, stats)
+	return _finish_move(origin, origin, 1, events, stats, 0)
+
+
 func _empty_move_result(events: Array[Dictionary] = []) -> Dictionary:
 	return {
 		ok = false,
@@ -406,7 +500,7 @@ func _new_move_stats() -> Dictionary:
 	}
 
 
-func _finish_move(a: Vector2i, b: Vector2i, cascades: int, events: Array[Dictionary], stats: Dictionary) -> Dictionary:
+func _finish_move(a: Vector2i, b: Vector2i, cascades: int, events: Array[Dictionary], stats: Dictionary, moves_used := 1) -> Dictionary:
 	while true:
 		var groups := find_matches()
 		if groups.is_empty():
@@ -429,7 +523,7 @@ func _finish_move(a: Vector2i, b: Vector2i, cascades: int, events: Array[Diction
 		jars_broken = stats.jars_broken,
 		pinecones_dropped = stats.pinecones_dropped,
 		specials_created = stats.specials_created,
-		moves_used = 1,
+		moves_used = moves_used,
 		events = events,
 	}
 
