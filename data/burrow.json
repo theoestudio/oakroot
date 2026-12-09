@@ -322,7 +322,7 @@
       "warmth": 20,
       "pantry": 15,
       "anchor_tags": ["window_seat"],
-      "split_layers": true
+      "split_layers": false
     },
     {
       "id": "parlor_sofa",

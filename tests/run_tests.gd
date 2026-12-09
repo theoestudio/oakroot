@@ -1107,6 +1107,96 @@ func _rig_and_decor_compositing() -> void:
 			parlor_sofa_box.end.x, gram_box.position.x
 		])
 
+	for halo_id in ["parlor_sofa", "parlor_sofa_front", "parlor_mantle"]:
+		var himg := Image.load_from_file(ProjectSettings.globalize_path("res://art/decor/%s.png" % halo_id))
+		check(himg != null and not himg.is_empty(), "%s loads for white-halo check" % halo_id)
+		if himg != null and not himg.is_empty():
+			var hw := himg.get_width()
+			var hh := himg.get_height()
+			var border_px := 0
+			var halo_px := 0
+			for hy in hh:
+				for hx in hw:
+					var hc := himg.get_pixel(hx, hy)
+					if hc.a < 0.08:
+						continue
+					var touches := (hx == 0 or hy == 0 or hx == hw - 1 or hy == hh - 1)
+					if not touches:
+						touches = himg.get_pixel(hx - 1, hy).a < 0.08 or himg.get_pixel(hx + 1, hy).a < 0.08 \
+							or himg.get_pixel(hx, hy - 1).a < 0.08 or himg.get_pixel(hx, hy + 1).a < 0.08
+					if touches:
+						border_px += 1
+						var hlum := (hc.r + hc.g + hc.b) / 3.0
+						var hchr := maxf(hc.r, maxf(hc.g, hc.b)) - minf(hc.r, minf(hc.g, hc.b))
+						if hlum > 0.72 and hchr < 0.16:
+							halo_px += 1
+			var halo_ratio := float(halo_px) / maxf(float(border_px), 1.0)
+			check(border_px > 0 and halo_ratio < 0.03,
+				"%s 1px outer silhouette has <3%% white halo pixels (halo=%.2f%%, %d/%d)" % [
+					halo_id, halo_ratio * 100.0, halo_px, border_px
+				])
+
+	var parlor_seat_slot: Dictionary = parlor_d.get("parlor_seat", {})
+	var pw_anchor := {}
+	var pq_anchor := {}
+	var ps_anchor := {}
+	for pa: Dictionary in rooms_d.get("winter_parlor", {}).get("anchors", []):
+		match str(pa.get("id", "")):
+			"parlor_window": pw_anchor = pa
+			"parlor_quilt_spot": pq_anchor = pa
+			"parlor_sofa_spot": ps_anchor = pa
+	check(not parlor_seat_slot.has("front_sort_y") and not pw_anchor.is_empty() \
+		and float(parlor_seat_slot.get("sort_y", 1.0)) < float(pw_anchor.get("y", 0.0)),
+		"parlor_seat sorts behind perched owl on parlor_window without a front slice (seat_sort=%.3f, owl_y=%.3f)" % [
+			float(parlor_seat_slot.get("sort_y", 1.0)), float(pw_anchor.get("y", 0.0))
+		])
+
+	var p_gd := GameData.load_all()
+	var empty_b := Burrow.create(p_gd.burrow)
+	var empty_claimed := {}
+	var owl_unowned := BurrowActor.create("little_owl", p_gd, empty_b)
+	owl_unowned.place_initial("winter_parlor", p_gd, empty_b, empty_claimed, 0)
+	var unowned_bad := (owl_unowned.anchor_id == "parlor_window")
+	for _pi in 12:
+		owl_unowned.pick_next_anchor(p_gd, empty_b, empty_claimed)
+		if owl_unowned.anchor_id == "parlor_window":
+			unowned_bad = true
+			break
+	check(not unowned_bad, "little_owl never picks elevated parlor_window sit_read before parlor_seat is owned")
+	owl_unowned.free()
+
+	var full_b := Burrow.create(p_gd.burrow)
+	full_b.coins = 5000
+	full_b.buy("parlor_seat")
+	full_b.buy("parlor_quilts")
+	full_b.buy("parlor_sofa")
+	var owl_walk := BurrowActor.create("little_owl", p_gd, full_b)
+	owl_walk.norm_pos = Vector2(float(pw_anchor.get("x", 0.234)), float(pw_anchor.get("y", 0.678)))
+	var walk_legs := [
+		Vector2(float(pq_anchor.get("x", 0.36)), float(pq_anchor.get("y", 0.815))),
+		Vector2(float(ps_anchor.get("x", 0.50)), float(ps_anchor.get("y", 0.806))),
+		Vector2(float(pw_anchor.get("x", 0.234)), float(pw_anchor.get("y", 0.678))),
+	]
+	var lane_ok := true
+	var legs_reached := true
+	var min_lane_y := 1.0
+	for leg_target: Vector2 in walk_legs:
+		owl_walk.target_pos = leg_target
+		var arrived := false
+		for _step_i in 400:
+			if owl_walk.norm_pos.x > 0.265:
+				min_lane_y = minf(min_lane_y, owl_walk.norm_pos.y)
+				if owl_walk.norm_pos.y < 0.790:
+					lane_ok = false
+			if not owl_walk._move_toward_target(0.05):
+				arrived = true
+				break
+		if not arrived or owl_walk.norm_pos.distance_to(leg_target) > 0.005:
+			legs_reached = false
+	check(legs_reached and lane_ok,
+		"little_owl routes parlor_window <-> parlor_quilt_spot <-> parlor_sofa_spot in foreground lane (min_y=%.3f)" % min_lane_y)
+	owl_walk.free()
+
 	var light_src := FileAccess.get_file_as_string("res://scripts/view/light.gd")
 	var lit_idx := light_src.find("var lit_count")
 	var lit_end := light_src.find("lit_count > 0", lit_idx) if lit_idx >= 0 else -1

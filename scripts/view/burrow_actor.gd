@@ -3,6 +3,9 @@ extends Node2D
 ## Ambient burrow inhabitant wrapper driving a CutoutRig across tagged room anchors.
 
 const WALK_SPEED := 0.065  # Normalized room units per second
+const LANE_Y := 0.805
+const BACK_Y := 0.792
+const ALIGN_X := 0.025
 
 var critter_id := ""
 var room_id := ""
@@ -62,7 +65,7 @@ func place_initial(p_room_id: String, p_data: GameData, p_burrow: Burrow, claime
 	var chosen := {}
 	if not anchors.is_empty():
 		var tagged := _unclaimed_anchors(anchors, claimed_anchors, owned_tags, true)
-		var pool := tagged if not tagged.is_empty() else _unclaimed_anchors(anchors, claimed_anchors, {}, false)
+		var pool := tagged if not tagged.is_empty() else _unclaimed_anchors(anchors, claimed_anchors, owned_tags, false)
 		if pool.is_empty():
 			chosen = anchors[slot_idx % anchors.size()]
 		else:
@@ -104,7 +107,7 @@ func pick_next_anchor(p_data: GameData, p_burrow: Burrow, claimed_anchors: Dicti
 
 	var owned_tags := _owned_anchor_tags(p_burrow)
 	var tagged := _unclaimed_anchors(anchors, claimed_anchors, owned_tags, true)
-	var free_all := _unclaimed_anchors(anchors, claimed_anchors, {}, false)
+	var free_all := _unclaimed_anchors(anchors, claimed_anchors, owned_tags, false)
 	var spaced_tagged := _spaced_anchors(tagged, peer_xs, 0.085)
 	var spaced_free := _spaced_anchors(free_all, peer_xs, 0.085)
 	if not spaced_tagged.is_empty():
@@ -225,15 +228,23 @@ func _move_toward_target(delta: float) -> bool:
 		return false
 	if absf(diff.x) > 0.004:
 		facing = 1 if diff.x >= 0.0 else -1
+	# Route cross-room walks via the foreground floor lane so elevated critters step down cleanly
+	# before traversing horizontally and stay in front of foreground decor (e.g. parlor_quilts).
+	var move_vec := diff
+	if absf(diff.x) > ALIGN_X:
+		if norm_pos.y < BACK_Y:
+			move_vec = Vector2(0.0, LANE_Y - norm_pos.y)
+		elif target_pos.y < BACK_Y:
+			move_vec = Vector2(diff.x, maxf(0.0, LANE_Y - norm_pos.y))
+	var mlen := move_vec.length()
+	if mlen <= 0.004:
+		move_vec = diff
+		mlen = dist
 	var step_dist := WALK_SPEED * delta
 	if dist <= step_dist:
 		norm_pos = target_pos
 		return false
-	# Route long horizontal cross-room walks through the foreground floor lane to avoid clipping furniture.
-	var dir_vec := diff.normalized()
-	if absf(diff.x) > 0.14 and norm_pos.y < 0.795:
-		dir_vec = (Vector2(diff.x, maxf(diff.y, 0.805 - norm_pos.y))).normalized()
-	norm_pos += dir_vec * step_dist
+	norm_pos += (move_vec / mlen) * step_dist
 	return true
 
 
@@ -256,7 +267,10 @@ func _unclaimed_anchors(anchors: Array, claimed: Dictionary, owned_tags: Diction
 			continue
 		if aid != "" and claimed.has(aid) and str(claimed[aid]) != critter_id:
 			continue
-		if require_owned_tag and not owned_tags.has(str(a.get("tag", ""))):
+		var tag := str(a.get("tag", ""))
+		if require_owned_tag and not owned_tags.has(tag):
+			continue
+		if str(a.get("state", "")) == "sit_read" and tag != "" and not owned_tags.has(tag):
 			continue
 		out.append(a)
 	return out
