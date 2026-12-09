@@ -3,6 +3,38 @@ extends Control
 ## Living cutaway burrow room renderer with decor placement, critter reactions, and upkeep.
 
 signal burrow_changed
+signal upkeep_completed(res: Dictionary)
+
+const UPKEEP_SPOTS := {
+	"oak_kitchen": [
+		{x = 0.22, y = 0.33, kind = "web"},
+		{x = 0.36, y = 0.80, kind = "bunny"},
+		{x = 0.58, y = 0.81, kind = "leaf"},
+		{x = 0.77, y = 0.32, kind = "web"},
+		{x = 0.70, y = 0.78, kind = "bunny"},
+	],
+	"trunk_library": [
+		{x = 0.21, y = 0.30, kind = "web"},
+		{x = 0.34, y = 0.79, kind = "leaf"},
+		{x = 0.52, y = 0.81, kind = "bunny"},
+		{x = 0.76, y = 0.31, kind = "web"},
+		{x = 0.68, y = 0.79, kind = "bunny"},
+	],
+	"cellar_pantry": [
+		{x = 0.23, y = 0.32, kind = "web"},
+		{x = 0.38, y = 0.79, kind = "bunny"},
+		{x = 0.56, y = 0.80, kind = "leaf"},
+		{x = 0.75, y = 0.32, kind = "web"},
+		{x = 0.69, y = 0.78, kind = "bunny"},
+	],
+	"winter_parlor": [
+		{x = 0.22, y = 0.31, kind = "web"},
+		{x = 0.35, y = 0.80, kind = "bunny"},
+		{x = 0.54, y = 0.81, kind = "leaf"},
+		{x = 0.76, y = 0.33, kind = "web"},
+		{x = 0.68, y = 0.79, kind = "bunny"},
+	],
+}
 
 const CRITTER_COLORS := {
 	"hedgehog": Color("c47a2c"),
@@ -54,6 +86,12 @@ var _decor_nodes: Dictionary = {}  # iid (or iid__front) -> _DecorNode
 var _claimed_anchors: Dictionary = {}  # anchor_id -> critter_id
 var _active_room_id := ""
 var _front_layer: _FrontLayer
+var _room_swept: Dictionary = {}  # room_id -> Array[bool]
+var _sweep_fx: Array[Dictionary] = []
+var _hovered_spot_idx := -1
+var _clean_shimmer_t := 0.0
+var _burrow_party_t := 0.0
+var _party_spawn_accum := 0.0
 
 
 class _DecorNode extends Node2D:
@@ -337,6 +375,31 @@ func _process(delta: float) -> void:
 			alive_hearts.append(h)
 	_hearts = alive_hearts
 
+	var alive_fx: Array[Dictionary] = []
+	for p in _sweep_fx:
+		p.age = float(p.age) + delta
+		if float(p.age) < float(p.duration):
+			p.pos = (p.pos as Vector2) + (p.vel as Vector2) * delta
+			p.vel = (p.vel as Vector2) * exp(-3.5 * delta)
+			alive_fx.append(p)
+	_sweep_fx = alive_fx
+
+	if _clean_shimmer_t > 0.0:
+		_clean_shimmer_t = maxf(_clean_shimmer_t - delta, 0.0)
+	if _burrow_party_t > 0.0:
+		_burrow_party_t = maxf(_burrow_party_t - delta, 0.0)
+		_party_spawn_accum += delta
+		if _party_spawn_accum >= 0.14:
+			_party_spawn_accum = 0.0
+			var br := Look.burrow_rect
+			if br.size.x > 0.0:
+				var pt := br.position + Vector2(randf_range(0.18, 0.82) * br.size.x, randf_range(0.24, 0.72) * br.size.y)
+				_spawn_sweep_fx(pt, "party")
+
+	if burrow and not burrow.has_upkeep(rid) and _room_swept.has(rid):
+		_room_swept.erase(rid)
+		_hovered_spot_idx = -1
+
 	if _front_layer and visible:
 		_front_layer.queue_redraw()
 
@@ -367,21 +430,38 @@ func _gui_input(event: InputEvent) -> void:
 	if not burrow or not data:
 		return
 	var br := Look.burrow_rect
+	var rid := burrow.active_room
 	if event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event
 		var hovering := false
+		var new_spot_hover := -1
 		if br.has_point(mm.position):
-			for cid in _sorted_critters_frontmost(burrow.active_room):
-				if _critter_hit_rect(cid, br).has_point(mm.position):
+			if burrow.has_upkeep(rid):
+				new_spot_hover = _find_upkeep_spot_at(rid, mm.position, br)
+				if new_spot_hover >= 0:
 					hovering = true
-					break
+			if not hovering:
+				for cid in _sorted_critters_frontmost(rid):
+					if _critter_hit_rect(cid, br).has_point(mm.position):
+						hovering = true
+						break
+		if new_spot_hover != _hovered_spot_idx:
+			_hovered_spot_idx = new_spot_hover
+			if _front_layer:
+				_front_layer.queue_redraw()
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hovering else Control.CURSOR_ARROW
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		var mb: InputEventMouseButton = event
 		if not br.has_point(mb.position):
 			return
-		var rid := burrow.active_room
+
+		if burrow.has_upkeep(rid):
+			var spot_idx := _find_upkeep_spot_at(rid, mb.position, br)
+			if spot_idx >= 0:
+				_sweep_upkeep_spot(rid, spot_idx, br)
+				accept_event()
+				return
 
 		# Check frontmost critters first so depth-sorted foreground actors win taps.
 		for cid in _sorted_critters_frontmost(rid):
@@ -394,7 +474,8 @@ func _gui_input(event: InputEvent) -> void:
 				elif _critter_pos.has(cid):
 					_critter_pos[cid].hop_t = 0.65
 				if pres.ok:
-					add_popup(cpos + Vector2(0, -hit_r * 0.7), "+%d" % int(pres.coins), Look.HEARTH)
+					var pet_msg := ("+%d +Booster Next!" % int(pres.coins)) if bool(pres.get("buff_granted", false)) else ("+%d" % int(pres.coins))
+					add_popup(cpos + Vector2(0, -hit_r * 0.7), pet_msg, Look.HEARTH)
 					add_hearts(cpos + Vector2(0, -hit_r * 0.55), 3)
 					Sfx.play("pet")
 					burrow_changed.emit()
@@ -412,7 +493,9 @@ func trigger_tea_celebration() -> void:
 	var rinfo: Dictionary = data.room_slots.get("rooms", {}).get(rid, {})
 	var tea_pt: Array = rinfo.get("tea_spot", [0.55, 0.80])
 	var world_pt := br.position + Vector2(float(tea_pt[0]) * br.size.x, float(tea_pt[1]) * br.size.y)
-	add_popup(world_pt + Vector2(0, -40), "+%d Tea!" % int(data.burrow.get("economy", {}).get("tea_coins", 25)), Look.SAGE)
+	var base_tea := float(data.burrow.get("economy", {}).get("tea_coins", 25))
+	var scaled_tea := int(round(base_tea * float(burrow.match3_perks().pet_tea_mult))) if burrow else int(base_tea)
+	add_popup(world_pt + Vector2(0, -40), "+%d Tea! +2 Moves Next" % scaled_tea, Look.SAGE)
 	var critters := burrow.unlocked_critters(rid)
 	for i in critters.size():
 		var cid := critters[i]
@@ -438,9 +521,106 @@ func celebrate_decor(iid: String, item_name := "") -> void:
 
 
 func trigger_upkeep_celebration(coins_earned: int) -> void:
-	var c := Look.burrow_rect.get_center()
-	add_popup(c + Vector2(0.0, -12.0), "+%d Tidy!" % coins_earned, Look.HEARTH)
-	add_hearts(c + Vector2(0.0, 10.0), 4)
+	var br := Look.burrow_rect
+	var rid := burrow.active_room if burrow else ""
+	var spots: Array = UPKEEP_SPOTS.get(rid, [])
+	var swept: Array = _upkeep_swept_array(rid, spots.size())
+	for i in spots.size():
+		if not bool(swept[i]):
+			var sp: Dictionary = spots[i]
+			var pt := br.position + Vector2(float(sp.x) * br.size.x, float(sp.y) * br.size.y)
+			_spawn_sweep_fx(pt, str(sp.kind))
+	_room_swept.erase(rid)
+	_hovered_spot_idx = -1
+	_clean_shimmer_t = 1.65
+	var c := br.get_center()
+	add_popup(c + Vector2(0.0, -14.0), "Tidied! +%d" % coins_earned, Look.HEARTH)
+	add_hearts(c + Vector2(0.0, 10.0), 5)
+
+
+func trigger_burrow_complete_celebration() -> void:
+	var br := Look.burrow_rect
+	_burrow_party_t = 2.6
+	_party_spawn_accum = 0.0
+	for i in 6:
+		var pt := br.position + Vector2(lerpf(0.22, 0.78, float(i) / 5.0) * br.size.x, lerpf(0.28, 0.72, float(i % 2)) * br.size.y)
+		_spawn_sweep_fx(pt, "party")
+		add_hearts(pt, 2)
+	add_popup(br.get_center() + Vector2(0.0, -28.0), "12/12 Grand Burrow Complete!", Look.HEARTH)
+
+
+func _upkeep_swept_array(rid: String, count: int) -> Array:
+	if not _room_swept.has(rid) or (_room_swept[rid] as Array).size() != count:
+		var arr: Array = []
+		arr.resize(count)
+		arr.fill(false)
+		_room_swept[rid] = arr
+	return _room_swept[rid]
+
+
+func _find_upkeep_spot_at(rid: String, pos: Vector2, br: Rect2) -> int:
+	var spots: Array = UPKEEP_SPOTS.get(rid, [])
+	var swept: Array = _upkeep_swept_array(rid, spots.size())
+	var hit_r := clampf(br.size.y * 0.075, 24.0, 44.0)
+	var best := -1
+	var best_d := hit_r
+	for i in spots.size():
+		if bool(swept[i]):
+			continue
+		var sp: Dictionary = spots[i]
+		var pt := br.position + Vector2(float(sp.x) * br.size.x, float(sp.y) * br.size.y)
+		var d := pt.distance_to(pos)
+		if d <= best_d:
+			best_d = d
+			best = i
+	return best
+
+
+func _sweep_upkeep_spot(rid: String, idx: int, br: Rect2) -> void:
+	var spots: Array = UPKEEP_SPOTS.get(rid, [])
+	if idx < 0 or idx >= spots.size():
+		return
+	var swept: Array = _upkeep_swept_array(rid, spots.size())
+	if bool(swept[idx]):
+		return
+	swept[idx] = true
+	_hovered_spot_idx = -1
+	var sp: Dictionary = spots[idx]
+	var pt := br.position + Vector2(float(sp.x) * br.size.x, float(sp.y) * br.size.y)
+	_spawn_sweep_fx(pt, str(sp.kind))
+	Sfx.play("swap", 1.28, -4.0)
+	var remaining := 0
+	for s_done in swept:
+		if not bool(s_done):
+			remaining += 1
+	if remaining > 0:
+		add_popup(pt + Vector2(0.0, -18.0), "%d left!" % remaining, Look.PLASTER)
+		if _front_layer:
+			_front_layer.queue_redraw()
+		return
+	var res := burrow.do_upkeep(rid)
+	if res.ok:
+		Sfx.play("coin")
+		trigger_upkeep_celebration(int(res.coins))
+		burrow_changed.emit()
+		upkeep_completed.emit(res)
+
+
+func _spawn_sweep_fx(pt: Vector2, kind: String) -> void:
+	var count := 12 if kind == "party" else 9
+	var palette := [Look.HEARTH, Look.HONEY, Look.SAGE, Color("f6e4bc")] if kind == "party" else [Color("e6d8be"), Look.HEARTH, Color("fff3d4")]
+	for i in count:
+		var ang := (float(i) / float(count)) * TAU + randf_range(-0.22, 0.22)
+		var spd := randf_range(38.0, 96.0)
+		_sweep_fx.append({
+			pos = pt + Vector2(cos(ang), sin(ang)) * randf_range(2.0, 8.0),
+			vel = Vector2(cos(ang), sin(ang)) * spd + Vector2(0.0, -24.0),
+			size = randf_range(3.2, 6.4),
+			color = palette[i % palette.size()],
+			sparkle = (kind == "party") or (i % 3 == 0),
+			age = 0.0,
+			duration = randf_range(0.42, 0.72),
+		})
 
 
 func add_popup(pos: Vector2, text: String, col := Look.HEARTH) -> void:
@@ -557,6 +737,49 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 			Shapes.poly_around(ci, pos, out_pts, Color(Look.OUTLINE, 0.88))
 			Shapes.poly_around(ci, pos, pts, Color(1.0, 0.94, 0.56, 0.96))
 
+	# Draw interactive cobwebs, dust bunnies, and leaf litter when upkeep is due.
+	if burrow.has_upkeep(rid):
+		var spots: Array = UPKEEP_SPOTS.get(rid, [])
+		var swept: Array = _upkeep_swept_array(rid, spots.size())
+		for i in spots.size():
+			if bool(swept[i]):
+				continue
+			var sp: Dictionary = spots[i]
+			var pt := br.position + Vector2(float(sp.x) * br.size.x, float(sp.y) * br.size.y)
+			_draw_upkeep_spot(ci, pt, str(sp.kind), br, i == _hovered_spot_idx, i)
+
+	for fx in _sweep_fx:
+		var ft := clampf(float(fx.age) / maxf(float(fx.duration), 0.01), 0.0, 1.0)
+		var alpha := (1.0 - ft) * (1.0 - ft * 0.4)
+		var fpos: Vector2 = fx.pos
+		var fsz := float(fx.size) * (1.15 - 0.55 * ft)
+		var fcol := Color(fx.color as Color, alpha)
+		if bool(fx.sparkle):
+			var pts := PackedVector2Array()
+			for k in 8:
+				var a := (float(k) / 8.0) * TAU + ft * 1.4
+				var rr := fsz * 1.35 if k % 2 == 0 else fsz * 0.42
+				pts.append(fpos + Vector2(cos(a), sin(a)) * rr)
+			Shapes.poly_around(ci, fpos, pts, fcol)
+		else:
+			Shapes.glow(ci, fpos, fsz * 1.3, Color(fcol, alpha * 0.65))
+
+	if _clean_shimmer_t > 0.0:
+		var st := clampf(_clean_shimmer_t / 1.65, 0.0, 1.0)
+		for i in 7:
+			var fi := float(i)
+			var sx := lerpf(0.24, 0.78, fmod(fi * 0.19 + 0.1, 1.0))
+			var sy := lerpf(0.28, 0.76, fmod(fi * 0.37 + 0.2, 1.0))
+			var spos := br.position + Vector2(sx * br.size.x, sy * br.size.y)
+			var spulse := sin((1.0 - st) * PI * 2.0 + fi) * 0.5 + 0.5
+			var srad := maxf(3.0, br.size.y * 0.016) * st * (0.6 + 0.5 * spulse)
+			var pts := PackedVector2Array()
+			for k in 8:
+				var ang := (float(k) / 8.0) * TAU
+				var rr := srad if k % 2 == 0 else srad * 0.34
+				pts.append(spos + Vector2(cos(ang), sin(ang)) * rr)
+			Shapes.poly_around(ci, spos, pts, Color(1.0, 0.95, 0.68, st * 0.85))
+
 	Shapes.rrect_line(ci, br.grow(2.5), Look.BARK, 11.5, 4.5)
 	Shapes.rrect_line(ci, br.grow(4.5), Look.OUTLINE, 12.0, 2.0)
 
@@ -577,6 +800,64 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 		Shapes.rrect_line(ci, pill, Color(Look.HEARTH, alpha * 0.65), 10.0, 1.5)
 		ci.draw_string(pop_font, pos + Vector2(-pw * 0.5 + 1.0, 1.0), ptxt, HORIZONTAL_ALIGNMENT_CENTER, pw, 18, shadow_col)
 		ci.draw_string(pop_font, pos + Vector2(-pw * 0.5, 0.0), ptxt, HORIZONTAL_ALIGNMENT_CENTER, pw, 18, col)
+
+
+func _draw_upkeep_spot(ci: CanvasItem, pt: Vector2, kind: String, br: Rect2, hovered: bool, idx: int) -> void:
+	var scale := clampf(br.size.y / 440.0, 0.58, 1.25)
+	var pulse := 0.72 + 0.28 * sin(_clock_t * 3.0 + float(idx) * 1.4)
+	if hovered:
+		Shapes.glow(ci, pt, 24.0 * scale, Color(Look.HEARTH, 0.34))
+		Shapes.ring(ci, pt, 18.0 * scale, 2.0, Color(1.0, 0.94, 0.64, 0.82))
+	else:
+		Shapes.glow(ci, pt, 18.0 * scale, Color(Look.HEARTH, 0.12 * pulse))
+	match kind:
+		"web":
+			var r := 22.0 * scale
+			var wcol := Color(0.92, 0.89, 0.82, 0.82 if not hovered else 0.96)
+			for a in range(-2, 3):
+				var ang := float(a) * 0.34 + (PI * 0.25 if pt.x < br.get_center().x else PI * 0.75)
+				ci.draw_line(pt, pt + Vector2(cos(ang), sin(ang)) * r, wcol, 1.4 * scale, true)
+			for ring_r in [r * 0.42, r * 0.78]:
+				var arc_pts := PackedVector2Array()
+				for a in range(-2, 3):
+					var ang := float(a) * 0.34 + (PI * 0.25 if pt.x < br.get_center().x else PI * 0.75)
+					arc_pts.append(pt + Vector2(cos(ang), sin(ang)) * ring_r)
+				Shapes.polyline(ci, arc_pts, Color(wcol, 0.68), 1.1 * scale)
+			Shapes.disc(ci, pt, 2.4 * scale, Color(Look.OUTLINE, 0.55))
+		"leaf":
+			for j in 2:
+				var off := Vector2(-7.0 + float(j) * 13.0, 2.0 - float(j) * 4.0) * scale
+				var lc := Color("b65e32") if j == 0 else Color("c9843b")
+				var lpts := PackedVector2Array([
+					pt + off + Vector2(-9.0, 2.0) * scale,
+					pt + off + Vector2(0.0, -5.0) * scale,
+					pt + off + Vector2(9.0, 1.0) * scale,
+					pt + off + Vector2(1.0, 6.0) * scale,
+				])
+				Shapes.poly_around(ci, pt + off, PackedVector2Array([
+					pt + off + Vector2(-10.5, 2.0) * scale,
+					pt + off + Vector2(0.0, -6.5) * scale,
+					pt + off + Vector2(10.5, 1.0) * scale,
+					pt + off + Vector2(1.0, 7.5) * scale,
+				]), Color(Look.OUTLINE, 0.72))
+				Shapes.poly(ci, lpts, lc)
+		_:
+			# Fluffy tan dust bunny + swirling dust halo.
+			Shapes.ellipse(ci, pt + Vector2(0.0, 6.0 * scale), 15.0 * scale, 5.0 * scale, Color(0, 0, 0, 0.22))
+			for k in 5:
+				var fang := (float(k) / 5.0) * TAU + _clock_t * 0.6
+				var ppos := pt + Vector2(cos(fang) * 6.5, sin(fang) * 4.2) * scale
+				Shapes.disc(ci, ppos, 6.2 * scale, Color("bfb197", 0.85))
+			Shapes.disc(ci, pt + Vector2(-1.5, -1.5) * scale, 8.2 * scale, Color("d8ccb2", 0.92))
+			Shapes.disc(ci, pt + Vector2(3.5, 1.0) * scale, 5.4 * scale, Color("e6dcc5", 0.9))
+	# Crisp tiny clean-me sparkle glint above hovered or pulsing spot.
+	var glint := pt + Vector2(10.0, -10.0) * scale + Vector2(0.0, sin(_clock_t * 4.0 + float(idx)) * 1.5)
+	var gr := (5.0 if hovered else 3.4) * scale * pulse
+	var gpts := PackedVector2Array()
+	for k in 8:
+		var ang := (float(k) / 8.0) * TAU
+		gpts.append(glint + Vector2(cos(ang), sin(ang)) * (gr if k % 2 == 0 else gr * 0.35))
+	Shapes.poly_around(ci, glint, gpts, Color(1.0, 0.94, 0.62, 0.92))
 
 
 func _draw_decor_piece(iid: String, slot_type: String, _label_name: String, slot: Dictionary, br: Rect2) -> void:

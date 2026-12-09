@@ -3,17 +3,49 @@ extends Control
 ## Scrollable decor catalog drawer for purchasing furniture in the active burrow room.
 
 signal item_purchased(res: Dictionary)
+signal supply_purchased(res: Dictionary)
 signal purchase_blocked(message: String)
 signal closed
+
+class _SupplyThumb extends Control:
+	var supply_id := "hammer"
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.40
+		match supply_id:
+			"hammer":
+				var handle_a := c + Vector2(-r * 0.55, r * 0.65)
+				var handle_b := c + Vector2(r * 0.35, -r * 0.25)
+				draw_line(handle_a, handle_b, Look.OUTLINE, 7.0, true)
+				draw_line(handle_a, handle_b, Look.BARK.lightened(0.25), 4.0, true)
+				var head_c := c + Vector2(r * 0.25, -r * 0.35)
+				var head_r := Rect2(head_c - Vector2(r * 0.55, r * 0.26), Vector2(r * 1.1, r * 0.52))
+				Shapes.rrect(self, head_r, Look.HONEY, 4.0)
+				Shapes.rrect_line(self, head_r, Look.OUTLINE, 4.0, 2.0)
+			"bomb":
+				Shapes.disc(self, c + Vector2(0, r * 0.14), r * 0.78, Look.OUTLINE)
+				Shapes.disc(self, c + Vector2(0, r * 0.14), r * 0.64, Color("3c2d2a"))
+				Shapes.disc(self, c + Vector2(-r * 0.18, -r * 0.04), r * 0.24, Look.BERRY)
+				Shapes.glow(self, c + Vector2(r * 0.36, -r * 0.52), r * 0.34, Color(Look.HEARTH, 0.72))
+				Shapes.disc(self, c + Vector2(r * 0.36, -r * 0.52), r * 0.18, Look.HONEY)
+			_:
+				for k in 3:
+					var rad := r * (0.34 + float(k) * 0.25)
+					Shapes.arc(self, c, rad, float(k) * 0.7, float(k) * 0.7 + PI * 1.35, 14, Look.SAGE, 2.8)
 
 var data: GameData
 var burrow: Burrow
 var room_id := "oak_kitchen"
+var _tab := "decor"
 
 var _backdrop: ColorRect
 var _panel: PanelContainer
 var _vbox: VBoxContainer
 var _header_row: HBoxContainer
+var _tab_row: HBoxContainer
+var _decor_tab_btn: Button
+var _supplies_tab_btn: Button
 var _title_lbl: Label
 var _coin_icon: TextureRect
 var _coins_lbl: Label
@@ -106,6 +138,34 @@ func _build_ui() -> void:
 	_close_btn.pressed.connect(close)
 	_header_row.add_child(_close_btn)
 
+	_tab_row = HBoxContainer.new()
+	_tab_row.add_theme_constant_override("separation", 8)
+	_vbox.add_child(_tab_row)
+
+	_decor_tab_btn = Button.new()
+	_decor_tab_btn.text = "Room Decor"
+	_decor_tab_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	Look.apply_button_style(_decor_tab_btn, true, true)
+	_decor_tab_btn.pressed.connect(func() -> void:
+		if _tab != "decor":
+			_tab = "decor"
+			_rebuild_rows()
+			relayout()
+	)
+	_tab_row.add_child(_decor_tab_btn)
+
+	_supplies_tab_btn = Button.new()
+	_supplies_tab_btn.text = "Match-3 Supplies"
+	_supplies_tab_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	Look.apply_button_style(_supplies_tab_btn, false, true)
+	_supplies_tab_btn.pressed.connect(func() -> void:
+		if _tab != "supplies":
+			_tab = "supplies"
+			_rebuild_rows()
+			relayout()
+	)
+	_tab_row.add_child(_supplies_tab_btn)
+
 	_prog_panel = PanelContainer.new()
 	_prog_panel.add_theme_stylebox_override("panel", Look.make_inset_plaque(Color("22140c"), Color("6b4528"), 10))
 	_vbox.add_child(_prog_panel)
@@ -182,8 +242,9 @@ func bind(p_data: GameData, p_burrow: Burrow) -> void:
 	burrow = p_burrow
 
 
-func open_for_room(p_room_id: String) -> void:
+func open_for_room(p_room_id: String, initial_tab := "decor") -> void:
 	room_id = p_room_id
+	_tab = initial_tab if initial_tab in ["decor", "supplies"] else "decor"
 	visible = true
 	_rebuild_rows()
 	relayout()
@@ -207,13 +268,24 @@ func _rebuild_rows() -> void:
 		return
 	var rname := burrow.room_name(room_id)
 	var short_rname := str(BurrowHud.ROOM_SHORT.get(room_id, rname))
-	_title_lbl.text = ("%s Decor" % short_rname) if Look.is_portrait else ("%s Decor" % rname)
+	if _tab == "supplies":
+		_title_lbl.text = "Supplies" if Look.is_portrait else "Match-3 Supplies"
+	else:
+		_title_lbl.text = ("%s Decor" % short_rname) if Look.is_portrait else ("%s Decor" % rname)
 	var c_tex := Look.ui_icon("coin")
 	var btn_coin := Look.ui_button_icon("coin", 16)
 	if _coin_icon:
 		_coin_icon.texture = c_tex
 		_coin_icon.visible = c_tex != null
 	_coins_lbl.text = "%d" % burrow.coins if c_tex != null else "Coins: %d" % burrow.coins
+	var sup_total := burrow.supply_count("hammer") + burrow.supply_count("bomb") + burrow.supply_count("shuffle")
+	if _decor_tab_btn and _supplies_tab_btn:
+		Look.apply_button_style(_decor_tab_btn, _tab == "decor", true)
+		Look.apply_button_style(_supplies_tab_btn, _tab == "supplies", true)
+		_decor_tab_btn.text = "Decor" if Look.is_portrait else "Room Decor"
+		_supplies_tab_btn.text = ("Supplies (%d)" % sup_total) if sup_total > 0 else "Supplies"
+	if _prog_panel:
+		_prog_panel.visible = (_tab == "decor")
 	_refresh_room_progress()
 
 	for ch in _list_grid.get_children():
@@ -230,6 +302,10 @@ func _rebuild_rows() -> void:
 
 	var thumb_sb := Look.make_thumb_frame(8)
 	var card_sb := Look.make_modal_card_style(12, 9)
+
+	if _tab == "supplies":
+		_build_supply_rows(cols, compact, thumb_sb, card_sb, btn_coin)
+		return
 
 	var raw_items := burrow.room_items(room_id)
 	var sorted_entries: Array[Dictionary] = []
@@ -411,7 +487,106 @@ func _on_buy(iid: String) -> void:
 	if res.ok:
 		Sfx.play("buy")
 		_rebuild_rows()
+		relayout()
 		item_purchased.emit(res)
+
+
+func _build_supply_rows(_cols: int, compact: bool, thumb_sb: StyleBox, card_sb: StyleBox, btn_coin: Texture2D) -> void:
+	var action_w := 82.0 if compact else 98.0
+	var price_fs := 14 if compact else Look.label_font_size(15)
+	for sdef in Burrow.supply_catalog():
+		var sid := str(sdef.id)
+		var count := burrow.supply_count(sid)
+		var row := PanelContainer.new()
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_theme_stylebox_override("panel", card_sb)
+		_list_grid.add_child(row)
+
+		var hbox := HBoxContainer.new()
+		hbox.add_theme_constant_override("separation", 8 if compact else 10)
+		row.add_child(hbox)
+
+		var thumb_sz := 42.0 if compact else 52.0
+		var thumb_box := PanelContainer.new()
+		thumb_box.add_theme_stylebox_override("panel", thumb_sb)
+		thumb_box.custom_minimum_size = Vector2(thumb_sz + 12.0, thumb_sz + 12.0)
+		thumb_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hbox.add_child(thumb_box)
+
+		var icon := _SupplyThumb.new()
+		icon.supply_id = sid
+		icon.custom_minimum_size = Vector2(thumb_sz, thumb_sz)
+		thumb_box.add_child(icon)
+
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		info.add_theme_constant_override("separation", 3)
+		hbox.add_child(info)
+
+		var name_lbl := Label.new()
+		name_lbl.text = "%s (%d/%d)" % [str(sdef.name), count, Burrow.MAX_SUPPLY_COUNT]
+		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_lbl.add_theme_font_override("font", Look.font_bold())
+		name_lbl.add_theme_color_override("font_color", Look.INK)
+		name_lbl.add_theme_font_size_override("font_size", 14 if compact else Look.label_font_size(15))
+		info.add_child(name_lbl)
+		_name_lbls.append(name_lbl)
+
+		var desc_lbl := Label.new()
+		desc_lbl.text = str(sdef.desc)
+		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		desc_lbl.add_theme_color_override("font_color", Look.MUTED)
+		desc_lbl.add_theme_font_size_override("font_size", 12 if compact else 13)
+		info.add_child(desc_lbl)
+
+		var can := burrow.can_buy_supply(sid) == ""
+		if count >= Burrow.MAX_SUPPLY_COUNT:
+			var full_badge := PanelContainer.new()
+			full_badge.add_theme_stylebox_override("panel", Look.make_inset_plaque(Color("1f2c1a"), Color("567346"), 14))
+			full_badge.custom_minimum_size = Vector2(action_w, 28.0)
+			full_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			var flbl := Label.new()
+			flbl.text = "Full"
+			flbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			flbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			flbl.add_theme_font_override("font", Look.font_bold())
+			flbl.add_theme_color_override("font_color", Look.GOOD)
+			flbl.add_theme_font_size_override("font_size", 13 if compact else 14)
+			full_badge.add_child(flbl)
+			hbox.add_child(full_badge)
+		elif can:
+			var buy_btn := Button.new()
+			buy_btn.expand_icon = false
+			Look.apply_button_style(buy_btn, true, compact)
+			var ptxt := "%d" % int(sdef.cost) if btn_coin != null else "Buy %d" % int(sdef.cost)
+			Look.set_button_icon_label(buy_btn, btn_coin, ptxt, true, 16, price_fs, Look.INK_DARK, Color.WHITE, action_w, 8.0)
+			buy_btn.pressed.connect(func() -> void: _on_buy_supply(sid))
+			hbox.add_child(buy_btn)
+		else:
+			var buy_btn := Button.new()
+			buy_btn.expand_icon = false
+			Look.apply_locked_button_style(buy_btn, compact)
+			var ptxt := "%d" % int(sdef.cost) if btn_coin != null else "Buy %d" % int(sdef.cost)
+			Look.set_button_icon_label(buy_btn, btn_coin, ptxt, false, 16, price_fs, Color("e07b6b"), Color(0.75, 0.68, 0.62, 0.72), action_w, 8.0)
+			var need := maxi(1, int(sdef.cost) - burrow.coins)
+			var sname := str(sdef.name)
+			buy_btn.pressed.connect(func() -> void:
+				Sfx.play("invalid")
+				purchase_blocked.emit("Need %d more coins for %s" % [need, sname])
+			)
+			hbox.add_child(buy_btn)
+
+
+func _on_buy_supply(sid: String) -> void:
+	var res := burrow.buy_supply(sid)
+	if res.ok:
+		Sfx.play("buy")
+		_rebuild_rows()
+		relayout()
+		supply_purchased.emit(res)
 
 
 func _thumb_for(iid: String) -> Texture2D:
@@ -453,10 +628,13 @@ func relayout() -> void:
 			pw = maxf(280.0, sz.x - 16.0)
 			max_ph = maxf(220.0, sz.y - 24.0)
 		var hint_w := maxf(120.0, pw - 56.0)
-		if _prog_hint_lbl:
-			_prog_hint_lbl.custom_minimum_size = Vector2(hint_w, 0.0)
-		var hint_h := Look.font_regular().get_multiline_string_size(_prog_hint_lbl.text, HORIZONTAL_ALIGNMENT_LEFT, hint_w, 13).y if _prog_hint_lbl else 18.0
-		var prog_h := ceilf(hint_h) + 38.0
+		var prog_h := 0.0
+		if _prog_panel and _prog_panel.visible:
+			if _prog_hint_lbl:
+				_prog_hint_lbl.custom_minimum_size = Vector2(hint_w, 0.0)
+			var hint_h := Look.font_regular().get_multiline_string_size(_prog_hint_lbl.text, HORIZONTAL_ALIGNMENT_LEFT, hint_w, 13).y if _prog_hint_lbl else 18.0
+			prog_h = ceilf(hint_h) + 38.0
+		var tab_h := (_tab_row.get_combined_minimum_size().y + 10.0) if _tab_row else 0.0
 		var scroll_inner_w := pw - 48.0 - float(maxi(0, cols - 1)) * 10.0
 		var col_w := maxf(120.0, scroll_inner_w / float(maxi(1, cols)))
 		var name_w := maxf(84.0, col_w - (176.0 if compact else 204.0))
@@ -468,7 +646,8 @@ func relayout() -> void:
 			if is_instance_valid(nlbl):
 				nlbl.custom_minimum_size.x = name_w
 				var nh := ceilf(bold_f.get_multiline_string_size(nlbl.text, HORIZONTAL_ALIGNMENT_LEFT, name_w, nfs).y)
-				var card_h := maxf(thumb_box_h, maxf(nh + 24.0, 44.0)) + 20.0
+				var extra_desc := 20.0 if _tab == "supplies" else 0.0
+				var card_h := maxf(thumb_box_h, maxf(nh + 24.0 + extra_desc, 44.0)) + 20.0
 				card_heights.append(card_h)
 		var col_count := maxi(1, cols)
 		var row_count := ceili(float(card_heights.size()) / float(col_count))
@@ -482,7 +661,7 @@ func relayout() -> void:
 			grid_h += row_h
 		grid_h += float(maxi(0, row_count - 1)) * 8.0 + 10.0
 		var header_h := _header_row.get_combined_minimum_size().y if _header_row else 44.0
-		var overhead := header_h + prog_h + 44.0
+		var overhead := header_h + tab_h + prog_h + 44.0
 		var want_scroll_h := clampf(grid_h, 110.0, maxf(110.0, max_ph - overhead))
 		if _scroll:
 			_scroll.custom_minimum_size.y = want_scroll_h

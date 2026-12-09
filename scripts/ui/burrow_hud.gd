@@ -564,6 +564,16 @@ func refresh() -> void:
 	_stars_fallback_lbl.visible = not has_star_tex
 	_stars_fallback_lbl.text = "Stars: %d/3" % stars
 
+	var perks := burrow.match3_perks()
+	var buffs := burrow.peek_next_level_buffs()
+	var starter_desc := "None"
+	match str(perks.start_booster):
+		"line":
+			starter_desc = "Line Booster"
+		"ember_bomb":
+			starter_desc = "Ember Bomb"
+		"both":
+			starter_desc = "Line + Ember Bomb"
 	for pair in [
 		["comfort", "Comfort", "icon_comfort"],
 		["warmth", "Warmth", "icon_warmth"],
@@ -573,7 +583,13 @@ func refresh() -> void:
 		var val := int(m[key])
 		var pb: ProgressBar = _meter_bars[key]
 		pb.value = val
-		var tip := "%s: %d / 100 (Click for details)" % [pair[1], val]
+		var tip := ""
+		if key == "comfort":
+			tip = "Comfort %d/100 (Burrow %d/400): Pet & Tea coins %.2fx" % [val, int(perks.comfort), float(perks.pet_tea_mult)]
+		elif key == "warmth":
+			tip = "Warmth %d/100 (Burrow %d/400): +%d Extra Moves every level" % [val, int(perks.warmth), int(perks.warmth_extra_moves)]
+		else:
+			tip = "Pantry %d/100 (Burrow %d/400): +%dc/leftover move | Start: %s" % [val, int(perks.pantry), int(perks.pantry_coin_per_move), starter_desc]
 		pb.tooltip_text = tip
 		if _meter_boxes.has(key):
 			(_meter_boxes[key] as Control).tooltip_text = tip
@@ -599,10 +615,14 @@ func refresh() -> void:
 		_rail_room_lbl.visible = rail or show_desk_room
 		_rail_room_lbl.custom_minimum_size.x = 188.0 if (show_desk_room and sz.x >= 1120.0) else 0.0
 		var full_rname := str(ROOM_META.get(burrow.active_room, "Oakroot Burrow"))
+		if burrow.is_burrow_complete():
+			full_rname = "%s (12/12)" % full_rname
 		var next_locked := burrow.next_locked_room()
 		var room_tip := full_rname
 		if not next_locked.is_empty():
 			room_tip += " - Earn %d stars in %s for %s" % [int(next_locked.req_stars), str(next_locked.prev_room_name), str(next_locked.room_name)]
+		elif burrow.is_burrow_complete():
+			room_tip += " - Grand Burrow Complete! Cozy perks & Shop Supplies unlocked."
 		_rail_room_lbl.tooltip_text = room_tip
 		_rail_room_lbl.text = full_rname
 		_rail_room_lbl.add_theme_font_size_override("font_size", Look.label_font_size(16 if rail else (13 if sz.x < 1080.0 else 14)))
@@ -714,6 +734,7 @@ func refresh() -> void:
 		Look.apply_button_style(_upkeep_btn, true, action_compact)
 		var up_coins := int(data.burrow.get("economy", {}).get("upkeep_coins", 35)) if data else 35
 		_upkeep_btn.text = ("Tidy +%d" % up_coins) if (rail or mid_desk) else ("Tidy Up +%d" % up_coins)
+		_upkeep_btn.tooltip_text = "Click cobwebs & dust in the room, or tap here to tidy all (+%dc)" % up_coins
 		_upkeep_btn.visible = burrow.has_upkeep(burrow.active_room)
 	if _more_btn:
 		Look.apply_button_style(_more_btn, false, true if portrait else action_compact)
@@ -741,6 +762,13 @@ func refresh() -> void:
 			_play_btn.text = ("Lv %d" % resume_level) if narrow_rail else (("Resume %d" % resume_level) if portrait else (("Resume Lv %d" % resume_level) if rail else ("Resume Level %d" % resume_level)))
 		else:
 			_play_btn.text = ("Lv %d" % burrow.current_level) if narrow_rail else ("Play Lv %d" % burrow.current_level if short_play else "Play Level %d" % burrow.current_level)
+		var b_parts: Array[String] = []
+		if int(buffs.extra_moves) > 0:
+			b_parts.append("+%d Moves" % int(buffs.extra_moves))
+		var sb_cnt := (buffs.starting_specials as Array).size()
+		if sb_cnt > 0:
+			b_parts.append("%d Start Booster%s" % [sb_cnt, "s" if sb_cnt > 1 else ""])
+		_play_btn.tooltip_text = "Active perks: %s" % ", ".join(b_parts) if not b_parts.is_empty() else "Play Match-3 Level %d" % burrow.current_level
 		_play_btn.custom_minimum_size = Vector2(0.0, 44.0) if (portrait or rail) else Vector2(168.0 if mid_desk else 220.0, 44.0)
 
 	if portrait:
@@ -761,7 +789,8 @@ func _refresh_tea_button() -> void:
 	var cd := burrow.tea_cooldown_left(Burrow.now_unix())
 	var sec := ceili(cd)
 	_last_tea_sec = sec
-	var tea_coins := int(data.burrow.get("economy", {}).get("tea_coins", 25)) if data else 25
+	var base_tea := float(data.burrow.get("economy", {}).get("tea_coins", 25)) if data else 25.0
+	var tea_coins := int(round(base_tea * float(burrow.match3_perks().pet_tea_mult)))
 	var tea_ic := Look.ui_button_icon("icon_tea", 18)
 	var tea_fs := Look.label_font_size(13 if (portrait and Screen.view.x < 380.0) else (14 if (portrait or rail) else 15))
 	var tea_txt := ""
@@ -769,12 +798,12 @@ func _refresh_tea_button() -> void:
 	if sec <= 0:
 		Look.apply_button_style(_tea_btn, false, action_compact)
 		tea_txt = ("Tea +%d" % tea_coins) if short_tea else ("Serve Tea +%d" % tea_coins)
-		_tea_btn.tooltip_text = "Serve warm tea to earn +%d coins" % tea_coins
+		_tea_btn.tooltip_text = "Serve warm tea for +%d coins and +2 Extra Moves on your next level" % tea_coins
 	else:
 		Look.apply_locked_button_style(_tea_btn, action_compact)
 		tea_txt = ("Tea %ds" % sec) if short_tea else ("Tea (%ds)" % sec)
 		tea_col = Color(Look.MUTED, 0.78)
-		_tea_btn.tooltip_text = "Kettle warming up (%ds left)" % sec
+		_tea_btn.tooltip_text = "Kettle warming up (%ds left)%s" % [sec, " | +2 Moves Ready!" if burrow.tea_buff_moves > 0 else ""]
 	if rail:
 		Look.set_button_icon_label(_tea_btn, tea_ic, tea_txt, false, 17, tea_fs, tea_col, Color.WHITE, 0.0, 8.0)
 		_tea_btn.custom_minimum_size.x = 0.0
@@ -788,11 +817,29 @@ func _refresh_tea_button() -> void:
 func _inspect_meter(key: String) -> void:
 	if not burrow:
 		return
-	var m := burrow.room_meters(burrow.active_room)
-	var label := key.capitalize()
-	meter_tapped.emit("%s: %d/100 (Comfort %d, Warmth %d, Pantry %d) - Buy decor to earn stars" % [
-		label, int(m.get(key, 0)), int(m.comfort), int(m.warmth), int(m.pantry)
-	])
+	var perks := burrow.match3_perks()
+	var buffs := burrow.peek_next_level_buffs()
+	var msg := ""
+	match key:
+		"comfort":
+			msg = "Comfort %d/400: Pet & Tea coins %.2fx%s" % [
+				int(perks.comfort),
+				float(perks.pet_tea_mult),
+				" (Pet Booster Ready)" if bool(buffs.pet_booster) else "",
+			]
+		"warmth":
+			msg = "Warmth %d/400: +%d Extra Moves every level%s" % [
+				int(perks.warmth),
+				int(perks.warmth_extra_moves),
+				" (+%d Tea Moves Ready)" % int(buffs.tea_moves) if int(buffs.tea_moves) > 0 else "",
+			]
+		_:
+			msg = "Pantry %d/400: +%dc/leftover move%s" % [
+				int(perks.pantry),
+				int(perks.pantry_coin_per_move),
+				" | Start Booster Ready" if str(perks.start_booster) != "" else "",
+			]
+	meter_tapped.emit(msg)
 
 
 func _refresh_portrait_cards(m: Dictionary) -> void:
@@ -838,7 +885,11 @@ func _refresh_portrait_cards(m: Dictionary) -> void:
 		elif stars < 3:
 			_portrait_hint_lbl.text = "Coziness %d%% - Reach 100%% for Star 3" % pct
 		else:
-			_portrait_hint_lbl.text = "All rooms complete! Tap critters or Serve Tea"
+			var buffs := burrow.peek_next_level_buffs()
+			if int(buffs.extra_moves) > 0 or (buffs.starting_specials as Array).size() > 0:
+				_portrait_hint_lbl.text = "12/12 Complete! Ready: +%d Moves, %d Boosters" % [int(buffs.extra_moves), (buffs.starting_specials as Array).size()]
+			else:
+				_portrait_hint_lbl.text = "All rooms 12/12! Buy Supplies or tap critters"
 
 
 func _position_portrait_cards() -> void:

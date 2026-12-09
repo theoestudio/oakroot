@@ -104,14 +104,20 @@ static func draw_room_atmosphere(ci: CanvasItem, rid: String, rinfo: Dictionary,
 				var flames := fp + Vector2(0.0, -0.055 * br.size.y)
 				Shapes.glow(ci, flames, br.size.x * 0.095 * pulse, Color(1.0, 0.78, 0.36, 0.22 * pulse))
 
-	# Gently drifting warm dust motes across the cutaway interior.
-	for i in 14:
+	# Gently drifting warm dust motes across the cutaway interior (denser when room needs tidying).
+	var messy := burrow != null and burrow.has_upkeep(rid)
+	if messy:
+		Shapes.rrect(ci, br, Color(0.52, 0.42, 0.30, 0.06), 8.0)
+	var mote_count := 28 if messy else 14
+	for i in mote_count:
 		var fi := float(i)
-		var nx := fmod(0.18 + fi * 0.053 + clock_t * (0.008 + fmod(fi * 0.003, 0.011)) + sin(clock_t * 0.7 + fi) * 0.018, 0.68) + 0.14
+		var speed := 0.013 if messy else 0.008
+		var nx := fmod(0.18 + fi * 0.053 + clock_t * (speed + fmod(fi * 0.003, 0.011)) + sin(clock_t * 0.7 + fi) * 0.018, 0.68) + 0.14
 		var ny := 0.28 + fmod(fi * 0.11 + sin(clock_t * 0.9 + fi * 1.4) * 0.04, 0.52)
 		var mp := br.position + Vector2(nx * br.size.x, ny * br.size.y)
-		var pulse := 0.24 + 0.18 * sin(clock_t * 2.1 + fi * 1.9)
-		Shapes.disc(ci, mp, maxf(1.4, br.size.y * 0.0035), Color(Look.PLASTER, pulse))
+		var pulse := (0.34 if messy else 0.24) + 0.18 * sin(clock_t * 2.1 + fi * 1.9)
+		var rad := maxf(1.8 if messy else 1.4, br.size.y * (0.0046 if messy else 0.0035))
+		Shapes.disc(ci, mp, rad, Color(Look.PLASTER if not messy else Color("e8dcc4"), pulse))
 
 	# Kettle steam wisps rising from the left spout tip only when both firebox fire and kettle are lit.
 	if burrow.is_owned("kitchen_hearth") and burrow.is_owned("kitchen_kettle") and rid == "oak_kitchen" and rslots.has("kitchen_kettle"):
