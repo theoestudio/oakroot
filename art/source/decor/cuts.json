@@ -22,10 +22,11 @@
       "margin": 4
     },
     "kitchen_shelf": {
-      "source": "repaints_c.png",
-      "rect": [68, 236, 617, 300],
+      "source": "repaints_f_kitchen_shelf.png",
+      "rect": [185, 140, 975, 500],
       "mode": "flood",
-      "tolerance": 26.0,
+      "tolerance": 24.0,
+      "extra_scale": 0.635,
       "margin": 4
     },
     "kitchen_table": {
@@ -36,12 +37,12 @@
       "margin": 4
     },
     "kitchen_herbs": {
-      "source": "repaints_e_kitchen_herbs.png",
-      "rect": [168, 128, 814, 642],
+      "source": "repaints_f_kitchen_herbs.png",
+      "rect": [240, 125, 678, 654],
       "mode": "flood",
       "tolerance": 24.0,
-      "clear_holes": {"tol": 22.0, "max_chroma": 18.0, "min_area": 10},
-      "extra_scale": 0.45,
+      "clear_holes": {"tol": 22.0, "max_chroma": 18.0, "min_area": 8},
+      "extra_scale": 0.534,
       "margin": 4
     },
     "kitchen_kettle": {
@@ -98,16 +99,20 @@
       "margin": 2
     },
     "cellar_cask": {
-      "source": "cellar_sheet.png",
-      "rect": [96, 57, 374, 345],
+      "source": "repaints_f_cellar_cask.png",
+      "rect": [218, 221, 593, 584],
       "mode": "flood",
-      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 24},
+      "tolerance": 24.0,
+      "clear_holes": {"tol": 24.0, "max_chroma": 18.0, "min_area": 14},
+      "extra_scale": 0.647,
       "margin": 4
     },
     "cellar_rack": {
-      "source": "cellar_sheet.png",
-      "rect": [603, 37, 300, 361],
+      "source": "repaints_f_cellar_rack.png",
+      "rect": [118, 75, 635, 1005],
       "mode": "flood",
+      "tolerance": 24.0,
+      "extra_scale": 0.480,
       "margin": 4
     },
     "cellar_onions": {
@@ -137,20 +142,22 @@
       "margin": 4
     },
     "cellar_press": {
-      "source": "repaints_e_cellar_press.png",
-      "rect": [114, 123, 651, 911],
+      "source": "repaints_f_cellar_press.png",
+      "rect": [119, 130, 668, 920],
       "mode": "flood",
       "tolerance": 24.0,
-      "clear_holes": {"tol": 22.0, "max_chroma": 18.0, "min_area": 16},
-      "extra_scale": 0.441,
+      "clear_holes": {"tol": 22.0, "max_chroma": 18.0, "min_area": 14},
+      "extra_scale": 0.420,
+      "level_return": {"side": "right", "split_x_frac": 0.53, "dy_top": 0.0, "dy_bot": 13.0, "y_ref_top_frac": 0.65},
       "margin": 4
     },
     "parlor_seat": {
-      "source": "repaints_e_parlor_seat.png",
-      "rect": [111, 173, 933, 587],
+      "source": "repaints_f_parlor_seat.png",
+      "rect": [118, 218, 914, 574],
       "mode": "flood",
       "tolerance": 24.0,
-      "extra_scale": 0.523,
+      "extra_scale": 0.534,
+      "level_return": {"side": "left", "split_x_frac": 0.31, "dy_top": 10.0, "dy_bot": 30.0, "y_ref_top_frac": 0.50},
       "margin": 4
     },
     "parlor_sofa": {
@@ -207,13 +214,14 @@
       "keep_below_polyline": [[0, 40], [362, 40]]
     },
     "parlor_seat_front": {
-      "source": "repaints_e_parlor_seat.png",
-      "rect": [111, 173, 933, 587],
+      "source": "repaints_f_parlor_seat.png",
+      "rect": [118, 218, 914, 574],
       "mode": "flood",
       "tolerance": 24.0,
-      "extra_scale": 0.523,
+      "extra_scale": 0.534,
+      "level_return": {"side": "left", "split_x_frac": 0.31, "dy_top": 10.0, "dy_bot": 30.0, "y_ref_top_frac": 0.50},
       "margin": 4,
-      "keep_below_polyline": [[0, 94], [95, 142], [362, 76]]
+      "keep_below_polyline": [[0, 124], [112, 128], [363, 58]]
     },
     "parlor_sofa_front": {
       "source": "repaints_a.png",
