@@ -47,6 +47,10 @@ static func create(p_level_def: Dictionary, seed_override := -1, buffs := {}) ->
 
 
 func _apply_layout(d: Dictionary) -> void:
+	for entry: Variant in d.get("holes", []):
+		if entry is Array and entry.size() >= 2:
+			board.set_hole(Vector2i(int(entry[0]), int(entry[1])), true)
+
 	for entry: Variant in d.get("dirt", []):
 		if entry is Array and entry.size() >= 2:
 			var layers := int(entry[2]) if entry.size() >= 3 else 1
@@ -63,7 +67,7 @@ func _apply_layout(d: Dictionary) -> void:
 	for entry: Variant in d.get("pinecones", []):
 		if entry is Array and entry.size() >= 2:
 			var p := Vector2i(int(entry[0]), int(entry[1]))
-			if board.in_bounds(p) and not board.is_fixed_blocker(p):
+			if board.is_playable(p) and not board.is_fixed_blocker(p):
 				board.set_tile(p, MatchBoard.TILE_PINECONE)
 
 	if not board.find_matches().is_empty() or board.find_valid_moves().is_empty():

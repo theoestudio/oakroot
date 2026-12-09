@@ -25,6 +25,7 @@ var special: Array = []  # special[row][col] -> String
 var dirt: Array = []     # dirt[row][col] -> int (0..2)
 var roots: Array = []    # roots[row][col] -> bool
 var jar: Array = []      # jar[row][col] -> int (0..1)
+var holes: Array = []    # holes[row][col] -> bool
 
 
 static func create(p_rows := DEFAULT_ROWS, p_cols := DEFAULT_COLS, p_seed := 1, p_types: Array[String] = TILES) -> MatchBoard:
@@ -45,20 +46,24 @@ func _init_layers() -> void:
 	dirt = []
 	roots = []
 	jar = []
+	holes = []
 	for r in rows:
 		var sp_row: Array[String] = []
 		var d_row: Array[int] = []
 		var rt_row: Array[bool] = []
 		var j_row: Array[int] = []
+		var h_row: Array[bool] = []
 		for c in cols:
 			sp_row.append(SPECIAL_NONE)
 			d_row.append(0)
 			rt_row.append(false)
 			j_row.append(0)
+			h_row.append(false)
 		special.append(sp_row)
 		dirt.append(d_row)
 		roots.append(rt_row)
 		jar.append(j_row)
+		holes.append(h_row)
 
 
 func _populate_clean() -> void:
@@ -67,7 +72,7 @@ func _populate_clean() -> void:
 		for r in rows:
 			var row_arr: Array[String] = []
 			for c in cols:
-				if jar[r][c] > 0:
+				if holes[r][c] or jar[r][c] > 0:
 					row_arr.append("")
 				else:
 					var choices := _non_matching_choices(c, r, row_arr)
@@ -113,12 +118,59 @@ func in_bounds(pos: Vector2i) -> bool:
 	return pos.x >= 0 and pos.x < cols and pos.y >= 0 and pos.y < rows
 
 
+func is_hole(pos: Vector2i) -> bool:
+	return in_bounds(pos) and bool(holes[pos.y][pos.x])
+
+
+func is_playable(pos: Vector2i) -> bool:
+	return in_bounds(pos) and not bool(holes[pos.y][pos.x])
+
+
+func has_holes() -> bool:
+	for r in rows:
+		for c in cols:
+			if bool(holes[r][c]):
+				return true
+	return false
+
+
+func set_hole(pos: Vector2i, hole := true) -> void:
+	if not in_bounds(pos):
+		return
+	holes[pos.y][pos.x] = hole
+	if hole:
+		if grid.size() == rows:
+			grid[pos.y][pos.x] = ""
+		special[pos.y][pos.x] = SPECIAL_NONE
+		dirt[pos.y][pos.x] = 0
+		roots[pos.y][pos.x] = false
+		jar[pos.y][pos.x] = 0
+
+
+func top_playable_row(c: int) -> int:
+	if c < 0 or c >= cols:
+		return -1
+	for r in rows:
+		if not bool(holes[r][c]):
+			return r
+	return -1
+
+
+func bottom_playable_row(c: int) -> int:
+	if c < 0 or c >= cols:
+		return -1
+	for r in range(rows - 1, -1, -1):
+		if not bool(holes[r][c]):
+			return r
+	return -1
+
+
 func tile_at(pos: Vector2i) -> String:
 	return grid[pos.y][pos.x] if in_bounds(pos) else ""
 
 
 func set_tile(pos: Vector2i, kind: String) -> void:
-	if in_bounds(pos):
+	if is_playable(pos):
 		grid[pos.y][pos.x] = kind
 
 
@@ -127,7 +179,7 @@ func special_at(pos: Vector2i) -> String:
 
 
 func set_special(pos: Vector2i, sp: String) -> void:
-	if in_bounds(pos):
+	if is_playable(pos):
 		special[pos.y][pos.x] = sp
 		if sp == SPECIAL_ACORN:
 			grid[pos.y][pos.x] = SPECIAL_ACORN
@@ -138,16 +190,16 @@ func dirt_at(pos: Vector2i) -> int:
 
 
 func set_dirt(pos: Vector2i, layers: int) -> void:
-	if in_bounds(pos):
+	if is_playable(pos):
 		dirt[pos.y][pos.x] = clampi(layers, 0, 2)
 
 
 func has_roots(pos: Vector2i) -> bool:
-	return bool(roots[pos.y][pos.x]) if in_bounds(pos) else false
+	return in_bounds(pos) and bool(roots[pos.y][pos.x])
 
 
 func set_roots(pos: Vector2i, locked: bool) -> void:
-	if in_bounds(pos):
+	if is_playable(pos):
 		roots[pos.y][pos.x] = locked
 
 
@@ -156,7 +208,7 @@ func has_jar(pos: Vector2i) -> bool:
 
 
 func set_jar(pos: Vector2i, hp: int) -> void:
-	if in_bounds(pos):
+	if is_playable(pos):
 		jar[pos.y][pos.x] = clampi(hp, 0, 1)
 		if jar[pos.y][pos.x] > 0:
 			grid[pos.y][pos.x] = ""
@@ -169,7 +221,7 @@ func is_fixed_blocker(pos: Vector2i) -> bool:
 
 
 func is_swappable(pos: Vector2i) -> bool:
-	return in_bounds(pos) and not is_fixed_blocker(pos) and tile_at(pos) != ""
+	return is_playable(pos) and not is_fixed_blocker(pos) and tile_at(pos) != ""
 
 
 func count_dirt() -> int:
@@ -251,11 +303,11 @@ func find_matches() -> Array[Dictionary]:
 		var c := 0
 		while c < cols:
 			var kind: String = grid[r][c]
-			if special[r][c] != SPECIAL_NONE or not _is_matchable_tile(kind):
+			if holes[r][c] or special[r][c] != SPECIAL_NONE or not _is_matchable_tile(kind):
 				c += 1
 				continue
 			var end_c := c + 1
-			while end_c < cols and grid[r][end_c] == kind and special[r][end_c] == SPECIAL_NONE:
+			while end_c < cols and not holes[r][end_c] and grid[r][end_c] == kind and special[r][end_c] == SPECIAL_NONE:
 				end_c += 1
 			if end_c - c >= 3:
 				var cells: Array[Vector2i] = []
@@ -268,11 +320,11 @@ func find_matches() -> Array[Dictionary]:
 		var r := 0
 		while r < rows:
 			var kind: String = grid[r][c]
-			if special[r][c] != SPECIAL_NONE or not _is_matchable_tile(kind):
+			if holes[r][c] or special[r][c] != SPECIAL_NONE or not _is_matchable_tile(kind):
 				r += 1
 				continue
 			var end_r := r + 1
-			while end_r < rows and grid[end_r][c] == kind and special[end_r][c] == SPECIAL_NONE:
+			while end_r < rows and not holes[end_r][c] and grid[end_r][c] == kind and special[end_r][c] == SPECIAL_NONE:
 				end_r += 1
 			if end_r - r >= 3:
 				var cells: Array[Vector2i] = []
@@ -379,7 +431,7 @@ func activate_special(pos: Vector2i) -> Dictionary:
 
 
 func apply_hammer(pos: Vector2i) -> Dictionary:
-	if not in_bounds(pos):
+	if not is_playable(pos):
 		return _empty_move_result()
 	if not has_jar(pos) and not has_roots(pos) and dirt_at(pos) <= 0 \
 			and (tile_at(pos) == "" or tile_at(pos) == TILE_PINECONE):
@@ -388,7 +440,7 @@ func apply_hammer(pos: Vector2i) -> Dictionary:
 
 
 func apply_supply_bomb(pos: Vector2i) -> Dictionary:
-	if not in_bounds(pos):
+	if not is_playable(pos):
 		return _empty_move_result()
 	return _apply_direct_cells(pos, _square_cells(pos, 1), SPECIAL_BOMB)
 
@@ -541,7 +593,8 @@ func _resolve_combo_swap(a: Vector2i, b: Vector2i, cascade: int, events: Array[D
 		combo_kind = "acorn_acorn"
 		for r in rows:
 			for c in cols:
-				initial_cells.append(Vector2i(c, r))
+				if not holes[r][c]:
+					initial_cells.append(Vector2i(c, r))
 	elif sa == SPECIAL_ACORN or sb == SPECIAL_ACORN:
 		var acorn_pos := a if sa == SPECIAL_ACORN else b
 		var other_pos := b if sa == SPECIAL_ACORN else a
@@ -728,10 +781,10 @@ func _resolve_blast_queue(cascade: int, blast_queue: Array[Dictionary], detonate
 				targets.append(origin)
 		var pre_targets: Array[Vector2i] = []
 		for tp in targets:
-			if in_bounds(tp) and not protected.has(tp):
+			if is_playable(tp) and not protected.has(tp):
 				pre_targets.append(tp)
 		var pre_cleared := _capture_cells_visual(pre_targets)
-		if in_bounds(origin) and not protected.has(origin):
+		if is_playable(origin) and not protected.has(origin):
 			special[origin.y][origin.x] = SPECIAL_NONE
 		var hit := _apply_blast_cells(targets, detonated, protected, blast_queue, stats)
 		events.append({
@@ -749,7 +802,7 @@ func _apply_blast_cells(cells: Array[Vector2i], detonated: Dictionary, protected
 	var seen := {}
 	var hit: Array[Vector2i] = []
 	for p in cells:
-		if not in_bounds(p) or seen.has(p):
+		if not is_playable(p) or seen.has(p):
 			continue
 		seen[p] = true
 		if protected.has(p):
@@ -810,7 +863,8 @@ func _settle_and_refill(cascade: int, events: Array[Dictionary], stats: Dictiona
 				for s: Dictionary in top_spawns:
 					var p: Vector2i = s.pos
 					spawn_depth[p.x] += 1
-					origins[p.y][p.x] = Vector2i(p.x, -spawn_depth[p.x])
+					var top_r := top_playable_row(p.x)
+					origins[p.y][p.x] = Vector2i(p.x, top_r - spawn_depth[p.x])
 				all_spawns.append_array(top_spawns)
 				settled_inner = false
 				continue
@@ -829,27 +883,30 @@ func _settle_and_refill(cascade: int, events: Array[Dictionary], stats: Dictiona
 			if straight.is_empty() and top_spawns.is_empty() and diag.is_empty():
 				break
 
-		# Check bottom row for pinecone goal drops; record exit falls before clearing.
+		# Check column bottom playable rows for pinecone goal drops; record exit falls before clearing.
 		var exited := false
 		for c in cols:
-			if grid[rows - 1][c] == TILE_PINECONE:
-				var from_p: Vector2i = origins[rows - 1][c]
+			var bot_r := bottom_playable_row(c)
+			if bot_r < 0:
+				continue
+			if grid[bot_r][c] == TILE_PINECONE:
+				var from_p: Vector2i = origins[bot_r][c]
 				if from_p == Vector2i(-1, -1):
-					from_p = Vector2i(c, rows - 1)
+					from_p = Vector2i(c, bot_r)
 				exit_moves.append({
 					from = from_p,
-					to = Vector2i(c, rows),
+					to = Vector2i(c, bot_r + 1),
 					kind = TILE_PINECONE,
 					special = SPECIAL_NONE,
 				})
-				grid[rows - 1][c] = ""
-				special[rows - 1][c] = SPECIAL_NONE
-				origins[rows - 1][c] = Vector2i(-1, -1)
+				grid[bot_r][c] = ""
+				special[bot_r][c] = SPECIAL_NONE
+				origins[bot_r][c] = Vector2i(-1, -1)
 				stats.pinecones_dropped += 1
 				drop_events.append({
 					type = "dropped_pinecone",
 					cascade = cascade,
-					pos = Vector2i(c, rows - 1),
+					pos = Vector2i(c, bot_r),
 				})
 				exited = true
 				any_exited = true
@@ -904,6 +961,7 @@ func _visual_snapshot() -> Dictionary:
 		dirt = dirt.duplicate(true),
 		roots = roots.duplicate(true),
 		jar = jar.duplicate(true),
+		holes = holes.duplicate(true),
 	}
 
 
@@ -911,7 +969,7 @@ func _capture_cells_visual(cells: Array[Vector2i]) -> Array[Dictionary]:
 	var seen := {}
 	var out: Array[Dictionary] = []
 	for p: Vector2i in cells:
-		if not in_bounds(p) or seen.has(p):
+		if not is_playable(p) or seen.has(p):
 			continue
 		seen[p] = true
 		out.append({
@@ -931,15 +989,17 @@ func _apply_gravity() -> Array[Dictionary]:
 		var write_r := rows - 1
 		for read_r in range(rows - 1, -1, -1):
 			var pos := Vector2i(c, read_r)
+			if holes[read_r][c]:
+				continue
 			if is_fixed_blocker(pos):
 				write_r = read_r - 1
 				continue
 			var k: String = grid[read_r][c]
 			if k == "":
 				continue
-			while write_r > read_r and is_fixed_blocker(Vector2i(c, write_r)):
+			while write_r > read_r and (holes[write_r][c] or is_fixed_blocker(Vector2i(c, write_r))):
 				write_r -= 1
-			if write_r > read_r and grid[write_r][c] == "":
+			if write_r > read_r and not holes[write_r][c] and grid[write_r][c] == "":
 				var sp: String = special[read_r][c]
 				grid[write_r][c] = k
 				special[write_r][c] = sp
@@ -958,11 +1018,14 @@ func _apply_gravity() -> Array[Dictionary]:
 func _refill_top_row() -> Array[Dictionary]:
 	var spawns: Array[Dictionary] = []
 	for c in cols:
-		var top := Vector2i(c, 0)
-		if grid[0][c] == "" and not is_fixed_blocker(top):
+		var top_r := top_playable_row(c)
+		if top_r < 0:
+			continue
+		var top := Vector2i(c, top_r)
+		if grid[top_r][c] == "" and not is_fixed_blocker(top):
 			var k := _random_tile()
-			grid[0][c] = k
-			special[0][c] = SPECIAL_NONE
+			grid[top_r][c] = k
+			special[top_r][c] = SPECIAL_NONE
 			spawns.append({pos = top, kind = k})
 	return spawns
 
@@ -972,14 +1035,14 @@ func _apply_diagonal_slides(cascade: int) -> Array[Dictionary]:
 	for r in range(rows - 1, 0, -1):
 		for c in cols:
 			var dst := Vector2i(c, r)
-			if grid[r][c] != "" or is_fixed_blocker(dst):
+			if holes[r][c] or grid[r][c] != "" or is_fixed_blocker(dst):
 				continue
 			if not _column_blocked_above(dst):
 				continue
 			var order := [-1, 1] if (r + c + cascade) % 2 == 0 else [1, -1]
 			for dc in order:
 				var src := Vector2i(c + dc, r - 1)
-				if in_bounds(src) and not is_fixed_blocker(src) and grid[src.y][src.x] != "":
+				if is_playable(src) and not is_fixed_blocker(src) and grid[src.y][src.x] != "":
 					var k: String = grid[src.y][src.x]
 					var sp: String = special[src.y][src.x]
 					grid[r][c] = k
@@ -997,7 +1060,12 @@ func _apply_diagonal_slides(cascade: int) -> Array[Dictionary]:
 
 
 func _column_blocked_above(pos: Vector2i) -> bool:
-	for y in range(pos.y - 1, -1, -1):
+	var top_r := top_playable_row(pos.x)
+	if top_r < 0:
+		return false
+	for y in range(pos.y - 1, top_r - 1, -1):
+		if holes[y][pos.x]:
+			continue
 		if is_fixed_blocker(Vector2i(pos.x, y)):
 			return true
 		if grid[y][pos.x] != "":
@@ -1103,7 +1171,7 @@ func _square_cells(center: Vector2i, radius: int) -> Array[Vector2i]:
 	for r in range(center.y - radius, center.y + radius + 1):
 		for c in range(center.x - radius, center.x + radius + 1):
 			var p := Vector2i(c, r)
-			if in_bounds(p):
+			if is_playable(p):
 				out.append(p)
 	return out
 
@@ -1122,18 +1190,18 @@ func _swap_cells(a: Vector2i, b: Vector2i) -> void:
 
 
 func _has_match_at(pos: Vector2i) -> bool:
-	if special_at(pos) != SPECIAL_NONE:
+	if is_hole(pos) or special_at(pos) != SPECIAL_NONE:
 		return false
 	var kind := tile_at(pos)
 	if not _is_matchable_tile(kind):
 		return false
 	var h := 1
 	var x := pos.x - 1
-	while x >= 0 and grid[pos.y][x] == kind and special[pos.y][x] == SPECIAL_NONE:
+	while x >= 0 and not holes[pos.y][x] and grid[pos.y][x] == kind and special[pos.y][x] == SPECIAL_NONE:
 		h += 1
 		x -= 1
 	x = pos.x + 1
-	while x < cols and grid[pos.y][x] == kind and special[pos.y][x] == SPECIAL_NONE:
+	while x < cols and not holes[pos.y][x] and grid[pos.y][x] == kind and special[pos.y][x] == SPECIAL_NONE:
 		h += 1
 		x += 1
 	if h >= 3:
@@ -1141,11 +1209,11 @@ func _has_match_at(pos: Vector2i) -> bool:
 
 	var v := 1
 	var y := pos.y - 1
-	while y >= 0 and grid[y][pos.x] == kind and special[y][pos.x] == SPECIAL_NONE:
+	while y >= 0 and not holes[y][pos.x] and grid[y][pos.x] == kind and special[y][pos.x] == SPECIAL_NONE:
 		v += 1
 		y -= 1
 	y = pos.y + 1
-	while y < rows and grid[y][pos.x] == kind and special[y][pos.x] == SPECIAL_NONE:
+	while y < rows and not holes[y][pos.x] and grid[y][pos.x] == kind and special[y][pos.x] == SPECIAL_NONE:
 		v += 1
 		y += 1
 	return v >= 3
@@ -1173,7 +1241,7 @@ func _reshuffle() -> void:
 	for r in rows:
 		for c in cols:
 			var p := Vector2i(c, r)
-			if is_fixed_blocker(p):
+			if holes[r][c] or is_fixed_blocker(p):
 				continue
 			var k: String = grid[r][c]
 			if _is_matchable_tile(k) and special[r][c] == SPECIAL_NONE:
@@ -1197,7 +1265,7 @@ func _reshuffle() -> void:
 	for r in rows:
 		for c in cols:
 			var p := Vector2i(c, r)
-			if is_fixed_blocker(p) or grid[r][c] == TILE_PINECONE or special[r][c] != SPECIAL_NONE:
+			if holes[r][c] or is_fixed_blocker(p) or grid[r][c] == TILE_PINECONE or special[r][c] != SPECIAL_NONE:
 				continue
 			var choices := _non_matching_choices(c, r, grid[r])
 			grid[r][c] = choices[rng.randi_range(0, choices.size() - 1)]
@@ -1254,6 +1322,37 @@ func _reshuffle() -> void:
 					grid[p1.y][p1.x] = o1
 					grid[p2.y][p2.x] = o2
 					grid[p3.y][p3.x] = o3
+		for r in rows - 2:
+			for c in cols - 1:
+				var q0 := Vector2i(c, r)
+				var q1 := Vector2i(c, r + 1)
+				var q2 := Vector2i(c, r + 2)
+				var q3 := Vector2i(c + 1, r + 2)
+				if is_swappable(q0) and is_swappable(q1) and is_swappable(q2) and is_swappable(q3) \
+						and special_at(q0) == SPECIAL_NONE and special_at(q1) == SPECIAL_NONE \
+						and special_at(q2) == SPECIAL_NONE and special_at(q3) == SPECIAL_NONE \
+						and tile_at(q0) != TILE_PINECONE and tile_at(q1) != TILE_PINECONE \
+						and tile_at(q2) != TILE_PINECONE and tile_at(q3) != TILE_PINECONE:
+					var o0 := str(grid[q0.y][q0.x])
+					var o1 := str(grid[q1.y][q1.x])
+					var o2 := str(grid[q2.y][q2.x])
+					var o3 := str(grid[q3.y][q3.x])
+					for i0 in tile_types.size():
+						for i1 in tile_types.size():
+							if i1 == i0:
+								continue
+							var k0 := tile_types[i0]
+							var k1 := tile_types[i1]
+							grid[q0.y][q0.x] = k0
+							grid[q1.y][q1.x] = k0
+							grid[q2.y][q2.x] = k1
+							grid[q3.y][q3.x] = k0
+							if find_matches().is_empty() and not find_valid_moves().is_empty():
+								return
+					grid[q0.y][q0.x] = o0
+					grid[q1.y][q1.x] = o1
+					grid[q2.y][q2.x] = o2
+					grid[q3.y][q3.x] = o3
 
 
 func to_dict() -> Dictionary:
@@ -1262,12 +1361,14 @@ func to_dict() -> Dictionary:
 	var dirt_copy: Array = []
 	var roots_copy: Array = []
 	var jar_copy: Array = []
+	var holes_copy: Array = []
 	for r in rows:
 		grid_copy.append(grid[r].duplicate())
 		sp_copy.append(special[r].duplicate())
 		dirt_copy.append(dirt[r].duplicate())
 		roots_copy.append(roots[r].duplicate())
 		jar_copy.append(jar[r].duplicate())
+		holes_copy.append(holes[r].duplicate())
 	var state_val := rng.state
 	var hi := int((state_val >> 32) & 0xffffffff)
 	var lo := int(state_val & 0xffffffff)
@@ -1281,6 +1382,7 @@ func to_dict() -> Dictionary:
 		dirt = dirt_copy,
 		roots = roots_copy,
 		jar = jar_copy,
+		holes = holes_copy,
 		rng_state = [hi, lo],
 	}
 
@@ -1307,6 +1409,7 @@ static func from_dict(d: Dictionary) -> MatchBoard:
 	var src_dirt: Array = d.get("dirt", [])
 	var src_roots: Array = d.get("roots", [])
 	var src_jar: Array = d.get("jar", [])
+	var src_holes: Array = d.get("holes", [])
 	for r in b.rows:
 		var row_arr: Array[String] = []
 		var row_src: Array = src_grid[r] if r < src_grid.size() and src_grid[r] is Array else []
@@ -1320,5 +1423,7 @@ static func from_dict(d: Dictionary) -> MatchBoard:
 				b.roots[r][c] = bool(src_roots[r][c])
 			if r < src_jar.size() and c < src_jar[r].size():
 				b.jar[r][c] = int(src_jar[r][c])
+			if r < src_holes.size() and c < src_holes[r].size():
+				b.holes[r][c] = bool(src_holes[r][c])
 		b.grid.append(row_arr)
 	return b

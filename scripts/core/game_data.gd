@@ -106,6 +106,24 @@ static func generate_endless_level(level_num: int) -> Dictionary:
 			goals.append({type = "drop_pinecone"})
 			moves = 26
 
+	var holes := _endless_holes(level_num)
+	var hole_set := {}
+	for h in holes:
+		hole_set[Vector2i(int(h[0]), int(h[1]))] = true
+	dirt = _filter_coords(dirt, hole_set)
+	roots = _filter_coords(roots, hole_set)
+	jars = _filter_coords(jars, hole_set)
+	pinecones = _filter_coords(pinecones, hole_set)
+	for g in goals:
+		if str(g.get("type", "")) == "drop_pinecone" and pinecones.is_empty():
+			for c in [3, 2, 4, 1, 5, 0, 6]:
+				for r in rows:
+					if not hole_set.has(Vector2i(c, r)):
+						pinecones.append([c, r])
+						break
+				if not pinecones.is_empty():
+					break
+
 	return {
 		id = level_num,
 		name = "Burrow Board %d" % level_num,
@@ -114,9 +132,34 @@ static func generate_endless_level(level_num: int) -> Dictionary:
 		cols = cols,
 		seed = level_num * 131 + 17,
 		moves = moves,
+		holes = holes,
 		goals = goals,
 		dirt = dirt,
 		roots = roots,
 		jars = jars,
 		pinecones = pinecones,
 	}
+
+
+static func _endless_holes(level_num: int) -> Array:
+	var shape_idx := posmod(level_num - 11, 5)
+	match shape_idx:
+		1:
+			return [[0, 0], [6, 0], [0, 6], [6, 6]]
+		2:
+			return [[0, 2], [0, 3], [0, 4], [6, 2], [6, 3], [6, 4]]
+		3:
+			return [[0, 0], [1, 0], [5, 0], [6, 0], [0, 6], [6, 6]]
+		4:
+			return [[3, 3]]
+	return []
+
+
+static func _filter_coords(arr: Array, hole_set: Dictionary) -> Array:
+	var out: Array = []
+	for entry in arr:
+		if entry is Array and entry.size() >= 2:
+			if hole_set.has(Vector2i(int(entry[0]), int(entry[1]))):
+				continue
+		out.append(entry)
+	return out

@@ -1,0 +1,26 @@
+{
+  "id": 6,
+  "name": "Oak Archway",
+  "room": "trunk_library",
+  "rows": 7,
+  "cols": 7,
+  "seed": 613,
+  "moves": 24,
+  "holes": [
+    [0, 0], [6, 0],
+    [2, 5], [3, 5], [4, 5],
+    [2, 6], [3, 6], [4, 6]
+  ],
+  "goals": [
+    { "type": "collect_tile", "tile": "blackberry", "target": 20 },
+    { "type": "drop_pinecone" }
+  ],
+  "dirt": [],
+  "roots": [
+    [1, 3], [5, 3], [3, 2]
+  ],
+  "jars": [],
+  "pinecones": [
+    [2, 0], [4, 0]
+  ]
+}
