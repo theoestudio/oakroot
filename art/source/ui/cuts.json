@@ -81,6 +81,31 @@
       "clear_holes": {"tol": 24.0, "max_chroma": 22.0, "min_area": 48},
       "extra_scale": 1.6,
       "margin": 4
+    },
+    "supply_hammer": {
+      "source": "supplies_sheet.png",
+      "rect": [104, 209, 332, 339],
+      "mode": "flood",
+      "tolerance": 22.0,
+      "extra_scale": 0.68,
+      "margin": 4
+    },
+    "supply_bomb": {
+      "source": "supplies_sheet.png",
+      "rect": [519, 204, 306, 348],
+      "mode": "flood",
+      "tolerance": 22.0,
+      "extra_scale": 0.68,
+      "margin": 4
+    },
+    "supply_shuffle": {
+      "source": "supplies_sheet.png",
+      "rect": [895, 203, 347, 351],
+      "mode": "flood",
+      "tolerance": 24.0,
+      "clear_holes": {"tol": 24.0, "max_chroma": 18.0, "min_area": 18},
+      "extra_scale": 0.68,
+      "margin": 4
     }
   }
 }
