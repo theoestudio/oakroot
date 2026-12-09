@@ -38,6 +38,12 @@ review-crops: import ## Capture 4 furnished rooms + rigs and build 3x review cro
 	timeout 90 env $(XVFB) $(GODOT) --rendering-driver opengl3 --resolution 1280x720 res://tests/rig_test.tscn -- /tmp/oakroot/review/rigs
 	uv run --with pillow --with numpy python3 tools/review-crops.py --rooms-dir /tmp/oakroot/review/rooms --rigs-dir /tmp/oakroot/review/rigs --out-dir /tmp/oakroot/review
 
+audit-rooms: import ## Run room geometry and prop grounding audit into /scratch/oakroot/room-audit
+	mkdir -p /tmp/oakroot/audit/rooms
+	rm -rf /tmp/oakroot/audit/rooms/*.png
+	timeout 90 env $(XVFB) $(GODOT) --rendering-driver opengl3 --resolution 1280x720 res://tests/shot.tscn -- /tmp/oakroot/audit/rooms rooms
+	uv run --with pillow --with numpy python3 tools/room-geometry-audit.py --rooms-dir /tmp/oakroot/audit/rooms --out-dir /scratch/oakroot/room-audit
+
 cut-parts: ## Cut character parts from art/source/*/cuts.json into 2x game sprites
 	@for f in art/source/*/cuts.json; do \
 		[ -e "$$f" ] || continue; \
