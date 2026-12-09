@@ -36,11 +36,12 @@
       "margin": 4
     },
     "kitchen_herbs": {
-      "source": "kitchen_sheet.png",
-      "rect": [588, 434, 366, 277],
+      "source": "repaints_e_kitchen_herbs.png",
+      "rect": [168, 128, 814, 642],
       "mode": "flood",
-      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 5},
-      "perspective_wall": {"slope_y": 0.06, "right_scale": 0.90},
+      "tolerance": 24.0,
+      "clear_holes": {"tol": 22.0, "max_chroma": 18.0, "min_area": 10},
+      "extra_scale": 0.45,
       "margin": 4
     },
     "kitchen_kettle": {
@@ -110,37 +111,46 @@
       "margin": 4
     },
     "cellar_onions": {
-      "source": "cellar_sheet.png",
-      "rect": [1055, 35, 218, 345],
+      "source": "repaints_e_cellar_onions.png",
+      "rect": [168, 135, 526, 890],
       "mode": "flood",
-      "clear_holes": {"tol": 32.0, "max_chroma": 24.0, "min_area": 3},
+      "tolerance": 24.0,
+      "clear_holes": {"tol": 24.0, "max_chroma": 18.0, "min_area": 8},
+      "extra_scale": 0.445,
       "margin": 4
     },
     "cellar_bench": {
-      "source": "cellar_sheet.png",
-      "rect": [57, 489, 479, 240],
+      "source": "repaints_e_cellar_bench.png",
+      "rect": [170, 224, 1003, 370],
       "mode": "flood",
+      "tolerance": 24.0,
+      "extra_scale": 0.486,
       "margin": 4
     },
     "cellar_lantern": {
-      "source": "repaints_b.png",
-      "rect": [963, 33, 141, 702],
+      "source": "repaints_e_cellar_lantern.png",
+      "rect": [255, 99, 321, 1043],
       "mode": "flood",
-      "tolerance": 26.0,
-      "clear_holes": {"tol": 24.0, "max_chroma": 20.0, "min_area": 8},
+      "tolerance": 24.0,
+      "clear_holes": {"tol": 22.0, "max_chroma": 18.0, "min_area": 8},
+      "extra_scale": 0.50,
       "margin": 4
     },
     "cellar_press": {
-      "source": "cellar_sheet.png",
-      "rect": [1042, 405, 269, 336],
+      "source": "repaints_e_cellar_press.png",
+      "rect": [114, 123, 651, 911],
       "mode": "flood",
-      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 24},
+      "tolerance": 24.0,
+      "clear_holes": {"tol": 22.0, "max_chroma": 18.0, "min_area": 16},
+      "extra_scale": 0.441,
       "margin": 4
     },
     "parlor_seat": {
-      "source": "repaints_a.png",
-      "rect": [659, 84, 475, 298],
+      "source": "repaints_e_parlor_seat.png",
+      "rect": [111, 173, 933, 587],
       "mode": "flood",
+      "tolerance": 24.0,
+      "extra_scale": 0.523,
       "margin": 4
     },
     "parlor_sofa": {
@@ -150,10 +160,12 @@
       "margin": 4
     },
     "parlor_quilts": {
-      "source": "parlor_sheet.png",
-      "rect": [996, 45, 334, 312],
+      "source": "repaints_e_parlor_quilts.png",
+      "rect": [97, 161, 829, 769],
       "mode": "flood",
-      "clear_holes": {"tol": 20.0, "max_chroma": 18.0, "min_area": 24},
+      "tolerance": 24.0,
+      "clear_holes": {"tol": 22.0, "max_chroma": 18.0, "min_area": 14},
+      "extra_scale": 0.410,
       "margin": 4
     },
     "parlor_gramophone": {
@@ -186,18 +198,22 @@
       "keep_below_polyline": [[0, 204], [122, 204], [142, 132], [214, 132]]
     },
     "cellar_bench_front": {
-      "source": "cellar_sheet.png",
-      "rect": [57, 489, 479, 240],
+      "source": "repaints_e_cellar_bench.png",
+      "rect": [170, 224, 1003, 370],
       "mode": "flood",
+      "tolerance": 24.0,
+      "extra_scale": 0.486,
       "margin": 4,
-      "keep_below_polyline": [[0, 44], [100, 62], [358, 28]]
+      "keep_below_polyline": [[0, 40], [362, 40]]
     },
     "parlor_seat_front": {
-      "source": "repaints_a.png",
-      "rect": [659, 84, 475, 298],
+      "source": "repaints_e_parlor_seat.png",
+      "rect": [111, 173, 933, 587],
       "mode": "flood",
+      "tolerance": 24.0,
+      "extra_scale": 0.523,
       "margin": 4,
-      "keep_below_polyline": [[0, 125], [356, 175]]
+      "keep_below_polyline": [[0, 94], [95, 142], [362, 76]]
     },
     "parlor_sofa_front": {
       "source": "repaints_a.png",

@@ -48,22 +48,22 @@
       "anchors": [
         { "id": "kitchen_door", "x": 0.37, "y": 0.71, "tag": "door", "state": "idle" },
         { "id": "kitchen_center", "x": 0.36, "y": 0.825, "tag": "floor_rug", "state": "idle" },
-        { "id": "kitchen_table_l", "x": 0.462, "y": 0.798, "facing": 1, "tag": "tea_table", "state": "sip_tea" },
-        { "id": "kitchen_table_r", "x": 0.698, "y": 0.792, "facing": -1, "tag": "tea_table", "state": "sip_tea" },
+        { "id": "kitchen_table_l", "x": 0.462, "y": 0.792, "facing": 1, "tag": "tea_table", "state": "sip_tea" },
+        { "id": "kitchen_table_r", "x": 0.698, "y": 0.788, "facing": -1, "tag": "tea_table", "state": "sip_tea" },
         { "id": "kitchen_hearth_warm", "x": 0.72, "y": 0.79, "facing": 1, "tag": "hearth_chair", "state": "sleep" },
         { "id": "kitchen_pantry", "x": 0.25, "y": 0.75, "tag": "pantry_shelf", "state": "idle" }
       ],
       "slots": {
         "kitchen_hearth": { "mount": "hearth_floor", "symmetric_round": true, "x": 0.780, "y": 0.667, "w": 0.052, "z": 2, "shadow": "floor", "shadow_rx_scale": 0.56, "shadow_ry_scale": 0.12, "shadow_alpha": 0.48 },
-        "kitchen_rug": { "mount": "floor_rug", "x": 0.37, "y": 0.795, "w": 0.195, "z": 1, "shadow": "rug", "rug_shape": "oval" },
+        "kitchen_rug": { "mount": "floor_rug", "x": 0.37, "y": 0.783, "w": 0.195, "z": 1, "shadow": "rug", "rug_shape": "oval" },
         "kitchen_shelf": { "mount": "wall_back", "x": 0.562, "y": 0.448, "w": 0.172, "z": 2, "shadow": "wall" },
         "kitchen_table": {
           "mount": "floor_center",
           "symmetric_round": true,
           "x": 0.59,
-          "y": 0.75,
+          "y": 0.734,
           "w": 0.17,
-          "sort_y": 0.805,
+          "sort_y": 0.784,
           "shadow": "floor",
           "shadow_alpha": 0.38,
           "shadow_feet": [[0.06, 0.82, 0.14], [0.43, 0.98, 0.14], [0.59, 0.69, 0.11], [0.95, 0.83, 0.14]]
@@ -112,7 +112,7 @@
         ]
       },
       "anchors": [
-        { "id": "lib_chair", "x": 0.656, "y": 0.780, "facing": -1, "tag": "hearth_chair", "state": "sit_read" },
+        { "id": "lib_chair", "x": 0.656, "y": 0.766, "facing": -1, "tag": "hearth_chair", "state": "sit_read" },
         { "id": "lib_left_bay", "x": 0.470, "y": 0.782, "tag": "pantry_shelf", "state": "idle" },
         { "id": "lib_globe", "x": 0.390, "y": 0.782, "facing": -1, "tag": "tea_table", "state": "idle" },
         { "id": "lib_runner", "x": 0.510, "y": 0.828, "tag": "floor_rug", "state": "idle" },
@@ -122,12 +122,12 @@
         "library_chair": {
           "mount": "floor_back",
           "x": 0.658,
-          "y": 0.708,
+          "y": 0.694,
           "w": 0.145,
-          "sort_y": 0.735,
+          "sort_y": 0.722,
           "front_id": "library_chair_front",
           "front_y_off": 0.0,
-          "front_sort_y": 0.795,
+          "front_sort_y": 0.782,
           "shadow": "floor",
           "shadow_alpha": 0.38,
           "shadow_feet": [[0.09, 0.90, 0.14], [0.48, 0.88, 0.28], [0.60, 0.98, 0.14], [0.87, 0.86, 0.14]]
@@ -145,10 +145,10 @@
           "shadow_alpha": 0.36,
           "shadow_feet": [[0.24, 0.97, 0.15], [0.49, 0.91, 0.13], [0.76, 0.97, 0.15]]
         },
-        "library_runner": { "mount": "floor_rug", "x": 0.505, "y": 0.828, "w": 0.285, "z": 1, "shadow": "rug", "rug_shape": "trapezoid" },
+        "library_runner": { "mount": "floor_rug", "x": 0.505, "y": 0.810, "w": 0.242, "z": 1, "shadow": "rug", "rug_shape": "trapezoid" },
         "library_ladder": {
           "mount": "floor_back",
-          "x": 0.445,
+          "x": 0.437,
           "y": 0.6236,
           "w": 0.072,
           "z": 3,
@@ -185,7 +185,7 @@
             "polygon": [[0.708, 0.372], [0.870, 0.300], [0.870, 0.818], [0.708, 0.688]]
           },
           "ceiling_beam": {
-            "line": [[0.420, 0.065], [0.580, 0.065]]
+            "line": [[0.430, 0.246], [0.570, 0.246]]
           }
         },
         "exclusions": [
@@ -194,8 +194,8 @@
       },
       "anchors": [
         { "id": "cellar_door", "x": 0.28, "y": 0.76, "tag": "door", "state": "idle" },
-        { "id": "cellar_bench_spot", "x": 0.45, "y": 0.808, "facing": 1, "tag": "tea_table", "state": "sip_tea" },
-        { "id": "cellar_rack_spot", "x": 0.38, "y": 0.76, "tag": "pantry_shelf", "state": "idle" },
+        { "id": "cellar_bench_spot", "x": 0.356, "y": 0.802, "facing": 1, "tag": "tea_table", "state": "sip_tea" },
+        { "id": "cellar_rack_spot", "x": 0.40, "y": 0.76, "tag": "pantry_shelf", "state": "idle" },
         { "id": "cellar_cask_spot", "x": 0.61, "y": 0.77, "tag": "pantry_shelf", "state": "idle" },
         { "id": "cellar_floor", "x": 0.53, "y": 0.825, "tag": "floor_rug", "state": "sleep" }
       ],
@@ -212,7 +212,7 @@
         },
         "cellar_rack": {
           "mount": "floor_back",
-          "x": 0.405,
+          "x": 0.422,
           "y": 0.575,
           "w": 0.142,
           "z": 2,
@@ -220,27 +220,27 @@
           "shadow_alpha": 0.42,
           "shadow_feet": [[0.14, 0.98, 0.18], [0.54, 0.90, 0.34], [0.89, 0.93, 0.18]]
         },
-        "cellar_onions": { "mount": "wall_left", "x": 0.308, "y": 0.462, "w": 0.080, "z": 2, "shadow": "none" },
+        "cellar_onions": { "mount": "wall_back", "x": 0.319, "y": 0.478, "w": 0.052, "z": 2, "shadow": "wall" },
         "cellar_bench": {
           "mount": "floor_center",
-          "x": 0.46,
-          "y": 0.755,
-          "w": 0.175,
-          "sort_y": 0.745,
+          "x": 0.468,
+          "y": 0.752,
+          "w": 0.170,
+          "sort_y": 0.785,
           "shadow": "floor",
           "shadow_alpha": 0.40,
-          "shadow_feet": [[0.24, 0.97, 0.22], [0.82, 0.69, 0.22]]
+          "shadow_feet": [[0.18, 0.96, 0.22], [0.82, 0.96, 0.22]]
         },
-        "cellar_lantern": { "mount": "ceiling", "symmetric_round": true, "x": 0.515, "y": 0.308, "w": 0.066, "z": 3, "shadow": "none" },
+        "cellar_lantern": { "mount": "ceiling", "symmetric_round": true, "x": 0.500, "y": 0.380, "w": 0.046, "z": 3, "shadow": "none" },
         "cellar_press": {
           "mount": "floor_right_wall",
-          "x": 0.702,
-          "y": 0.728,
+          "x": 0.742,
+          "y": 0.662,
           "w": 0.100,
-          "sort_y": 0.79,
+          "sort_y": 0.788,
           "shadow": "floor",
           "shadow_alpha": 0.38,
-          "shadow_feet": [[0.12, 0.90, 0.16], [0.62, 0.98, 0.18], [0.88, 0.89, 0.16]]
+          "shadow_feet": [[0.09, 0.85, 0.16], [0.62, 0.99, 0.18], [0.88, 0.89, 0.16]]
         }
       }
     },
@@ -285,25 +285,25 @@
         ]
       },
       "anchors": [
-        { "id": "parlor_window", "x": 0.236, "y": 0.752, "facing": 1, "tag": "window_seat", "state": "sit_read" },
+        { "id": "parlor_window", "x": 0.242, "y": 0.715, "facing": 1, "tag": "window_seat", "state": "sit_read" },
         { "id": "parlor_quilt_spot", "x": 0.36, "y": 0.815, "tag": "floor_rug", "state": "idle" },
         { "id": "parlor_sofa_spot", "x": 0.50, "y": 0.806, "tag": "hearth_chair", "state": "sleep" },
-        { "id": "parlor_music", "x": 0.66, "y": 0.80, "tag": "tea_table", "state": "happy_hop" },
-        { "id": "parlor_fire", "x": 0.72, "y": 0.77, "tag": "hearth_chair", "state": "idle" }
+        { "id": "parlor_music", "x": 0.605, "y": 0.835, "tag": "tea_table", "state": "happy_hop" },
+        { "id": "parlor_fire", "x": 0.750, "y": 0.838, "tag": "hearth_chair", "state": "idle" }
       ],
       "slots": {
         "parlor_seat": {
           "mount": "floor_left_wall",
-          "x": 0.238,
-          "y": 0.722,
-          "w": 0.136,
-          "sort_y": 0.73,
+          "x": 0.212,
+          "y": 0.710,
+          "w": 0.140,
+          "sort_y": 0.705,
           "front_id": "parlor_seat_front",
           "front_y_off": 0.0,
-          "front_sort_y": 0.785,
+          "front_sort_y": 0.760,
           "shadow": "floor",
           "shadow_alpha": 0.36,
-          "shadow_feet": [[0.14, 0.78, 0.20], [0.38, 0.85, 0.22], [0.62, 0.91, 0.22], [0.84, 0.97, 0.20]]
+          "shadow_feet": [[0.23, 0.97, 0.20], [0.67, 0.76, 0.20], [0.94, 0.65, 0.18]]
         },
         "parlor_sofa": {
           "mount": "floor_back",
@@ -322,11 +322,11 @@
           "mount": "floor_center",
           "x": 0.346,
           "y": 0.732,
-          "w": 0.080,
+          "w": 0.078,
           "sort_y": 0.78,
           "shadow": "floor",
           "shadow_alpha": 0.36,
-          "shadow_feet": [[0.24, 0.98, 0.18], [0.78, 0.80, 0.18]]
+          "shadow_feet": [[0.12, 0.98, 0.18], [0.88, 0.98, 0.18]]
         },
         "parlor_gramophone": {
           "mount": "floor_center",
@@ -338,7 +338,7 @@
           "shadow_alpha": 0.38,
           "shadow_feet": [[0.11, 0.91, 0.15], [0.39, 0.98, 0.15], [0.64, 0.85, 0.14], [0.88, 0.92, 0.15]]
         },
-        "parlor_mantle": { "mount": "mantel", "x": 0.788, "y": 0.478, "w": 0.076, "z": 3, "shadow": "mantel" },
+        "parlor_mantle": { "mount": "mantel", "x": 0.788, "y": 0.467, "w": 0.076, "z": 3, "shadow": "mantel" },
         "parlor_wreath": { "mount": "wall_back", "symmetric_round": true, "x": 0.50, "y": 0.425, "w": 0.138, "z": 2, "shadow": "wall" }
       }
     }

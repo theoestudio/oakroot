@@ -414,6 +414,8 @@ def analyze_decor_mask(sprite_path: Path, slot: dict) -> dict:
         left_cols = [u for u in contact_cols if u <= left_end] or [cu_min]
         right_cols = [u for u in contact_cols if u >= right_start] or [cu_max]
     else:
+        cu_min = u_min
+        cu_max = u_max
         left_end = u_min + int(round(span * 0.28))
         right_start = u_max - int(round(span * 0.28))
         left_cols = [u for u in col_bot if u <= left_end] or [u_min]
@@ -431,6 +433,22 @@ def analyze_decor_mask(sprite_path: Path, slot: dict) -> dict:
 
     low_u = max(col_bot, key=lambda u: col_bot[u])
     low_v = float(col_bot[low_u])
+
+    # For 3D props flush against an angled side wall, splayed rear legs can widen
+    # cu_min..cu_max beyond the true nearest corner foot (lowest_pt).
+    mount = str(slot.get("mount", "floor_center"))
+    mid_u = (cu_min + cu_max) * 0.5
+    best_low = [u for u in col_bot if col_bot[u] >= low_v - 1.0]
+    if mount == "floor_left_wall":
+        l_low = [u for u in best_low if u < mid_u and u < ru]
+        if l_low:
+            lu = sum(l_low) / len(l_low)
+            lv = float(low_v)
+    elif mount == "floor_right_wall":
+        r_low = [u for u in best_low if u > mid_u and u > lu]
+        if r_low:
+            ru = sum(r_low) / len(r_low)
+            rv = float(low_v)
 
     mid_l = u_min + int(round(span * 0.35))
     mid_r = u_min + int(round(span * 0.65))
@@ -649,14 +667,37 @@ def audit_prop(iid: str, rid: str, slot: dict, geom: dict, sprite_path: Path) ->
     warn_thresh = 6.0
     fail_thresh = 10.0
 
-    if mount in ("floor_left_wall", "wall_left") and "base_line" in surfaces.get("left_wall", {}):
+    vp = geom.get("vanishing_point")
+    mx = (info["left_foot"][0] + info["right_foot"][0]) * 0.5
+    my = (info["left_foot"][1] + info["right_foot"][1]) * 0.5
+    if mount == "floor_left_wall" and "base_line" in surfaces.get("left_wall", {}):
         expected_deg = line_angle_deg(surfaces["left_wall"]["base_line"])
         warn_thresh = 10.0
         fail_thresh = 15.0
-    elif mount in ("floor_right_wall", "wall_right") and "base_line" in surfaces.get("right_wall", {}):
+    elif mount == "floor_right_wall" and "base_line" in surfaces.get("right_wall", {}):
         expected_deg = line_angle_deg(surfaces["right_wall"]["base_line"])
         warn_thresh = 10.0
         fail_thresh = 15.0
+    elif mount == "wall_left":
+        if vp:
+            vpx, vpy = px_pt(vp)
+            expected_deg = math.degrees(math.atan2(vpy - my, max(1.0, vpx - mx)))
+            warn_thresh = 8.0
+            fail_thresh = 13.0
+        elif "base_line" in surfaces.get("left_wall", {}):
+            expected_deg = line_angle_deg(surfaces["left_wall"]["base_line"])
+            warn_thresh = 10.0
+            fail_thresh = 15.0
+    elif mount == "wall_right":
+        if vp:
+            vpx, vpy = px_pt(vp)
+            expected_deg = math.degrees(math.atan2(my - vpy, max(1.0, mx - vpx)))
+            warn_thresh = 8.0
+            fail_thresh = 13.0
+        elif "base_line" in surfaces.get("right_wall", {}):
+            expected_deg = line_angle_deg(surfaces["right_wall"]["base_line"])
+            warn_thresh = 10.0
+            fail_thresh = 15.0
     elif mount == "mantel" and "line" in surfaces.get("mantel_top", {}):
         expected_deg = line_angle_deg(surfaces["mantel_top"]["line"])
         warn_thresh = 10.0

@@ -5,7 +5,7 @@ GODOT ?= godot
 XVFB  := __GLX_VENDOR_LIBRARY_NAME=mesa xvfb-run -a -s "-screen 0 1920x1080x24"
 PORT  ?= 8062
 
-.PHONY: help import test selfplay economy shots shots-phone shots-portrait review-crops cut-parts rigs rigs-shot play export serve
+.PHONY: help import test selfplay economy shots shots-phone shots-portrait review-crops audit-rooms cut-parts rigs rigs-shot play export serve
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
