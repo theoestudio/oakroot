@@ -164,6 +164,9 @@
       "source": "repaints_a.png",
       "rect": [24, 103, 560, 273],
       "mode": "flood",
+      "tolerance": 38.0,
+      "strip_white_outline": true,
+      "darken_fringe": true,
       "margin": 4
     },
     "parlor_quilts": {
@@ -186,8 +189,10 @@
       "source": "repaints_a.png",
       "rect": [126, 483, 365, 339],
       "mode": "flood",
-      "tolerance": 30.0,
-      "clear_holes": {"tol": 28.0, "max_chroma": 24.0, "min_area": 14},
+      "tolerance": 38.0,
+      "clear_holes": {"tol": 18.0, "max_chroma": 18.0, "min_area": 100},
+      "strip_white_outline": true,
+      "darken_fringe": true,
       "margin": 4
     },
     "parlor_wreath": {
@@ -227,6 +232,9 @@
       "source": "repaints_a.png",
       "rect": [24, 103, 560, 273],
       "mode": "flood",
+      "tolerance": 38.0,
+      "strip_white_outline": true,
+      "darken_fringe": true,
       "margin": 4,
       "keep_below_polyline": [[0, 82], [58, 82], [74, 148], [346, 148], [362, 82], [420, 82]]
     }

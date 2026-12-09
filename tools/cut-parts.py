@@ -552,6 +552,35 @@ def unmatte_white_fringe(img: Image.Image, cfg: dict) -> Image.Image:
     return Image.fromarray(arr, mode="RGBA")
 
 
+def strip_white_outline(img: Image.Image, cfg: dict | bool) -> Image.Image:
+    """Convert exterior white-paper anti-aliased rim pixels into crisp warm dark outline alpha."""
+    params = cfg if isinstance(cfg, dict) else {}
+    drop_lum = float(params.get("drop_lum", 205.0))
+    passes = [
+        (float(params.get("lum_min", 95.0)), float(params.get("max_chroma", 48.0))),
+        (float(params.get("lum_min2", 115.0)), float(params.get("max_chroma2", 42.0))),
+    ]
+    arr = np.asarray(img).copy()
+    for lum_min, max_chroma in passes:
+        rgb = arr[:, :, :3].astype(np.float32)
+        alpha = arr[:, :, 3]
+        trans = alpha < 16
+        boundary = dilate_bool(trans) & (~trans)
+        lum = np.mean(rgb, axis=2)
+        chroma = np.max(rgb, axis=2) - np.min(rgb, axis=2)
+        cand = boundary & (chroma < max_chroma) & (lum > lum_min)
+        if not np.any(cand):
+            continue
+        drop = cand & (lum > drop_lum)
+        keep = cand & (~drop)
+        arr[drop, 3] = 0
+        if np.any(keep):
+            cov = np.clip((255.0 - lum[keep]) / (255.0 - 42.0), 0.0, 1.0)
+            arr[keep, :3] = OUTLINE_RGB.astype(np.uint8)
+            arr[keep, 3] = np.round(alpha[keep].astype(np.float32) * cov).astype(np.uint8)
+    return Image.fromarray(arr, mode="RGBA")
+
+
 def _dilate_transparent_rgb(img: Image.Image, iters: int = 4) -> Image.Image:
     """Extend opaque edge RGB into neighboring transparent pixels to prevent border halos on resample."""
     arr = np.asarray(img).copy()
@@ -939,6 +968,8 @@ def run_manifest(manifest_path: str, contact_out: str | None) -> None:
             im = trim_alpha(im, margin=int(spec.get("margin", 2)))
         if "unmatte_white_fringe" in spec:
             im = unmatte_white_fringe(im, spec["unmatte_white_fringe"])
+        if spec.get("strip_white_outline", False):
+            im = strip_white_outline(im, spec["strip_white_outline"])
         if "rotate_deg" in spec:
             im = rotate_image(im, float(spec["rotate_deg"]))
             im = trim_alpha(im, margin=int(spec.get("margin", 2)))
@@ -952,7 +983,7 @@ def run_manifest(manifest_path: str, contact_out: str | None) -> None:
         if abs(s - 1.0) > 1e-4:
             nw = max(4, int(round(im.width * s)))
             nh = max(4, int(round(im.height * s)))
-            if any(k in spec for k in ("unmatte_white_fringe", "perspective_floor", "perspective_wall", "rotate_deg")):
+            if any(k in spec for k in ("unmatte_white_fringe", "strip_white_outline", "perspective_floor", "perspective_wall", "rotate_deg")):
                 padded = _dilate_transparent_rgb(im, 4)
                 rgb_rs = padded.convert("RGB").resize((nw, nh), Image.Resampling.LANCZOS).convert("RGBA")
                 rgb_rs.putalpha(padded.getchannel("A").resize((nw, nh), Image.Resampling.LANCZOS))
