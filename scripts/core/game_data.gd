@@ -65,14 +65,21 @@ static func generate_endless_level(level_num: int) -> Dictionary:
 
 	match mode:
 		0:
-			# Dirt clearing board.
-			var count := rng.randi_range(8, 12)
-			for i in count:
-				var c := (i * 3 + rng.randi_range(0, 2)) % cols
-				var r := 2 + (i * 2 + rng.randi_range(0, 1)) % 4
-				dirt.append([c, r, 1 if i % 3 != 0 else 2])
+			# Dirt clearing board: distinct inner cells (cols 1..5, rows 2..5) so edges do not stall.
+			var count := rng.randi_range(8, 10)
+			var seen_dirt := {}
+			var tries := 0
+			while dirt.size() < count and tries < 60:
+				tries += 1
+				var c := rng.randi_range(1, cols - 2)
+				var r := rng.randi_range(2, 5)
+				var key := Vector2i(c, r)
+				if seen_dirt.has(key):
+					continue
+				seen_dirt[key] = true
+				dirt.append([c, r, 1 if dirt.size() % 3 != 0 else 2])
 			goals.append({type = "clear_dirt"})
-			moves = 22
+			moves = 24
 		1:
 			# Jam jar + root breaking board.
 			var jcols := [1, 3, 5]
@@ -94,10 +101,10 @@ static func generate_endless_level(level_num: int) -> Dictionary:
 			moves = 20
 		_:
 			# Pinecone drop board.
-			pinecones = [[1, 0], [3, 1], [5, 0]]
-			dirt = [[1, 4, 1], [3, 5, 1], [5, 4, 1]]
+			pinecones = [[2, 1], [4, 1]]
+			dirt = [[2, 4, 1], [4, 4, 1]]
 			goals.append({type = "drop_pinecone"})
-			moves = 22
+			moves = 26
 
 	return {
 		id = level_num,

@@ -10,6 +10,8 @@ var mode := "burrow"  # "burrow" | "match3"
 var save_path := "user://save.json"
 var _pending_match3_reward: Dictionary = {}
 var _level_outcome_committed := false
+var _last_started_level := -1
+var _level_attempt := 0
 
 var _bg_rect: ColorRect
 var _bg_tex: TextureRect
@@ -152,7 +154,7 @@ func _mount_screens() -> void:
 		_open_settings(true)
 	)
 	match3_hud.retry_pressed.connect(func() -> void:
-		start_level(level_sim.level_num if level_sim else burrow.current_level)
+		start_level(level_sim.level_num if level_sim else burrow.current_level, true)
 	)
 	match3_hud.next_level_pressed.connect(func() -> void:
 		start_level(burrow.current_level)
@@ -161,7 +163,7 @@ func _mount_screens() -> void:
 		if level_sim and (level_sim.won or level_sim.lost):
 			return
 		var was_fresh := level_sim != null and level_sim.moves_left == level_sim.moves_total
-		start_level(level_sim.level_num if level_sim else burrow.current_level)
+		start_level(level_sim.level_num if level_sim else burrow.current_level, true)
 		if was_fresh and toast_banner:
 			toast_banner.show_toast("Board restarted", 1.8)
 	)
@@ -318,10 +320,17 @@ func show_burrow() -> void:
 		burrow_hud.refresh()
 
 
-func start_level(level_num := -1) -> void:
+func start_level(level_num := -1, is_retry := false) -> void:
 	var n := level_num if level_num > 0 else burrow.current_level
+	if is_retry and n == _last_started_level:
+		_level_attempt += 1
+	else:
+		_last_started_level = n
+		_level_attempt = 0
 	var ldef := data.get_level(n)
-	var sim := LevelSim.create(ldef)
+	var base_seed := int(ldef.get("seed", n * 101 + 7))
+	var seed_override := -1 if _level_attempt == 0 else (base_seed + _level_attempt * 7919)
+	var sim := LevelSim.create(ldef, seed_override)
 	_enter_match3(sim)
 	save_level_progress()
 
