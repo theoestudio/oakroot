@@ -8,8 +8,10 @@ signal next_level_pressed
 signal restart_pressed
 signal guide_pressed
 signal settings_pressed
+signal supply_pressed(supply_id: String)
 
 var sim: LevelSim
+var burrow: Burrow
 
 var _top_panel: PanelContainer
 var _top_bar_wrap: Control
@@ -33,7 +35,12 @@ var _sp2: Control
 var _guide_btn: Button
 var _settings_btn: Button
 var _rail_btns_box: HBoxContainer
+var _bottom_hbox: HBoxContainer
 var _bottom_lbl: Label
+var _supply_grid: GridContainer
+var _supply_btns: Dictionary = {}  # id -> Button
+var _armed_supply := ""
+var _goal_chips: Dictionary = {}  # goal_key -> Control
 
 var _modal_bg: ColorRect
 var _modal_panel: PanelContainer
@@ -173,13 +180,35 @@ func _build_ui() -> void:
 	_bottom_panel.add_theme_stylebox_override("panel", Look.make_bar_style(true, false))
 	add_child(_bottom_panel)
 
+	_bottom_hbox = HBoxContainer.new()
+	_bottom_hbox.add_theme_constant_override("separation", 8)
+	_bottom_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	_bottom_panel.add_child(_bottom_hbox)
+
 	_bottom_lbl = Label.new()
 	_bottom_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_bottom_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_bottom_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bottom_lbl.add_theme_color_override("font_color", Look.MUTED)
 	_bottom_lbl.add_theme_font_size_override("font_size", Look.label_font_size(14))
-	_bottom_panel.add_child(_bottom_lbl)
+	_bottom_hbox.add_child(_bottom_lbl)
+
+	_supply_grid = GridContainer.new()
+	_supply_grid.columns = 3
+	_supply_grid.add_theme_constant_override("h_separation", 6)
+	_supply_grid.add_theme_constant_override("v_separation", 5)
+	_supply_grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_supply_grid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_bottom_hbox.add_child(_supply_grid)
+	for sdef in Burrow.supply_catalog():
+		var sid := str(sdef.id)
+		var sbtn := Button.new()
+		sbtn.text = "%s:0" % str(sdef.short)
+		sbtn.tooltip_text = "%s - %s" % [str(sdef.name), str(sdef.desc)]
+		Look.apply_button_style(sbtn, false, true)
+		sbtn.pressed.connect(func() -> void: supply_pressed.emit(sid))
+		_supply_grid.add_child(sbtn)
+		_supply_btns[sid] = sbtn
 
 	# Side rails for phone landscape Match-3 (e.g. 844x390 and forced 624x390).
 	_left_rail_panel = PanelContainer.new()
@@ -271,10 +300,50 @@ func _build_ui() -> void:
 	mbtns.add_child(_modal_secondary)
 
 
-func bind_sim(p_sim: LevelSim) -> void:
+func bind_sim(p_sim: LevelSim, p_burrow: Burrow = null) -> void:
 	sim = p_sim
+	if p_burrow != null:
+		burrow = p_burrow
+	_armed_supply = ""
 	_modal_bg.visible = false
 	relayout()
+
+
+func set_armed_supply(supply_id: String) -> void:
+	_armed_supply = supply_id
+	_refresh_supply_buttons()
+
+
+func set_victory_moves_display(remaining: int) -> void:
+	if _moves_lbl:
+		_moves_lbl.text = "Moves: %d" % maxi(remaining, 0)
+
+
+func get_goal_targets() -> Dictionary:
+	var out := {}
+	for k: String in _goal_chips.keys():
+		var chip: Control = _goal_chips[k]
+		if is_instance_valid(chip) and chip.is_visible_in_tree():
+			out[k] = chip.get_global_rect().get_center()
+	return out
+
+
+func get_moves_center() -> Vector2:
+	if _moves_plaque and _moves_plaque.is_visible_in_tree():
+		return _moves_plaque.get_global_rect().get_center()
+	return Vector2.ZERO
+
+
+func pulse_goal_chip(goal_key: String) -> void:
+	if not _goal_chips.has(goal_key):
+		return
+	var chip: Control = _goal_chips[goal_key]
+	if not is_instance_valid(chip):
+		return
+	chip.pivot_offset = chip.size * 0.5
+	var tw := create_tween()
+	tw.tween_property(chip, "scale", Vector2(1.18, 1.18), 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(chip, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
 func _reparent(ctrl: Control, target: Node) -> void:
@@ -319,6 +388,54 @@ func refresh() -> void:
 		_bottom_lbl.text = "Level %d: %s - %s" % [sim.level_num, lname, mech_hint]
 
 	set_live_status(sim.moves_left, sim.goal_status())
+	_refresh_supply_buttons()
+
+
+func _refresh_supply_buttons() -> void:
+	if not _supply_grid:
+		return
+	if not burrow:
+		_supply_grid.visible = false
+		return
+	var total := 0
+	var rail := Look.match3_rail_mode
+	var portrait := Look.is_portrait
+	var compact_f := Look.label_font_size(12 if portrait or rail else 13)
+	for sdef in Burrow.supply_catalog():
+		var sid := str(sdef.id)
+		var cnt := burrow.supply_count(sid)
+		total += cnt
+		var sbtn: Button = _supply_btns.get(sid)
+		if not sbtn:
+			continue
+		var armed := (_armed_supply == sid)
+		var active := cnt > 0 and sim != null and not sim.won and not sim.lost
+		var short_lbl := str(sdef.short)
+		if portrait:
+			short_lbl = "Ham" if sid == "hammer" else ("Shuf" if sid == "shuffle" else short_lbl)
+		if armed:
+			Look.apply_button_style(sbtn, true, true)
+			sbtn.text = "Cancel" if rail else "Aim..."
+		elif cnt > 0:
+			Look.apply_button_style(sbtn, false, true)
+			sbtn.text = "%s (%d)" % [short_lbl, cnt] if rail else "%s:%d" % [short_lbl, cnt]
+		else:
+			Look.apply_locked_button_style(sbtn, true)
+			sbtn.text = "%s (0)" % short_lbl if rail else "%s:0" % short_lbl
+		var pad_x := 6 if portrait else 8
+		for sb_n: String in ["normal", "hover", "pressed", "disabled", "focus"]:
+			var sb_dup := sbtn.get_theme_stylebox(sb_n).duplicate()
+			sb_dup.content_margin_left = pad_x
+			sb_dup.content_margin_right = pad_x
+			sb_dup.content_margin_top = 2
+			sb_dup.content_margin_bottom = 2
+			sbtn.add_theme_stylebox_override(sb_n, sb_dup)
+		sbtn.disabled = not active and not armed
+		sbtn.visible = cnt > 0 or armed
+		sbtn.custom_minimum_size = Vector2(0.0, 26.0)
+		sbtn.add_theme_font_size_override("font_size", compact_f)
+	_supply_grid.columns = 1 if rail else 3
+	_supply_grid.visible = total > 0 or _armed_supply != ""
 
 
 func _board_mechanic_hint() -> String:
@@ -367,6 +484,7 @@ func _render_goal_chips(statuses: Array) -> void:
 	for ch in _goals_box.get_children():
 		_goals_box.remove_child(ch)
 		ch.queue_free()
+	_goal_chips.clear()
 
 	_goals_box.columns = 1 if rail else maxi(1, statuses.size())
 	_goals_box.add_theme_constant_override("h_separation", 8 if portrait else 12)
@@ -381,6 +499,8 @@ func _render_goal_chips(statuses: Array) -> void:
 		chip.mouse_filter = Control.MOUSE_FILTER_STOP
 		var rem := maxi(int(gs.target) - int(gs.current), 0)
 		chip.tooltip_text = _goal_chip_tooltip(gs, rem)
+		var gkey := ("collect:" + str(gs.tile)) if str(gs.type) == "collect_tile" else str(gs.type)
+		_goal_chips[gkey] = chip
 		var icon_id := _goal_icon_id(gs)
 		if _goal_icons.has(icon_id):
 			var tr := TextureRect.new()
@@ -564,7 +684,7 @@ func relayout() -> void:
 			n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			_left_rail_vbox.move_child(n, i)
 
-		var right_nodes := [_level_lbl, _rail_btns_box, _bottom_lbl]
+		var right_nodes := [_level_lbl, _rail_btns_box, _supply_grid, _bottom_lbl]
 		if _rail_btns_box:
 			_rail_btns_box.visible = true
 			if _guide_btn:
@@ -574,7 +694,7 @@ func relayout() -> void:
 		for i in right_nodes.size():
 			var n: Control = right_nodes[i]
 			_reparent(n, _right_rail_vbox)
-			n.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if n == _rail_btns_box else Control.SIZE_EXPAND_FILL
+			n.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if (n == _rail_btns_box or n == _supply_grid) else Control.SIZE_EXPAND_FILL
 			_right_rail_vbox.move_child(n, i)
 
 		_level_lbl.visible = true
@@ -612,14 +732,17 @@ func relayout() -> void:
 			_top_row2.move_child(n, i)
 
 		_level_lbl.visible = true
-		_reparent(_bottom_lbl, _bottom_panel)
-		_bottom_lbl.custom_minimum_size = Vector2(maxf(120.0, sz.x - 24.0), 0.0)
-		_bottom_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_bottom_lbl.clip_text = false
+		if _bottom_hbox:
+			_reparent(_bottom_lbl, _bottom_hbox)
+			_reparent(_supply_grid, _bottom_hbox)
+		_bottom_lbl.custom_minimum_size = Vector2(0.0, 0.0)
+		_bottom_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+		_bottom_lbl.clip_text = true
+		_bottom_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 		var bot_sb := _bottom_panel.get_theme_stylebox("panel")
 		if bot_sb:
-			bot_sb.content_margin_top = 8
+			bot_sb.content_margin_top = 6
 			bot_sb.content_margin_bottom = 5 + roundi(Look.safe_bottom)
 	else:
 		_left_rail_panel.visible = false
@@ -649,7 +772,9 @@ func relayout() -> void:
 
 		_top_row2.visible = false
 		_level_lbl.visible = true
-		_reparent(_bottom_lbl, _bottom_panel)
+		if _bottom_hbox:
+			_reparent(_bottom_lbl, _bottom_hbox)
+			_reparent(_supply_grid, _bottom_hbox)
 		_bottom_lbl.custom_minimum_size = Vector2.ZERO
 		_bottom_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_bottom_lbl.clip_text = true

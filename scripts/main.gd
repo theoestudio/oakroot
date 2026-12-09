@@ -12,6 +12,7 @@ var _pending_match3_reward: Dictionary = {}
 var _level_outcome_committed := false
 var _last_started_level := -1
 var _level_attempt := 0
+var _level_attempt_buffs: Dictionary = {}
 
 var _bg_rect: ColorRect
 var _bg_tex: TextureRect
@@ -117,6 +118,11 @@ func _mount_screens() -> void:
 				else:
 					toast_banner.show_toast("Unlock %s first to reach %s" % [info.prev_room_name, info.room_name])
 	)
+	burrow_view.upkeep_completed.connect(func(res: Dictionary) -> void:
+		save_all()
+		if toast_banner and mode == "burrow":
+			toast_banner.show_toast("Room tidied! +%d coins" % int(res.get("coins", 35)), 2.4)
+	)
 	burrow_hud.shop_pressed.connect(open_shop)
 	burrow_hud.tea_pressed.connect(_on_tea_pressed)
 	burrow_hud.upkeep_pressed.connect(_on_upkeep_pressed)
@@ -137,6 +143,27 @@ func _mount_screens() -> void:
 	match3_view.hud_updated.connect(func(moves_left: int, goal_states: Array) -> void:
 		if match3_hud:
 			match3_hud.set_live_status(moves_left, goal_states)
+			_sync_match3_hud_targets.call_deferred()
+	)
+	match3_view.goal_token_arrived.connect(func(goal_key: String) -> void:
+		if match3_hud:
+			match3_hud.pulse_goal_chip(goal_key)
+	)
+	match3_view.supply_armed_changed.connect(func(sid: String) -> void:
+		if match3_hud:
+			match3_hud.set_armed_supply(sid)
+	)
+	match3_view.supply_target_chosen.connect(_on_supply_target_chosen)
+	match3_view.victory_moves_changed.connect(func(rem: int) -> void:
+		if match3_hud:
+			match3_hud.set_victory_moves_display(rem)
+	)
+	match3_view.victory_finale_finished.connect(func(reward: Dictionary) -> void:
+		if mode != "match3":
+			return
+		Sfx.play("win")
+		if match3_hud:
+			match3_hud.show_win(reward, burrow)
 	)
 	match3_view.board_notice.connect(func(msg: String) -> void:
 		if toast_banner and mode == "match3":
@@ -147,6 +174,7 @@ func _mount_screens() -> void:
 	match3_hud.z_index = 220
 	_match3_root.add_child(match3_hud)
 	match3_hud.back_pressed.connect(show_burrow)
+	match3_hud.supply_pressed.connect(_on_match3_supply_pressed)
 	match3_hud.guide_pressed.connect(func() -> void:
 		_open_settings(true, true)
 	)
@@ -172,6 +200,7 @@ func _mount_screens() -> void:
 	_overlay_root.add_child(shop_drawer)
 	shop_drawer.bind(data, burrow)
 	shop_drawer.item_purchased.connect(_on_item_purchased)
+	shop_drawer.supply_purchased.connect(_on_supply_purchased)
 	shop_drawer.closed.connect(_sync_toast_anchor)
 	shop_drawer.purchase_blocked.connect(func(msg: String) -> void:
 		if toast_banner:
@@ -237,13 +266,25 @@ func _on_item_purchased(res: Dictionary) -> void:
 	_sync_toast_anchor()
 	var new_rooms: Array = res.get("newly_unlocked_rooms", [])
 	var new_critters: Array = res.get("newly_unlocked_critters", [])
+	var gift_supplies: Array = res.get("gift_supplies", [])
 	var star_gained := bool(res.get("star_gained", false))
+	var burrow_completed := bool(res.get("burrow_completed", false))
+	if burrow_completed:
+		burrow.burrow_celebrated = true
+		save_all()
+		burrow_view.trigger_burrow_complete_celebration()
 	if not new_rooms.is_empty() and toast_banner:
 		var rid := str(new_rooms[0])
 		var rname := burrow.room_name(rid)
 		var short_name := str(BurrowHud.ROOM_SHORT.get(rid, rname))
+		var gift_note := ""
+		if not gift_supplies.is_empty():
+			gift_note = " (+1 %s!)" % str((gift_supplies[0] as Dictionary).get("name", "Supply"))
 		Sfx.play("win")
-		toast_banner.show_unlock("New burrow room unlocked: %s!" % rname, "Visit %s" % short_name, rid)
+		toast_banner.show_unlock("New burrow room unlocked: %s!%s" % [rname, gift_note], "Visit %s" % short_name, rid)
+	elif burrow_completed and toast_banner:
+		Sfx.play("win")
+		toast_banner.show_toast("Grand Burrow Complete! All 12 stars earned across all 4 rooms!", 4.5)
 	elif (star_gained or not new_critters.is_empty()) and toast_banner:
 		Sfx.play("win")
 		var rname_now := burrow.room_name(burrow.active_room)
@@ -256,6 +297,69 @@ func _on_item_purchased(res: Dictionary) -> void:
 						cnames.append(str(cdef.get("name", cid)))
 			msg = "%s moved into %s!" % [", ".join(cnames), rname_now] if not star_gained else "%s %s moved in!" % [msg, ", ".join(cnames)]
 		toast_banner.show_toast(msg, 3.6)
+
+
+func _on_supply_purchased(res: Dictionary) -> void:
+	save_all()
+	if burrow_hud:
+		burrow_hud.refresh()
+	if match3_hud:
+		match3_hud.refresh()
+	_sync_toast_anchor()
+	if toast_banner and res.ok:
+		var sname := str((res.get("item", {}) as Dictionary).get("name", "Supply"))
+		toast_banner.show_toast("Packed %s (%d/%d in bag)" % [sname, int(res.get("count", 1)), Burrow.MAX_SUPPLY_COUNT], 2.2)
+
+
+func _on_match3_supply_pressed(supply_id: String) -> void:
+	if mode != "match3" or not level_sim or level_sim.won or level_sim.lost or not match3_view or match3_view.is_animating():
+		return
+	if burrow.supply_count(supply_id) <= 0:
+		Sfx.play("invalid")
+		return
+	if supply_id == "shuffle":
+		if not burrow.use_supply("shuffle"):
+			return
+		var pre_snap := level_sim.board._visual_snapshot() if not match3_view.instant_mode else {}
+		var res := level_sim.use_supply_shuffle()
+		save_all()
+		save_level_progress()
+		if match3_hud:
+			match3_hud.refresh()
+		match3_view.play_supply_effect("shuffle", Vector2i.ZERO, res, pre_snap)
+		return
+	match3_view.arm_supply(supply_id)
+
+
+func _on_supply_target_chosen(supply_id: String, pos: Vector2i) -> void:
+	if mode != "match3" or not level_sim or level_sim.won or level_sim.lost or not match3_view:
+		return
+	if burrow.supply_count(supply_id) <= 0:
+		return
+	var pre_snap := level_sim.board._visual_snapshot() if not match3_view.instant_mode else {}
+	var pre_progress := level_sim.progress.duplicate(true)
+	var res: Dictionary
+	if supply_id == "hammer":
+		res = level_sim.use_hammer(pos)
+	elif supply_id == "bomb":
+		res = level_sim.use_supply_bomb(pos)
+	else:
+		return
+	if not res.get("ok", false):
+		Sfx.play("invalid")
+		if toast_banner:
+			toast_banner.show_toast("Pick a tile or obstacle on the board", 2.0)
+		return
+	burrow.use_supply(supply_id)
+	save_all()
+	if match3_hud:
+		match3_hud.refresh()
+	match3_view.play_supply_effect(supply_id, pos, res, pre_snap, pre_progress)
+
+
+func _sync_match3_hud_targets() -> void:
+	if match3_view and match3_hud:
+		match3_view.set_hud_targets(match3_hud.get_goal_targets(), match3_hud.get_moves_center())
 
 
 func _on_screen_changed() -> void:
@@ -280,6 +384,7 @@ func _on_screen_changed() -> void:
 		match3_view.relayout()
 	if match3_hud:
 		match3_hud.relayout()
+	_sync_match3_hud_targets.call_deferred()
 	if more_games_panel:
 		more_games_panel.relayout()
 	if settings_panel:
@@ -306,6 +411,7 @@ func _sync_toast_anchor() -> void:
 func show_burrow() -> void:
 	if match3_view:
 		match3_view.flush_pending()
+	_level_attempt_buffs.clear()
 	mode = "burrow"
 	_close_all_overlays()
 	_burrow_root.visible = true
@@ -327,10 +433,12 @@ func start_level(level_num := -1, is_retry := false) -> void:
 	else:
 		_last_started_level = n
 		_level_attempt = 0
+		_level_attempt_buffs = burrow.consume_next_level_buffs()
+		save_all()
 	var ldef := data.get_level(n)
 	var base_seed := int(ldef.get("seed", n * 101 + 7))
 	var seed_override := -1 if _level_attempt == 0 else (base_seed + _level_attempt * 7919)
-	var sim := LevelSim.create(ldef, seed_override)
+	var sim := LevelSim.create(ldef, seed_override, _level_attempt_buffs)
 	_enter_match3(sim)
 	save_level_progress()
 
@@ -357,7 +465,15 @@ func _enter_match3(sim: LevelSim) -> void:
 	if match3_view:
 		match3_view.bind_sim(level_sim)
 	if match3_hud:
-		match3_hud.bind_sim(level_sim)
+		match3_hud.bind_sim(level_sim, burrow)
+	_sync_match3_hud_targets.call_deferred()
+	var bnotes: Array[String] = []
+	if int(sim.extra_moves) > 0:
+		bnotes.append("+%d Extra Moves" % int(sim.extra_moves))
+	if not sim.starting_specials.is_empty():
+		bnotes.append("%d Start Booster%s" % [sim.starting_specials.size(), "s" if sim.starting_specials.size() > 1 else ""])
+	if toast_banner and not bnotes.is_empty() and sim.moves_left == sim.moves_total:
+		toast_banner.show_toast("Perks active: %s!" % ", ".join(bnotes), 2.5)
 
 
 func _on_level_move_committed(_res: Dictionary) -> void:
@@ -382,9 +498,13 @@ func on_level_move_resolved(res: Dictionary) -> void:
 	if match3_hud:
 		match3_hud.refresh()
 	if level_sim and level_sim.won:
-		Sfx.play("win")
-		if match3_hud:
-			match3_hud.show_win(_pending_match3_reward, burrow)
+		_level_attempt_buffs.clear()
+		if match3_view and not match3_view.instant_mode:
+			match3_view.play_victory_finale(int(_pending_match3_reward.get("moves_left", level_sim.moves_left)), _pending_match3_reward)
+		else:
+			Sfx.play("win")
+			if match3_hud:
+				match3_hud.show_win(_pending_match3_reward, burrow)
 	elif level_sim and level_sim.lost:
 		if match3_hud:
 			match3_hud.show_loss()
