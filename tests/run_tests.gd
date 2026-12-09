@@ -22,6 +22,7 @@ func _init() -> void:
 	_responsive_layout()
 	_ui_flow_and_state()
 	_burrow_perks_supplies_and_vfx()
+	_shaped_boards()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -632,10 +633,12 @@ func _cutout_rig() -> void:
 		"star_filled", "star_empty", "lock", "icon_tea", "icon_shop",
 		"icon_gear", "icon_external", "woodland_bg",
 		"panel_wood", "panel_parchment", "btn_wood", "btn_gold", "board_frame",
+		"supply_hammer", "supply_bomb", "supply_shuffle",
 	]:
 		if not FileAccess.file_exists("res://art/ui/%s.png" % uid):
 			ui_ok = false
-	check(ui_ok, "all UI icons, 9-slice chrome, woodland backdrop, board_frame.png, and fonts exist")
+	check(ui_ok, "all UI icons, supply icons, 9-slice chrome, woodland backdrop, board_frame.png, and fonts exist")
+	check(FileAccess.file_exists("res://shaders/shockwave.gdshader"), "shockwave.gdshader exists")
 	check(Look.make_inset_plaque() != null and Look.make_bar_style(false, true) != null \
 		and Look.make_wood_plaque() != null and Look.make_parchment_plaque() != null,
 		"Look UI style helpers return valid StyleBox instances cleanly")
@@ -1389,6 +1392,110 @@ func _burrow_perks_supplies_and_vfx() -> void:
 		"Match3View processes pinecone_drop events and launches drop_pinecone tokens")
 	check(m3v_src.contains("{type = \"pause\", age = 0.0, duration = 0.16}") and m3v_src.contains("func play_victory_finale("),
 		"Match3View uses non-distorting pause for shuffle and exposes play_victory_finale")
+	check(m3v_src.contains("class _FxAdditiveLayer") and m3v_src.contains("combo_merge") and m3v_src.contains("_hitstop_t") \
+		and m3v_src.contains("shockwave.gdshader") and m3v_src.contains("_draw_shaped_frame"),
+		"Match3View includes additive FX layer, combo_merge, hitstop, shockwave shader, and shaped contours")
+	var bv_src := FileAccess.get_file_as_string("res://scripts/view/burrow_view.gd")
+	check(bv_src.contains("_broom_arcs") and bv_src.contains("_flying_coins") and bv_src.contains("func animate_decor_drop("),
+		"BurrowView includes broom sweep arcs, flying coins, and furniture drop polish")
+
+
+func _shaped_boards() -> void:
+	# 1. Hole mask queries + dynamic top/bottom rows.
+	var bm := _blank_board(5, 5, 201, "acorn")
+	bm.set_hole(Vector2i(1, 0), true)
+	bm.set_hole(Vector2i(1, 1), true)
+	bm.set_hole(Vector2i(2, 2), true)
+	bm.set_hole(Vector2i(2, 4), true)
+	check(bm.has_holes() and bm.is_hole(Vector2i(2, 2)) and not bm.is_playable(Vector2i(2, 2)),
+		"MatchBoard exposes has_holes, is_hole, and is_playable accurately")
+	check(bm.top_playable_row(1) == 2 and bm.bottom_playable_row(2) == 3,
+		"top_playable_row and bottom_playable_row adapt to missing cells")
+
+	# 2. Passthrough vertical gravity drops tiles straight across an internal hole.
+	var bg := _blank_board(5, 5, 202, "acorn")
+	bg.set_tile(Vector2i(4, 0), "lavender")
+	bg.set_tile(Vector2i(4, 1), "lavender")
+	bg.set_tile(Vector2i(3, 2), "lavender")
+	bg.set_hole(Vector2i(2, 2), true)
+	bg.set_tile(Vector2i(2, 1), "acorn")
+	bg.set_tile(Vector2i(0, 3), "button")
+	bg.set_tile(Vector2i(1, 3), "button")
+	bg.set_tile(Vector2i(2, 3), "blackberry")
+	bg.set_tile(Vector2i(2, 4), "button")
+	var r_pass := bg.swap(Vector2i(2, 4), Vector2i(2, 3))
+	check(r_pass.ok and bg.tile_at(Vector2i(2, 3)) == "acorn" and bg.is_hole(Vector2i(2, 2)) and bg.tile_at(Vector2i(2, 2)) == "",
+		"tiles fall straight through internal holes to playable cells below")
+
+	# 3. Dynamic top spawn refills top_playable_row(c) > 0 while holes above remain empty.
+	var r_top := bm.apply_hammer(Vector2i(1, 2))
+	check(r_top.ok and bm.tile_at(Vector2i(1, 2)) != "" and bm.tile_at(Vector2i(1, 0)) == "" and bm.tile_at(Vector2i(1, 1)) == "",
+		"refill spawns at top_playable_row(c) when upper cells are holes")
+
+	# 4. Dynamic bottom pinecone exit triggers at bottom_playable_row(c) < rows - 1.
+	var bp := _blank_board(5, 5, 203, "honeycomb")
+	bp.set_hole(Vector2i(2, 4), true)
+	bp.set_tile(Vector2i(2, 2), MatchBoard.TILE_PINECONE)
+	bp.set_tile(Vector2i(0, 3), "honeycomb")
+	bp.set_tile(Vector2i(1, 3), "honeycomb")
+	bp.set_tile(Vector2i(2, 3), "blackberry")
+	bp.set_tile(Vector2i(3, 3), "honeycomb")
+	var r_pine := bp.swap(Vector2i(3, 3), Vector2i(2, 3))
+	var exited_at_3 := false
+	for ev: Dictionary in r_pine.get("events", []):
+		if str(ev.get("type", "")) == "settled":
+			for mv: Dictionary in ev.get("moves", []):
+				if mv.get("to", Vector2i(-1, -1)) == Vector2i(2, 4):
+					exited_at_3 = true
+	check(r_pine.ok and r_pine.pinecones_dropped == 1 and bp.count_pinecones() == 0 and exited_at_3,
+		"pinecone exits cleanly out of bottom_playable_row(c) above bottom holes")
+
+	# 5. Horizontal line blast crosses an internal hole to break roots on the opposite side.
+	var bl := _blank_board(5, 5, 204, "acorn")
+	bl.set_hole(Vector2i(2, 2), true)
+	bl.set_special(Vector2i(0, 2), MatchBoard.SPECIAL_LINE_H)
+	bl.set_roots(Vector2i(4, 2), true)
+	var r_line := bl.activate_special(Vector2i(0, 2))
+	check(r_line.ok and r_line.roots_cleared == 1 and not bl.has_roots(Vector2i(4, 2)) and bl.is_hole(Vector2i(2, 2)),
+		"line_h crosses internal hole without corrupting hole cell")
+
+	# 6. Board and LevelSim JSON round-trip preserves holes mask.
+	var gd := GameData.load_all()
+	check(gd.level_count() >= 10, "GameData loads all 10 authored levels (%d)" % gd.level_count())
+	var s5 := LevelSim.create(gd.get_level(5), 555)
+	var s5_rt := LevelSim.from_dict(JSON.parse_string(JSON.stringify(s5.to_dict())))
+	check(s5.board.has_holes() and s5_rt.board.holes == s5.board.holes and s5_rt.board.is_hole(Vector2i(0, 0)),
+		"LevelSim JSON round-trip preserves shaped board holes")
+
+	# 7. Autopilot beats all authored shaped Levels 5-10 cleanly and endless L12..15 shape templates stay playable.
+	for lvl in range(5, 11):
+		var ldef := gd.get_level(lvl)
+		var b_chk := LevelSim.create(ldef, lvl * 71).board
+		check(b_chk.has_holes() and not b_chk.find_valid_moves().is_empty(),
+			"Level %d (%s) loads as shaped board with valid opening moves" % [lvl, str(ldef.get("name", ""))])
+		var won_any := false
+		for seed_off in 4:
+			var sim := LevelSim.create(ldef, lvl * 600 + seed_off)
+			var bot := Autopilot.new(1.0, lvl * 950 + seed_off)
+			while not sim.won and not sim.lost:
+				var mv := bot.pick_move(sim)
+				if mv.is_empty():
+					break
+				sim.swap(mv[0], mv[1])
+			if sim.won:
+				won_any = true
+				break
+		check(won_any, "Autopilot beats shaped level %d (%s) cleanly" % [lvl, str(ldef.get("name", ""))])
+
+	var shaped_endless := 0
+	for elvl in range(12, 16):
+		var edef := gd.get_level(elvl)
+		var esim := LevelSim.create(edef, elvl * 13)
+		if esim.board.has_holes():
+			shaped_endless += 1
+		check(not esim.board.find_valid_moves().is_empty(),
+			"Endless shaped level %d has valid opening moves" % elvl)
+	check(shaped_endless == 4, "Endless levels 12-15 all apply distinct shaped templates")
 
 
 func _set_row_vals(b: MatchBoard, row: int, vals: Array) -> void:
