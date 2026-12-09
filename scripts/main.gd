@@ -72,7 +72,9 @@ func _ready() -> void:
 
 	_mount_screens()
 	Screen.changed.connect(_on_screen_changed)
+	Screen.changed.connect(_sync_burrow_coin_target_deferred)
 	_on_screen_changed()
+	_sync_burrow_coin_target_deferred()
 
 	var resumed := _load_level_progress()
 	if resumed:
@@ -95,6 +97,7 @@ func _mount_screens() -> void:
 	burrow_view.burrow_changed.connect(func() -> void:
 		save_all()
 		burrow_hud.refresh()
+		_sync_burrow_coin_target_deferred()
 	)
 
 	burrow_hud = BurrowHud.new()
@@ -240,7 +243,10 @@ func _on_tea_pressed() -> void:
 	var res := burrow.serve_tea(Burrow.now_unix())
 	if res.ok:
 		Sfx.play("tea")
+		if burrow_hud:
+			burrow_view.set_coin_target(burrow_hud.coin_target())
 		burrow_view.trigger_tea_celebration()
+		burrow_view.spawn_tea_coins(int(res.get("coins", 15)))
 		save_all()
 		burrow_hud.refresh()
 	elif toast_banner:
@@ -251,9 +257,19 @@ func _on_upkeep_pressed() -> void:
 	var res := burrow.do_upkeep(burrow.active_room)
 	if res.ok:
 		Sfx.play("coin")
+		if burrow_hud:
+			burrow_view.set_coin_target(burrow_hud.coin_target())
 		burrow_view.trigger_upkeep_celebration(int(res.coins))
 		save_all()
 		burrow_hud.refresh()
+
+
+func _sync_burrow_coin_target_deferred() -> void:
+	if burrow_view and burrow_hud:
+		(func() -> void:
+			if burrow_view and burrow_hud:
+				burrow_view.set_coin_target(burrow_hud.coin_target())
+		).call_deferred()
 
 
 func _on_item_purchased(res: Dictionary) -> void:
@@ -263,6 +279,7 @@ func _on_item_purchased(res: Dictionary) -> void:
 	burrow_view.refresh()
 	burrow_hud.refresh()
 	burrow_view.celebrate_decor(str(res.item.get("id", "")), str(res.item.get("name", "")))
+	burrow_view.animate_decor_drop(str(res.item.get("id", "")))
 	_sync_toast_anchor()
 	var new_rooms: Array = res.get("newly_unlocked_rooms", [])
 	var new_critters: Array = res.get("newly_unlocked_critters", [])
@@ -312,11 +329,33 @@ func _on_supply_purchased(res: Dictionary) -> void:
 
 
 func _on_match3_supply_pressed(supply_id: String) -> void:
-	if mode != "match3" or not level_sim or level_sim.won or level_sim.lost or not match3_view or match3_view.is_animating():
+	if mode != "match3" or not level_sim or level_sim.won or level_sim.lost or not match3_view:
 		return
+	if match3_view.is_animating():
+		if match3_view.can_interrupt_intro():
+			match3_view.flush_pending()
+		else:
+			if toast_banner:
+				toast_banner.show_toast("Wait for tiles to finish settling...", 1.2)
+			return
 	if burrow.supply_count(supply_id) <= 0:
-		Sfx.play("invalid")
-		return
+		var reason := burrow.can_buy_supply(supply_id)
+		if reason == "":
+			var bres := burrow.buy_supply(supply_id)
+			if bool(bres.ok):
+				Sfx.play("buy")
+				save_all()
+				if match3_hud:
+					match3_hud.refresh()
+		else:
+			Sfx.play("invalid")
+			if toast_banner:
+				var need := 0
+				for sdef in Burrow.supply_catalog():
+					if str(sdef.id) == supply_id:
+						need = maxi(1, int(sdef.cost) - burrow.coins)
+				toast_banner.show_toast("Need %d more coins for that tool" % need, 2.0)
+			return
 	if supply_id == "shuffle":
 		if not burrow.use_supply("shuffle"):
 			return
@@ -328,7 +367,11 @@ func _on_match3_supply_pressed(supply_id: String) -> void:
 			match3_hud.refresh()
 		match3_view.play_supply_effect("shuffle", Vector2i.ZERO, res, pre_snap)
 		return
+	var was_same := match3_hud != null and match3_view._armed_supply == supply_id
 	match3_view.arm_supply(supply_id)
+	if not was_same and toast_banner:
+		var label := "Ember Satchel (3x3 blast)" if supply_id == "bomb" else "Acorn Hammer (smash 1 cell)"
+		toast_banner.show_toast("Tap a tile or obstacle to use %s" % label, 2.4)
 
 
 func _on_supply_target_chosen(supply_id: String, pos: Vector2i) -> void:

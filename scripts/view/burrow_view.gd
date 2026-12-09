@@ -72,6 +72,11 @@ const DECOR_COLORS := {
 	"wreath": Color("4e7346"),
 }
 
+var _coin_target := Vector2.ZERO
+var _broom_arcs: Array[Dictionary] = []
+var _flying_coins: Array[Dictionary] = []
+var _decor_drops: Dictionary = {}
+
 var data: GameData
 var burrow: Burrow
 
@@ -296,6 +301,8 @@ func _sync_decor_nodes() -> void:
 				fn.queue_redraw()
 				active_keys[fkey] = true
 
+	_apply_decor_drop_transforms()
+
 	for existing: String in _decor_nodes.keys():
 		if not active_keys.has(existing):
 			var dead: Node = _decor_nodes[existing]
@@ -386,6 +393,41 @@ func _process(delta: float) -> void:
 
 	if _clean_shimmer_t > 0.0:
 		_clean_shimmer_t = maxf(_clean_shimmer_t - delta, 0.0)
+
+	var alive_brooms: Array[Dictionary] = []
+	for ba in _broom_arcs:
+		ba.age = float(ba.age) + delta
+		if float(ba.age) < float(ba.duration):
+			alive_brooms.append(ba)
+	_broom_arcs = alive_brooms
+
+	var alive_coins: Array[Dictionary] = []
+	for fc in _flying_coins:
+		fc.age = float(fc.age) + delta
+		if float(fc.age) < float(fc.duration):
+			alive_coins.append(fc)
+	_flying_coins = alive_coins
+
+	if not _decor_drops.is_empty():
+		var br_drop := Look.burrow_rect
+		var need_bg_redraw := false
+		for iid: String in _decor_drops.keys():
+			var dinfo: Dictionary = _decor_drops[iid]
+			var prev_age := float(dinfo.age)
+			dinfo.age = prev_age + delta
+			var dur := maxf(float(dinfo.duration), 0.01)
+			var impact_t := dur * 0.34
+			if prev_age < impact_t and float(dinfo.age) >= impact_t and not bool(dinfo.get("puffed", false)):
+				dinfo["puffed"] = true
+				_spawn_decor_land_dust(iid, br_drop)
+			if not _decor_nodes.has(iid):
+				need_bg_redraw = true
+			if float(dinfo.age) >= dur:
+				_decor_drops.erase(iid)
+		_apply_decor_drop_transforms()
+		if need_bg_redraw:
+			queue_redraw()
+
 	if _burrow_party_t > 0.0:
 		_burrow_party_t = maxf(_burrow_party_t - delta, 0.0)
 		_party_spawn_accum += delta
@@ -477,6 +519,7 @@ func _gui_input(event: InputEvent) -> void:
 					var pet_msg := ("+%d +Booster Next!" % int(pres.coins)) if bool(pres.get("buff_granted", false)) else ("+%d" % int(pres.coins))
 					add_popup(cpos + Vector2(0, -hit_r * 0.7), pet_msg, Look.HEARTH)
 					add_hearts(cpos + Vector2(0, -hit_r * 0.55), 3)
+					_spawn_flying_coins(cpos + Vector2(0, -hit_r * 0.3), 5)
 					Sfx.play("pet")
 					burrow_changed.emit()
 				else:
@@ -588,6 +631,13 @@ func _sweep_upkeep_spot(rid: String, idx: int, br: Rect2) -> void:
 	var sp: Dictionary = spots[idx]
 	var pt := br.position + Vector2(float(sp.x) * br.size.x, float(sp.y) * br.size.y)
 	_spawn_sweep_fx(pt, str(sp.kind))
+	_broom_arcs.append({
+		pos = pt,
+		scale = clampf(br.size.y / 440.0, 0.58, 1.25),
+		flip = (idx % 2 == 1),
+		age = 0.0,
+		duration = 0.34,
+	})
 	Sfx.play("swap", 1.28, -4.0)
 	var remaining := 0
 	for s_done in swept:
@@ -601,9 +651,104 @@ func _sweep_upkeep_spot(rid: String, idx: int, br: Rect2) -> void:
 	var res := burrow.do_upkeep(rid)
 	if res.ok:
 		Sfx.play("coin")
+		_spawn_flying_coins(pt, 7)
 		trigger_upkeep_celebration(int(res.coins))
 		burrow_changed.emit()
 		upkeep_completed.emit(res)
+
+
+func set_coin_target(pt: Vector2) -> void:
+	_coin_target = pt
+
+
+func spawn_tea_coins(coins: int) -> void:
+	var br := Look.burrow_rect
+	var origin := br.position + Vector2(br.size.x * 0.52, br.size.y * 0.44)
+	_spawn_flying_coins(origin, clampi(ceili(float(coins) / 4.0), 4, 8))
+
+
+func animate_decor_drop(iid: String) -> void:
+	if iid == "":
+		return
+	_decor_drops[iid] = {age = 0.0, duration = 0.52, puffed = false}
+	_apply_decor_drop_transforms()
+	queue_redraw()
+
+
+func _decor_drop_state(iid: String) -> Dictionary:
+	if not _decor_drops.has(iid):
+		return {}
+	var dinfo: Dictionary = _decor_drops[iid]
+	var t := clampf(float(dinfo.age) / maxf(float(dinfo.duration), 0.01), 0.0, 1.0)
+	if t < 0.34:
+		var u := t / 0.34
+		return {y_off = -24.0 * (1.0 - u * u), sx = lerpf(0.92, 1.0, u), sy = lerpf(1.08, 1.0, u)}
+	var v := (t - 0.34) / 0.66
+	var squash := sin(v * PI * 2.0) * (1.0 - v) * 0.08
+	return {y_off = 0.0, sx = 1.0 + squash, sy = 1.0 - squash * 0.9}
+
+
+func _apply_decor_drop_transforms() -> void:
+	if not burrow or not data:
+		return
+	var br := Look.burrow_rect
+	var rid := burrow.active_room
+	var slots: Dictionary = data.room_slots.get("rooms", {}).get(rid, {}).get("slots", {})
+	for key: String in _decor_nodes.keys():
+		var base_id := key.trim_suffix("__front")
+		var dn := _decor_nodes[key] as Node2D
+		if not dn:
+			continue
+		var slot: Dictionary = slots.get(base_id, {})
+		var sort_key := "front_sort_y" if key.ends_with("__front") else "sort_y"
+		var has_base := not slot.is_empty() and slot.has(sort_key)
+		var base_y := br.position.y + float(slot.get(sort_key, 0.5)) * br.size.y
+		if _decor_drops.has(base_id):
+			var st := _decor_drop_state(base_id)
+			if has_base:
+				dn.position.y = base_y + float(st.get("y_off", 0.0))
+			dn.scale = Vector2(float(st.get("sx", 1.0)), float(st.get("sy", 1.0)))
+		else:
+			if has_base:
+				dn.position.y = base_y
+			dn.scale = Vector2.ONE
+
+
+func _spawn_decor_land_dust(iid: String, br: Rect2) -> void:
+	if not burrow or not data:
+		return
+	var rid := burrow.active_room
+	var slot: Dictionary = data.room_slots.get("rooms", {}).get(rid, {}).get("slots", {}).get(iid, {})
+	if slot.is_empty():
+		return
+	var cx := br.position.x + float(slot.get("x", 0.5)) * br.size.x
+	var cy := br.position.y + float(slot.get("sort_y", slot.get("y", 0.5))) * br.size.y
+	var w := float(slot.get("w", 0.16)) * br.size.x
+	for i in 10:
+		var side := -1.0 if i < 5 else 1.0
+		var frac := float(i % 5) / 5.0
+		_sweep_fx.append({
+			pos = Vector2(cx + side * randf_range(w * 0.08, w * 0.42), cy + randf_range(-4.0, 4.0)),
+			vel = Vector2(side * randf_range(26.0, 74.0), randf_range(-28.0, -6.0)),
+			size = randf_range(3.5, 6.2),
+			color = Color("e8dcc4") if i % 3 != 0 else Look.HEARTH,
+			sparkle = (i % 4 == 0),
+			age = -frac * 0.03,
+			duration = randf_range(0.36, 0.58),
+		})
+
+
+func _spawn_flying_coins(origin: Vector2, count := 6) -> void:
+	var targ := _coin_target if _coin_target != Vector2.ZERO else Vector2(Look.hud_rect.position.x + 84.0, Look.hud_rect.get_center().y)
+	var mid := origin.lerp(targ, 0.48)
+	for i in count:
+		_flying_coins.append({
+			start = origin + Vector2(randf_range(-10.0, 10.0), randf_range(-8.0, 8.0)),
+			ctrl = mid + Vector2(randf_range(-46.0, 46.0), -randf_range(44.0, 78.0)),
+			target = targ,
+			age = -float(i) * 0.055,
+			duration = 0.48,
+		})
 
 
 func _spawn_sweep_fx(pt: Vector2, kind: String) -> void:
@@ -749,6 +894,8 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 			_draw_upkeep_spot(ci, pt, str(sp.kind), br, i == _hovered_spot_idx, i)
 
 	for fx in _sweep_fx:
+		if float(fx.age) < 0.0:
+			continue
 		var ft := clampf(float(fx.age) / maxf(float(fx.duration), 0.01), 0.0, 1.0)
 		var alpha := (1.0 - ft) * (1.0 - ft * 0.4)
 		var fpos: Vector2 = fx.pos
@@ -763,6 +910,40 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 			Shapes.poly_around(ci, fpos, pts, fcol)
 		else:
 			Shapes.glow(ci, fpos, fsz * 1.3, Color(fcol, alpha * 0.65))
+
+	for ba in _broom_arcs:
+		var bt := clampf(float(ba.age) / maxf(float(ba.duration), 0.01), 0.0, 1.0)
+		var balpha := (1.0 - bt) * minf(bt * 6.0, 1.0)
+		var bsc := float(ba.scale)
+		var bpt: Vector2 = ba.pos
+		var flip := -1.0 if bool(ba.flip) else 1.0
+		var sweep_ang := lerpf(-1.05, 0.85, smoothstep(0.0, 1.0, bt)) * flip
+		var arc_start := -PI * 0.65 if flip > 0.0 else -PI * 0.35
+		Shapes.arc(ci, bpt + Vector2(0, 6.0 * bsc), 24.0 * bsc, arc_start, arc_start + 1.15 * flip, 10, Color(Look.PLASTER, balpha * 0.72), 4.2 * bsc)
+		Shapes.arc(ci, bpt + Vector2(0, 6.0 * bsc), 24.0 * bsc, arc_start, arc_start + 1.15 * flip, 10, Color(Look.HEARTH, balpha * 0.82), 2.0 * bsc)
+		var pivot := bpt + Vector2(flip * 8.0 * bsc, -28.0 * bsc)
+		var tip := pivot + Vector2(sin(sweep_ang), cos(sweep_ang)) * (32.0 * bsc)
+		ci.draw_line(pivot, tip, Color(Look.BARK, balpha * 0.92), 3.4 * bsc, true)
+		var dir_v := (tip - pivot).normalized()
+		var side_v := Vector2(-dir_v.y, dir_v.x)
+		for bi in range(-2, 3):
+			var bris := tip + dir_v * (10.0 * bsc) + side_v * (float(bi) * 2.8 * bsc)
+			ci.draw_line(tip, bris, Color(Look.HONEY, balpha * 0.90), 2.0 * bsc, true)
+
+	for fc in _flying_coins:
+		if float(fc.age) < 0.0:
+			continue
+		var ft := clampf(float(fc.age) / maxf(float(fc.duration), 0.01), 0.0, 1.0)
+		var eu := smoothstep(0.0, 1.0, ft)
+		var p0: Vector2 = fc.start
+		var p1: Vector2 = fc.ctrl
+		var p2: Vector2 = fc.target
+		var cpos := p0.lerp(p1, eu).lerp(p1.lerp(p2, eu), eu)
+		var cr := 9.0 + 2.5 * sin(ft * PI)
+		Shapes.glow(ci, cpos, cr * 1.45, Color(Look.HEARTH, 0.42))
+		Shapes.disc(ci, cpos, cr, Look.OUTLINE)
+		Shapes.disc(ci, cpos, cr - 1.6, Look.HEARTH)
+		Shapes.disc(ci, cpos - Vector2(cr * 0.22, cr * 0.22), cr * 0.42, Color("fff3b8", 0.92))
 
 	if _clean_shimmer_t > 0.0:
 		var st := clampf(_clean_shimmer_t / 1.65, 0.0, 1.0)
@@ -861,11 +1042,12 @@ func _draw_upkeep_spot(ci: CanvasItem, pt: Vector2, kind: String, br: Rect2, hov
 
 
 func _draw_decor_piece(iid: String, slot_type: String, _label_name: String, slot: Dictionary, br: Rect2) -> void:
-	var center := br.position + Vector2(float(slot.x) * br.size.x, float(slot.y) * br.size.y)
+	var st := _decor_drop_state(iid)
+	var center := br.position + Vector2(float(slot.x) * br.size.x, float(slot.y) * br.size.y + float(st.get("y_off", 0.0)))
 	var tex := _decor_texture(iid)
-	var w := float(slot.w) * br.size.x
+	var w := float(slot.w) * br.size.x * float(st.get("sx", 1.0))
 	if tex:
-		var h := w * (float(tex.get_height()) / maxf(float(tex.get_width()), 1.0))
+		var h := (float(slot.w) * br.size.x) * (float(tex.get_height()) / maxf(float(tex.get_width()), 1.0)) * float(st.get("sy", 1.0))
 		var smode := str(slot.get("shadow", ""))
 		var dst := Rect2(center - Vector2(w * 0.5, h * 0.5), Vector2(w, h))
 		if smode == "floor":

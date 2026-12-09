@@ -1104,3 +1104,11 @@ func relayout() -> void:
 		rbtn.add_theme_font_size_override("font_size", fs)
 
 	refresh()
+
+
+func coin_target() -> Vector2:
+	if _coin_icon and _coin_icon.is_visible_in_tree():
+		return _coin_icon.get_global_rect().get_center()
+	if _coins_lbl and _coins_lbl.is_visible_in_tree():
+		return _coins_lbl.get_global_rect().get_center()
+	return Vector2(Look.hud_rect.position.x + 80.0, Look.hud_rect.get_center().y)
