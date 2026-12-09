@@ -564,12 +564,18 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 	for pop in _popups:
 		var t := clampf(float(pop.age) / maxf(float(pop.duration), 0.01), 0.0, 1.0)
 		var pos: Vector2 = pop.pos + Vector2(0.0, -32.0 * t)
-		var col: Color = pop.color
-		col.a = 1.0 - t
-		var shadow_col := Color(Look.OUTLINE, col.a * 0.88)
+		var alpha := 1.0 if t < 0.55 else clampf(1.0 - (t - 0.55) / 0.45, 0.0, 1.0)
+		var base_col: Color = pop.color
+		var col: Color = base_col.lerp(Look.INK, 0.35)
+		col.a = alpha
+		var shadow_col := Color(Look.OUTLINE, alpha * 0.90)
 		var ptxt := str(pop.text)
-		var pw := maxf(96.0, pop_font.get_string_size(ptxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 16.0)
-		ci.draw_string(pop_font, pos + Vector2(-pw * 0.5 + 1.5, 1.5), ptxt, HORIZONTAL_ALIGNMENT_CENTER, pw, 18, shadow_col)
+		var tsz := pop_font.get_string_size(ptxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18)
+		var pw := maxf(96.0, tsz.x + 16.0)
+		var pill := Rect2(pos.x - tsz.x * 0.5 - 12.0, pos.y - 18.0, tsz.x + 24.0, 26.0)
+		Shapes.rrect(ci, pill, Color(Look.BG, alpha * 0.84), 10.0)
+		Shapes.rrect_line(ci, pill, Color(Look.HEARTH, alpha * 0.65), 10.0, 1.5)
+		ci.draw_string(pop_font, pos + Vector2(-pw * 0.5 + 1.0, 1.0), ptxt, HORIZONTAL_ALIGNMENT_CENTER, pw, 18, shadow_col)
 		ci.draw_string(pop_font, pos + Vector2(-pw * 0.5, 0.0), ptxt, HORIZONTAL_ALIGNMENT_CENTER, pw, 18, col)
 
 

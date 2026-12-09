@@ -528,7 +528,7 @@ func _layout_modal() -> void:
 		_modal_bg.position = Vector2.ZERO
 		_modal_bg.size = sz
 	if _modal_panel and _modal_body:
-		var mw := minf(420.0, sz.x - 32.0)
+		var mw := minf(464.0, sz.x - 32.0)
 		_modal_body.custom_minimum_size = Vector2(maxf(120.0, mw - 40.0), 0.0)
 		_modal_panel.custom_minimum_size = Vector2(mw, 0.0)
 		_modal_panel.reset_size()

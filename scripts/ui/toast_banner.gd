@@ -151,7 +151,7 @@ func relayout() -> void:
 	size = sz
 	if not _panel or not _lbl:
 		return
-	var max_tw := 320.0 if (_anchor_mode == "match3" and Look.match3_rail_mode) else 440.0
+	var max_tw := 320.0 if (_anchor_mode == "match3" and Look.match3_rail_mode) else 500.0
 	var tw := minf(max_tw, sz.x - 24.0)
 	var inner_w := maxf(120.0, tw - 32.0)
 	var fs := 15 if Look.is_portrait else 16

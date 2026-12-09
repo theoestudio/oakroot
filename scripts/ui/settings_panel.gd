@@ -8,6 +8,7 @@ signal closed
 var _in_match3 := false
 var _allow_restart := true
 var _showing_guide := false
+var _opened_as_guide := false
 
 var _backdrop: ColorRect
 var _panel: PanelContainer
@@ -35,7 +36,10 @@ func _ready() -> void:
 func _input(event: InputEvent) -> void:
 	if visible and event.is_action_pressed("ui_cancel"):
 		if _showing_guide:
-			_set_guide_mode(false)
+			if _opened_as_guide:
+				close()
+			else:
+				_set_guide_mode(false)
 		else:
 			close()
 		get_viewport().set_input_as_handled()
@@ -188,13 +192,19 @@ func _build_ui() -> void:
 	_guide_back_btn = Button.new()
 	_guide_back_btn.text = "Got It"
 	Look.apply_button_style(_guide_back_btn, true)
-	_guide_back_btn.pressed.connect(func() -> void: _set_guide_mode(false))
+	_guide_back_btn.pressed.connect(func() -> void:
+		if _opened_as_guide:
+			close()
+		else:
+			_set_guide_mode(false)
+	)
 	_guide_box.add_child(_guide_back_btn)
 
 
 func open_panel(in_match3: bool, start_guide := false, allow_restart := true) -> void:
 	_in_match3 = in_match3
 	_allow_restart = allow_restart
+	_opened_as_guide = start_guide
 	visible = true
 	_set_guide_mode(start_guide)
 	if _close_btn and DisplayServer.get_name() != "headless":
@@ -203,6 +213,7 @@ func open_panel(in_match3: bool, start_guide := false, allow_restart := true) ->
 
 func close() -> void:
 	_showing_guide = false
+	_opened_as_guide = false
 	visible = false
 	closed.emit()
 

@@ -816,10 +816,13 @@ func _draw() -> void:
 				if p == _wobble_cell and _wobble_t > 0.0:
 					piece_rect.position.x += sin(_wobble_t * 48.0) * 5.0 * (_wobble_t / 0.28)
 				elif show_hint and (p == _hint_pair[0] or p == _hint_pair[1]):
-					var nudge := (hint_dir if p == _hint_pair[0] else -hint_dir) * (ts * 0.07 * hint_wave)
+					var hint_tile := bg_rect.grow(-2.0)
+					Shapes.rrect(self, hint_tile, Color(Look.HEARTH, 0.22 + 0.22 * hint_wave), 6.0)
+					Shapes.rrect_line(self, hint_tile, Color(1.0, 0.88, 0.42, 0.65 + 0.35 * hint_wave), 6.0, 2.5)
+					var nudge := (hint_dir if p == _hint_pair[0] else -hint_dir) * (ts * 0.11 * hint_wave)
 					piece_rect.position += nudge
-					piece_scale *= (1.0 + 0.06 * hint_wave)
-					Shapes.glow(self, piece_rect.get_center(), ts * 0.44, Color(Look.HEARTH, 0.34 * hint_wave))
+					piece_scale *= (1.0 + 0.08 * hint_wave)
+					Shapes.glow(self, piece_rect.get_center(), ts * 0.46, Color(Look.HEARTH, 0.55 * hint_wave))
 				var crack_u := float(crack_map.get(p, -1.0))
 				_draw_cell_piece(piece_rect, ts, st, p, crack_u, piece_scale)
 
