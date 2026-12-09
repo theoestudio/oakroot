@@ -21,6 +21,7 @@ func _init() -> void:
 	_rig_and_decor_compositing()
 	_responsive_layout()
 	_ui_flow_and_state()
+	_burrow_perks_supplies_and_vfx()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -1317,6 +1318,77 @@ func _ui_flow_and_state() -> void:
 	var r1 := b.record_level_win(1, 3)
 	check(b.coins == prev_coins + int(r1.coins_earned) and b.current_level == 2,
 		"record_level_win grants level coins and advances current_level cleanly")
+
+
+func _burrow_perks_supplies_and_vfx() -> void:
+	var gd := GameData.load_all()
+	var b := Burrow.create(gd.burrow)
+	var base_perks := b.match3_perks()
+	check(float(base_perks.pet_tea_mult) == 1.0 and int(base_perks.warmth_extra_moves) == 0 and int(base_perks.pantry_coin_per_move) == 0 and str(base_perks.start_booster) == "",
+		"0 decor baseline yields neutral match3_perks (1.0x, +0 moves, +0c/move)")
+
+	b.coins = 20000
+	var last_res := {}
+	for rid in ["oak_kitchen", "trunk_library", "cellar_pantry", "winter_parlor"]:
+		for item in b.room_items(rid):
+			last_res = b.buy(str(item.id))
+	check(b.is_burrow_complete() and bool(last_res.get("burrow_completed", false)),
+		"owning all 24 decor hits 12/12 stars and flags burrow_completed once")
+	check(b.supply_count("hammer") == 1 and b.supply_count("bomb") == 1 and b.supply_count("shuffle") == 1,
+		"unlocking trunk_library, cellar_pantry, and winter_parlor awards +1 milestone supply each")
+	var full_perks := b.match3_perks()
+	check(is_equal_approx(float(full_perks.pet_tea_mult), 3.0) and int(full_perks.warmth_extra_moves) == 4 and int(full_perks.pantry_coin_per_move) == 16 and str(full_perks.start_booster) == "both",
+		"400/400/400 total meters yield 3.0x pet/tea coins, +4 moves, +16c/move, both boosters")
+
+	var tea_res := b.serve_tea(500.0)
+	var pet_res := b.pet_critter("hedgehog", 500.0)
+	check(bool(tea_res.ok) and int(tea_res.coins) == 75 and b.tea_buff_moves == 2,
+		"Comfort 400 scales tea coins 3x (25 -> 75) and grants +2 next-level moves")
+	check(bool(pet_res.ok) and int(pet_res.coins) == 30 and b.pet_buff_booster,
+		"Comfort 400 scales pet coins 3x (10 -> 30) and grants next-level pet booster")
+
+	var restored := Burrow.from_dict(gd.burrow, b.to_dict(), 505.0)
+	check(restored.tea_buff_moves == 2 and restored.pet_buff_booster and restored.supply_count("hammer") == 1,
+		"Burrow save/restore preserves active tea/pet buffs and supplies bag")
+
+	var snap_buffs := restored.consume_next_level_buffs()
+	check(int(snap_buffs.extra_moves) == 6 and (snap_buffs.starting_specials as Array).size() == 3,
+		"consume_next_level_buffs combines Warmth (+4) + Tea (+2) moves and Pantry+Pet boosters")
+	check(restored.tea_buff_moves == 0 and not restored.pet_buff_booster,
+		"consume_next_level_buffs clears pending tea and pet buffs after snapshot")
+
+	var l1_win := b.record_level_win(1, 5)
+	check(int(l1_win.move_bonus) == 5 * (12 + 16),
+		"full Pantry (+16c/move) boosts leftover move win bonus cleanly")
+
+	# Supplies purchase & zero-move LevelSim application.
+	var sb := Burrow.create(gd.burrow)
+	sb.coins = 500
+	var buy_h := sb.buy_supply("hammer")
+	check(bool(buy_h.ok) and sb.supply_count("hammer") == 1 and sb.coins == 450,
+		"buy_supply deducts coins and stocks Acorn Hammer")
+	var ldef := gd.get_level(3)
+	var sim := LevelSim.create(ldef, 4242, snap_buffs)
+	check(sim.moves_total == int(ldef.get("moves", 20)) + 6 and sim.starting_specials.size() == 3,
+		"LevelSim.create applies extra_moves and spawns starting specials deterministically")
+	var pre_moves := sim.moves_left
+	var h_res := sim.use_hammer(Vector2i(3, 3))
+	var b_res := sim.use_supply_bomb(Vector2i(2, 2))
+	var s_res := sim.use_supply_shuffle()
+	check(bool(h_res.ok) and bool(b_res.ok) and bool(s_res.ok) and sim.moves_left == pre_moves,
+		"Acorn Hammer, Ember Satchel, and Forest Breeze operate cleanly with 0 move cost")
+	var sim_rt := LevelSim.from_dict(sim.to_dict())
+	check(sim_rt.extra_moves == 6 and sim_rt.starting_specials.size() == 3,
+		"LevelSim save/restore preserves extra_moves and starting_specials")
+
+	# Static & logic guards for Match3View ballistic gravity, pinecone drops, and supply pause.
+	var m3v_src := FileAccess.get_file_as_string("res://scripts/view/match3_view.gd")
+	check(m3v_src.contains("const G_CELLS := 54.0") and m3v_src.contains("sqrt(2.0 * dist / maxf(grav, 1.0))"),
+		"Match3View uses ballistic gravity sqrt(2*d/g) per-tile timing")
+	check(m3v_src.contains("if stype == \"pinecone_drop\"") and m3v_src.contains("_spawn_flying_token(center, \"drop_pinecone\""),
+		"Match3View processes pinecone_drop events and launches drop_pinecone tokens")
+	check(m3v_src.contains("{type = \"pause\", age = 0.0, duration = 0.16}") and m3v_src.contains("func play_victory_finale("),
+		"Match3View uses non-distorting pause for shuffle and exposes play_victory_finale")
 
 
 func _set_row_vals(b: MatchBoard, row: int, vals: Array) -> void:
