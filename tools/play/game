@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Play Oakroot in front of you on workspace 10. It stands still between your actions.
+
+  ./game look                                  capture the screen again
+  ./game click X Y    --expect "..."           click a point
+  ./game double X Y   --expect "..."           double-click
+  ./game drag X Y X2 Y2 --expect "..."         press, drag, let go
+  ./game hover X Y                             rest the mouse somewhere
+  ./game key NAME     --expect "..."           press a key (Escape, Enter, Space...)
+  ./game wait SECONDS                          let the game run while you watch (up to 30)
+  ./game film                                  montage strip of what moved during your last action
+  ./game note "..."                            append an observation to notebook.md
+
+X and Y are pixels in shots/now.png (0,0 top left). --expect records what you expect first.
+"""
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+IPC, SHOTS, NOTES = ROOT / "ipc", ROOT / "shots", ROOT / "notebook.md"
+LIMIT = int((ROOT / "limit").read_text())
+
+
+def send(req: dict, timeout: int = 90) -> dict:
+    resp = IPC / "resp.json"
+    resp.unlink(missing_ok=True)
+    tmp = IPC / "req.tmp"
+    tmp.write_text(json.dumps(req))
+    tmp.rename(IPC / "req.json")
+    end = time.time() + timeout
+    while time.time() < end:
+        if resp.exists():
+            return json.loads(resp.read_text())
+        time.sleep(0.05)
+    sys.exit("The game did not answer. It may have closed or frozen. Record this in notebook and stop.")
+
+
+def main(argv: list[str]) -> None:
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return
+    verb, rest = argv[0], argv[1:]
+    clock = json.loads((ROOT / "clock").read_text()) if (ROOT / "clock").exists() else {"n": 0, "played": 0.0}
+    if verb == "note":
+        if not rest:
+            sys.exit('usage: ./game note "observation"')
+        with open(NOTES, "a") as f:
+            f.write(f"- [{clock['played']:.0f}s, action {clock['n']}] {' '.join(rest)}\n")
+        print("noted")
+        return
+    if verb == "film":
+        films = sorted(SHOTS.glob("film_*.jpg"))[:int(clock.get("film", 0))]
+        if not films:
+            print("nothing moved that was filmed")
+            return
+        step = max(1, -(-len(films) // 12))
+        out = SHOTS / "film.jpg"
+        subprocess.run(
+            ["magick", "montage", *map(str, films[::step][:12]), "-tile", "3x", "-geometry", "480x270+3+3", str(out)],
+            check=True,
+        )
+        print(f"{out} ({len(films[::step][:12])} frames, {0.25 * step:.2f} s apart, left to right, top to bottom)")
+        return
+    expect = ""
+    if "--expect" in rest:
+        i = rest.index("--expect")
+        expect, rest = " ".join(rest[i + 1:]), rest[:i]
+    need = {"look": 0, "click": 2, "double": 2, "hover": 2, "drag": 4, "key": 1, "wait": 1}
+    if verb not in need or len(rest) != need[verb]:
+        sys.exit(__doc__)
+    if verb in ("click", "double", "drag", "key") and not expect:
+        sys.exit('Say what you expect first: --expect "..."')
+    if verb != "look" and clock["n"] >= LIMIT:
+        sys.exit("The session is over (action limit). Write up what you have.")
+    req: dict = {"verb": verb, "expect": expect}
+    if verb == "key":
+        req["key"] = rest[0]
+    elif verb == "wait":
+        req["seconds"] = float(rest[0])
+    else:
+        for k, v in zip(("x", "y", "x2", "y2"), map(float, rest)):
+            req[k] = v
+    r = send(req)
+    clock = {"n": clock["n"] + (1 if verb != "look" else 0), "played": r["played"], "film": len(r["film"])}
+    (ROOT / "clock").write_text(json.dumps(clock))
+    left = LIMIT - clock["n"]
+    print(f"{r['took']} s passed. You have played {r['played'] // 60:.0f}m{r['played'] % 60:02.0f}s. {left} actions left.\nscreen: {SHOTS / 'now.png'}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
