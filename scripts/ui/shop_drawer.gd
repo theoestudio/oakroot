@@ -7,33 +7,6 @@ signal supply_purchased(res: Dictionary)
 signal purchase_blocked(message: String)
 signal closed
 
-class _SupplyThumb extends Control:
-	var supply_id := "hammer"
-
-	func _draw() -> void:
-		var c := size * 0.5
-		var r := minf(size.x, size.y) * 0.40
-		match supply_id:
-			"hammer":
-				var handle_a := c + Vector2(-r * 0.55, r * 0.65)
-				var handle_b := c + Vector2(r * 0.35, -r * 0.25)
-				draw_line(handle_a, handle_b, Look.OUTLINE, 7.0, true)
-				draw_line(handle_a, handle_b, Look.BARK.lightened(0.25), 4.0, true)
-				var head_c := c + Vector2(r * 0.25, -r * 0.35)
-				var head_r := Rect2(head_c - Vector2(r * 0.55, r * 0.26), Vector2(r * 1.1, r * 0.52))
-				Shapes.rrect(self, head_r, Look.HONEY, 4.0)
-				Shapes.rrect_line(self, head_r, Look.OUTLINE, 4.0, 2.0)
-			"bomb":
-				Shapes.disc(self, c + Vector2(0, r * 0.14), r * 0.78, Look.OUTLINE)
-				Shapes.disc(self, c + Vector2(0, r * 0.14), r * 0.64, Color("3c2d2a"))
-				Shapes.disc(self, c + Vector2(-r * 0.18, -r * 0.04), r * 0.24, Look.BERRY)
-				Shapes.glow(self, c + Vector2(r * 0.36, -r * 0.52), r * 0.34, Color(Look.HEARTH, 0.72))
-				Shapes.disc(self, c + Vector2(r * 0.36, -r * 0.52), r * 0.18, Look.HONEY)
-			_:
-				for k in 3:
-					var rad := r * (0.34 + float(k) * 0.25)
-					Shapes.arc(self, c, rad, float(k) * 0.7, float(k) * 0.7 + PI * 1.35, 14, Look.SAGE, 2.8)
-
 var data: GameData
 var burrow: Burrow
 var room_id := "oak_kitchen"
@@ -513,10 +486,19 @@ func _build_supply_rows(_cols: int, compact: bool, thumb_sb: StyleBox, card_sb: 
 		thumb_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		hbox.add_child(thumb_box)
 
-		var icon := _SupplyThumb.new()
-		icon.supply_id = sid
-		icon.custom_minimum_size = Vector2(thumb_sz, thumb_sz)
-		thumb_box.add_child(icon)
+		var sup_tex := Look.ui_icon("supply_" + sid)
+		if sup_tex:
+			var tr := TextureRect.new()
+			tr.texture = sup_tex
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			tr.custom_minimum_size = Vector2(thumb_sz, thumb_sz)
+			thumb_box.add_child(tr)
+		else:
+			var sw := ColorRect.new()
+			sw.color = Look.HONEY
+			sw.custom_minimum_size = Vector2(thumb_sz, thumb_sz)
+			thumb_box.add_child(sw)
 
 		var info := VBoxContainer.new()
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL

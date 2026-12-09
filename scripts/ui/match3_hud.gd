@@ -35,10 +35,15 @@ var _sp2: Control
 var _guide_btn: Button
 var _settings_btn: Button
 var _rail_btns_box: HBoxContainer
-var _bottom_hbox: HBoxContainer
 var _bottom_lbl: Label
+var _supply_panel: PanelContainer
+var _supply_vbox: VBoxContainer
+var _supply_title_lbl: Label
 var _supply_grid: GridContainer
 var _supply_btns: Dictionary = {}  # id -> Button
+var _supply_icons: Dictionary = {}  # id -> TextureRect
+var _supply_badges: Dictionary = {}  # id -> Label
+var _supply_badge_panels: Dictionary = {}  # id -> PanelContainer
 var _armed_supply := ""
 var _goal_chips: Dictionary = {}  # goal_key -> Control
 
@@ -180,33 +185,102 @@ func _build_ui() -> void:
 	_bottom_panel.add_theme_stylebox_override("panel", Look.make_bar_style(true, false))
 	add_child(_bottom_panel)
 
-	_bottom_hbox = HBoxContainer.new()
-	_bottom_hbox.add_theme_constant_override("separation", 8)
-	_bottom_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	_bottom_panel.add_child(_bottom_hbox)
-
 	_bottom_lbl = Label.new()
 	_bottom_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_bottom_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_bottom_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bottom_lbl.add_theme_color_override("font_color", Look.MUTED)
 	_bottom_lbl.add_theme_font_size_override("font_size", Look.label_font_size(14))
-	_bottom_hbox.add_child(_bottom_lbl)
+	_bottom_panel.add_child(_bottom_lbl)
+
+	# Dedicated Powerups Tray (desktop right side / portrait under board / rail grid).
+	_supply_panel = PanelContainer.new()
+	var sp_sb := Look.make_wood_plaque(Color("2b1b12"), Color("9b6938"), 12, 2)
+	sp_sb.content_margin_left = 8
+	sp_sb.content_margin_right = 8
+	sp_sb.content_margin_top = 7
+	sp_sb.content_margin_bottom = 7
+	_supply_panel.add_theme_stylebox_override("panel", sp_sb)
+	add_child(_supply_panel)
+
+	_supply_vbox = VBoxContainer.new()
+	_supply_vbox.add_theme_constant_override("separation", 6)
+	_supply_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	_supply_panel.add_child(_supply_vbox)
+
+	_supply_title_lbl = Label.new()
+	_supply_title_lbl.text = "Tools"
+	_supply_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_supply_title_lbl.add_theme_font_override("font", Look.font_bold())
+	_supply_title_lbl.add_theme_color_override("font_color", Look.HEARTH)
+	_supply_title_lbl.add_theme_font_size_override("font_size", 13)
+	_supply_vbox.add_child(_supply_title_lbl)
 
 	_supply_grid = GridContainer.new()
-	_supply_grid.columns = 3
-	_supply_grid.add_theme_constant_override("h_separation", 6)
-	_supply_grid.add_theme_constant_override("v_separation", 5)
+	_supply_grid.columns = 1
+	_supply_grid.add_theme_constant_override("h_separation", 8)
+	_supply_grid.add_theme_constant_override("v_separation", 8)
 	_supply_grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_supply_grid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_bottom_hbox.add_child(_supply_grid)
+	_supply_vbox.add_child(_supply_grid)
+
 	for sdef in Burrow.supply_catalog():
 		var sid := str(sdef.id)
 		var sbtn := Button.new()
-		sbtn.text = "%s:0" % str(sdef.short)
+		sbtn.text = ""
 		sbtn.tooltip_text = "%s - %s" % [str(sdef.name), str(sdef.desc)]
 		Look.apply_button_style(sbtn, false, true)
 		sbtn.pressed.connect(func() -> void: supply_pressed.emit(sid))
+
+		var wrap := MarginContainer.new()
+		wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
+		wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		wrap.add_theme_constant_override("margin_left", 4)
+		wrap.add_theme_constant_override("margin_right", 4)
+		wrap.add_theme_constant_override("margin_top", 3)
+		wrap.add_theme_constant_override("margin_bottom", 3)
+		sbtn.add_child(wrap)
+
+		var vb := VBoxContainer.new()
+		vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		vb.add_theme_constant_override("separation", 1)
+		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		wrap.add_child(vb)
+
+		var ic := TextureRect.new()
+		ic.texture = Look.ui_icon("supply_" + sid)
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		ic.custom_minimum_size = Vector2(30, 30)
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_child(ic)
+		_supply_icons[sid] = ic
+
+		var badge := PanelContainer.new()
+		badge.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var bsb := StyleBoxFlat.new()
+		bsb.bg_color = Color("1f120b")
+		bsb.set_corner_radius_all(6)
+		bsb.content_margin_left = 5
+		bsb.content_margin_right = 5
+		bsb.content_margin_top = 0
+		bsb.content_margin_bottom = 1
+		badge.add_theme_stylebox_override("panel", bsb)
+		vb.add_child(badge)
+		_supply_badge_panels[sid] = badge
+
+		var blbl := Label.new()
+		blbl.text = "0"
+		blbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		blbl.add_theme_font_override("font", Look.font_bold())
+		blbl.add_theme_color_override("font_color", Look.HEARTH)
+		blbl.add_theme_font_size_override("font_size", 11)
+		blbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.add_child(blbl)
+		_supply_badges[sid] = blbl
+
 		_supply_grid.add_child(sbtn)
 		_supply_btns[sid] = sbtn
 
@@ -392,50 +466,116 @@ func refresh() -> void:
 
 
 func _refresh_supply_buttons() -> void:
-	if not _supply_grid:
+	if not _supply_grid or not _supply_panel:
 		return
-	if not burrow:
-		_supply_grid.visible = false
-		return
-	var total := 0
+	var has_sim := sim != null
 	var rail := Look.match3_rail_mode
 	var portrait := Look.is_portrait
-	var compact_f := Look.label_font_size(12 if portrait or rail else 13)
+	var finished := sim != null and (sim.won or sim.lost)
+
+	var tight_portrait := portrait and (Look.match3_bottom_rect.position.y - Look.board_rect.end.y) < 76.0
+	var rail_btn_w := clampf(floorf((Look.match3_rail_right.size.x - 26.0) / 3.0), 31.0, 44.0) if rail else 58.0
+	var ic_px := 22.0 if rail else (20.0 if tight_portrait else (24.0 if portrait else 34.0))
+	var btn_sz := Vector2(rail_btn_w, 40.0) if rail else (Vector2(50.0, 38.0) if tight_portrait else (Vector2(56.0, 44.0) if portrait else Vector2(60.0, 58.0)))
+
 	for sdef in Burrow.supply_catalog():
 		var sid := str(sdef.id)
-		var cnt := burrow.supply_count(sid)
-		total += cnt
+		var cnt := burrow.supply_count(sid) if burrow else 0
+		var cost := int(sdef.cost)
+		var can_buy := burrow != null and burrow.can_buy_supply(sid) == ""
 		var sbtn: Button = _supply_btns.get(sid)
 		if not sbtn:
 			continue
 		var armed := (_armed_supply == sid)
-		var active := cnt > 0 and sim != null and not sim.won and not sim.lost
-		var short_lbl := str(sdef.short)
-		if portrait:
-			short_lbl = "Ham" if sid == "hammer" else ("Shuf" if sid == "shuffle" else short_lbl)
+		var active := has_sim and not finished and (cnt > 0 or can_buy or armed)
+
+		var tex := Look.ui_icon("supply_" + sid)
+		if _supply_icons.has(sid):
+			var tr: TextureRect = _supply_icons[sid]
+			tr.texture = tex
+			tr.custom_minimum_size = Vector2(ic_px, ic_px)
+			tr.modulate = Color.WHITE if (cnt > 0 or can_buy or armed) else Color(0.90, 0.86, 0.82, 0.82)
+
 		if armed:
 			Look.apply_button_style(sbtn, true, true)
-			sbtn.text = "Cancel" if rail else "Aim..."
 		elif cnt > 0:
 			Look.apply_button_style(sbtn, false, true)
-			sbtn.text = "%s (%d)" % [short_lbl, cnt] if rail else "%s:%d" % [short_lbl, cnt]
+		elif can_buy:
+			Look.apply_button_style(sbtn, false, true)
 		else:
 			Look.apply_locked_button_style(sbtn, true)
-			sbtn.text = "%s (0)" % short_lbl if rail else "%s:0" % short_lbl
-		var pad_x := 6 if portrait else 8
+
+		if _supply_badges.has(sid) and _supply_badge_panels.has(sid):
+			var blbl: Label = _supply_badges[sid]
+			var bpan: PanelContainer = _supply_badge_panels[sid]
+			var bsb := bpan.get_theme_stylebox("panel")
+			if bsb is StyleBoxFlat:
+				(bsb as StyleBoxFlat).bg_color = Look.INK_DARK if armed else Color("1f120b")
+			if armed:
+				blbl.text = "Aim" if rail else "Tap"
+				blbl.add_theme_color_override("font_color", Look.GOOD)
+			elif cnt > 0:
+				blbl.text = "x%d" % cnt
+				blbl.add_theme_color_override("font_color", Look.HEARTH)
+			else:
+				blbl.text = "%dc" % cost
+				blbl.add_theme_color_override("font_color", Look.INK if can_buy else Color("e07b6b"))
+			blbl.add_theme_font_size_override("font_size", 10 if (rail or portrait) else 11)
+
 		for sb_n: String in ["normal", "hover", "pressed", "disabled", "focus"]:
 			var sb_dup := sbtn.get_theme_stylebox(sb_n).duplicate()
-			sb_dup.content_margin_left = pad_x
-			sb_dup.content_margin_right = pad_x
+			sb_dup.content_margin_left = 2
+			sb_dup.content_margin_right = 2
 			sb_dup.content_margin_top = 2
 			sb_dup.content_margin_bottom = 2
 			sbtn.add_theme_stylebox_override(sb_n, sb_dup)
-		sbtn.disabled = not active and not armed
-		sbtn.visible = cnt > 0 or armed
-		sbtn.custom_minimum_size = Vector2(0.0, 26.0)
-		sbtn.add_theme_font_size_override("font_size", compact_f)
-	_supply_grid.columns = 1 if rail else 3
-	_supply_grid.visible = total > 0 or _armed_supply != ""
+
+		sbtn.disabled = not active
+		sbtn.visible = true
+		sbtn.custom_minimum_size = btn_sz
+		var use_hint := "Owned: %d - Tap to use (no move spent)" % cnt if cnt > 0 else ("0 left - Tap to buy & use (%dc)" % cost if can_buy else "Need %dc to buy %s" % [cost, str(sdef.name)])
+		sbtn.tooltip_text = "%s\n%s\n%s" % [str(sdef.name), str(sdef.desc), use_hint]
+
+	_supply_grid.visible = has_sim
+	_supply_grid.columns = 3 if (rail or portrait) else 1
+	_supply_grid.add_theme_constant_override("h_separation", 4 if rail else (10 if portrait else 6))
+	_supply_grid.add_theme_constant_override("v_separation", 6 if portrait else 7)
+	if _supply_title_lbl:
+		_supply_title_lbl.visible = not rail and not portrait
+	if rail:
+		_supply_panel.visible = false
+	else:
+		_reparent(_supply_grid, _supply_vbox)
+		var sp_sb := _supply_panel.get_theme_stylebox("panel")
+		if sp_sb is StyleBoxFlat:
+			var sm := 4 if tight_portrait else 7
+			(sp_sb as StyleBoxFlat).content_margin_top = sm
+			(sp_sb as StyleBoxFlat).content_margin_bottom = sm
+		_supply_panel.visible = has_sim
+		_supply_panel.custom_minimum_size = Vector2.ZERO
+		_supply_panel.reset_size()
+		var p_sz := _supply_panel.get_combined_minimum_size()
+		_supply_panel.size = p_sz
+		var sz := Screen.view
+		if portrait:
+			var px := (sz.x - p_sz.x) * 0.5
+			var top_clear := Look.board_rect.end.y + (9.0 if (sim and sim.board and sim.board.has_method("has_holes") and sim.board.has_holes()) else 6.0)
+			var py := minf(top_clear, Look.match3_bottom_rect.position.y - p_sz.y - 4.0)
+			_supply_panel.position = Vector2(px, py)
+		else:
+			var br := Look.board_rect
+			var frame_r := br.end.x
+			var fw := br.size.x / (1.0 - 0.152 * 2.0)
+			var fh := br.size.y / (1.0 - 0.154 * 2.0)
+			var fr_x := br.position.x - fw * 0.152
+			var fr_y := br.position.y - fh * 0.154
+			if (not sim or not sim.board or not sim.board.has_method("has_holes") or not sim.board.has_holes()) and fr_x >= 2.0 and fr_x + fw <= sz.x - 2.0 and fr_y >= Look.match3_hud_rect.end.y + 2.0 and fr_y + fh <= Look.match3_bottom_rect.position.y - 2.0:
+				frame_r = fr_x + fw
+			else:
+				frame_r = br.end.x + 12.0
+			var tx := minf(frame_r + 16.0, sz.x - p_sz.x - 10.0)
+			var ty := clampf(br.get_center().y - p_sz.y * 0.5, Look.match3_hud_rect.end.y + 8.0, Look.match3_bottom_rect.position.y - p_sz.y - 8.0)
+			_supply_panel.position = Vector2(tx, ty)
 
 
 func _board_mechanic_hint() -> String:
@@ -698,6 +838,9 @@ func relayout() -> void:
 			_right_rail_vbox.move_child(n, i)
 
 		_level_lbl.visible = true
+		if _supply_grid and _right_rail_vbox:
+			_reparent(_supply_grid, _right_rail_vbox)
+			_right_rail_vbox.move_child(_supply_grid, mini(2, _right_rail_vbox.get_child_count() - 1))
 		_bottom_lbl.custom_minimum_size = Vector2(maxf(80.0, Look.match3_rail_right.size.x - 16.0), 0.0)
 		_bottom_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_bottom_lbl.clip_text = false
@@ -732,17 +875,14 @@ func relayout() -> void:
 			_top_row2.move_child(n, i)
 
 		_level_lbl.visible = true
-		if _bottom_hbox:
-			_reparent(_bottom_lbl, _bottom_hbox)
-			_reparent(_supply_grid, _bottom_hbox)
-		_bottom_lbl.custom_minimum_size = Vector2(0.0, 0.0)
-		_bottom_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
-		_bottom_lbl.clip_text = true
-		_bottom_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_reparent(_bottom_lbl, _bottom_panel)
+		_bottom_lbl.custom_minimum_size = Vector2(maxf(120.0, sz.x - 24.0), 0.0)
+		_bottom_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_bottom_lbl.clip_text = false
 
 		var bot_sb := _bottom_panel.get_theme_stylebox("panel")
 		if bot_sb:
-			bot_sb.content_margin_top = 6
+			bot_sb.content_margin_top = 8
 			bot_sb.content_margin_bottom = 5 + roundi(Look.safe_bottom)
 	else:
 		_left_rail_panel.visible = false
@@ -772,9 +912,7 @@ func relayout() -> void:
 
 		_top_row2.visible = false
 		_level_lbl.visible = true
-		if _bottom_hbox:
-			_reparent(_bottom_lbl, _bottom_hbox)
-			_reparent(_supply_grid, _bottom_hbox)
+		_reparent(_bottom_lbl, _bottom_panel)
 		_bottom_lbl.custom_minimum_size = Vector2.ZERO
 		_bottom_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_bottom_lbl.clip_text = true
