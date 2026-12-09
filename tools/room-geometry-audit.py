@@ -476,6 +476,36 @@ def analyze_decor_mask(sprite_path: Path, slot: dict) -> dict:
     dy = rf[1] - lf[1]
     sprite_deg = math.degrees(math.atan2(dy, max(1.0, dx)))
 
+    return_seg: tuple[tuple[float, float], tuple[float, float]] | None = None
+    return_deg: float | None = None
+    if mount == "floor_left_wall":
+        l_outer_cols = [u for u in contact_cols if u <= cu_min + 2] if len(contact_cols) >= 2 else [u_min]
+        v_outer = float(max(col_bot[u] for u in l_outer_cols))
+        u_outer = sum(u for u in l_outer_cols if col_bot[u] >= v_outer - 1) / len([u for u in l_outer_cols if col_bot[u] >= v_outer - 1])
+        if (lu - u_outer) >= 0.08 * tw:
+            p_outer = to_room(u_outer, v_outer)
+            return_seg = (p_outer, lf)
+            return_deg = math.degrees(math.atan2(lf[1] - p_outer[1], max(1.0, lf[0] - p_outer[0])))
+    elif mount == "floor_right_wall":
+        r_outer_cols = [u for u in contact_cols if u >= cu_max - 2] if len(contact_cols) >= 2 else [u_max]
+        v_outer = float(max(col_bot[u] for u in r_outer_cols))
+        u_outer = sum(u for u in r_outer_cols if col_bot[u] >= v_outer - 1) / len([u for u in r_outer_cols if col_bot[u] >= v_outer - 1])
+        if (u_outer - ru) >= 0.08 * tw:
+            p_outer = to_room(u_outer, v_outer)
+            return_seg = (rf, p_outer)
+            return_deg = math.degrees(math.atan2(p_outer[1] - rf[1], max(1.0, p_outer[0] - rf[0])))
+
+    top_l_cols = [u for u in col_top if u <= u_min + int(round(span * 0.28))] or [u_min]
+    top_r_cols = [u for u in col_top if u >= u_max - int(round(span * 0.28))] or [u_max]
+    min_tly = min(col_top[u] for u in top_l_cols)
+    best_tls = [u for u in top_l_cols if col_top[u] <= min_tly + 1]
+    tl = to_room(sum(best_tls) / len(best_tls), float(min_tly))
+    min_try = min(col_top[u] for u in top_r_cols)
+    best_trs = [u for u in top_r_cols if col_top[u] <= min_try + 1]
+    tr = to_room(sum(best_trs) / len(best_trs), float(min_try))
+    top_seg = (tl, tr)
+    top_deg = math.degrees(math.atan2(tr[1] - tl[1], max(1.0, tr[0] - tl[0])))
+
     shadow_pts: list[tuple[float, float]] = []
     for ft in slot.get("shadow_feet", []):
         if isinstance(ft, list) and len(ft) >= 2:
@@ -488,6 +518,10 @@ def analyze_decor_mask(sprite_path: Path, slot: dict) -> dict:
         "right_foot": rf,
         "lowest_pt": lowest_pt,
         "top_center": top_center,
+        "return_seg": return_seg,
+        "return_deg": return_deg,
+        "top_seg": top_seg,
+        "top_deg": top_deg,
         "opaque_extrema": extrema,
         "sprite_deg": sprite_deg,
         "alpha": alpha,
@@ -712,6 +746,40 @@ def audit_prop(iid: str, rid: str, slot: dict, geom: dict, sprite_path: Path) ->
         elif angle_diff > warn_thresh:
             orient_status = "WARN"
 
+    orient_notes: list[str] = []
+    ret_deg = info.get("return_deg")
+    if mount in ("floor_left_wall", "floor_right_wall") and ret_deg is not None:
+        if abs(ret_deg) > 16.0:
+            orient_status = "FAIL"
+            orient_notes.append(f"2pt return {ret_deg:+.1f}d")
+        elif abs(ret_deg) > 10.0:
+            if orient_status == "PASS":
+                orient_status = "WARN"
+            orient_notes.append(f"2pt return {ret_deg:+.1f}d")
+
+    exp_top_deg: float | None = None
+    top_deg = info.get("top_deg")
+    top_seg = info.get("top_seg")
+    check_top = mount in ("wall_left", "wall_right", "floor_left_wall", "floor_right_wall") and not bool(
+        slot.get("asymmetric_top", False)
+    )
+    if check_top and vp and top_seg is not None and top_deg is not None:
+        vpx, vpy = px_pt(vp)
+        tmx = (top_seg[0][0] + top_seg[1][0]) * 0.5
+        tmy = (top_seg[0][1] + top_seg[1][1]) * 0.5
+        if mount in ("wall_left", "floor_left_wall"):
+            exp_top_deg = math.degrees(math.atan2(vpy - tmy, max(1.0, vpx - tmx)))
+        else:
+            exp_top_deg = math.degrees(math.atan2(tmy - vpy, max(1.0, tmx - vpx)))
+        top_diff = abs(top_deg - exp_top_deg)
+        if top_diff > 11.0:
+            orient_status = "FAIL"
+            orient_notes.append(f"top {top_deg:+.1f}/{exp_top_deg:+.1f}d")
+        elif top_diff > 7.0:
+            if orient_status == "PASS":
+                orient_status = "WARN"
+            orient_notes.append(f"top {top_deg:+.1f}/{exp_top_deg:+.1f}d")
+
     # 3. Exclusion check
     excl_status = "PASS"
     worst_excl = ""
@@ -751,6 +819,10 @@ def audit_prop(iid: str, rid: str, slot: dict, geom: dict, sprite_path: Path) ->
         "ground_err_px": round(ground_err, 1),
         "ground_detail": ground_detail,
         "orient_status": orient_status,
+        "orient_notes": orient_notes,
+        "return_deg": round(ret_deg, 1) if ret_deg is not None else None,
+        "top_deg": round(top_deg, 1) if top_deg is not None else None,
+        "exp_top_deg": round(exp_top_deg, 1) if exp_top_deg is not None else None,
         "sprite_deg": round(sprite_deg, 1),
         "expected_deg": round(expected_deg, 1),
         "angle_diff_deg": round(angle_diff, 1),
@@ -893,6 +965,16 @@ def mode_audit(repo: Path, out_dir: Path, rooms_dir: Path | None, strict: bool) 
                 gx1 = (mid_x + math.cos(rad) * half_len, mid_y + math.sin(rad) * half_len)
                 odraw.line([gx0, gx1], fill=(255, 255, 255, 210), width=2)
 
+            if info.get("return_seg") is not None:
+                rs0, rs1 = info["return_seg"]
+                rcol = (255, 145, 45, 255) if res["return_deg"] is not None and abs(res["return_deg"]) > 10.0 else (80, 240, 255, 220)
+                odraw.line([rs0, rs1], fill=rcol, width=3)
+
+            if res["mount"] in ("wall_left", "wall_right", "floor_left_wall", "floor_right_wall") and res["exp_top_deg"] is not None and info.get("top_seg") is not None:
+                ts0, ts1 = info["top_seg"]
+                tcol = (255, 195, 70, 240) if abs(res["top_deg"] - res["exp_top_deg"]) > 7.0 else (255, 255, 145, 210)
+                odraw.line([ts0, ts1], fill=tcol, width=2)
+
             for pt in (lf, rf):
                 dot_c = (85, 235, 115, 255) if res["ground_status"] == "PASS" else (255, 65, 65, 255)
                 odraw.ellipse([pt[0] - 5, pt[1] - 5, pt[0] + 5, pt[1] + 5], fill=dot_c, outline=(10, 10, 10, 255))
@@ -946,6 +1028,8 @@ def mode_audit(repo: Path, out_dir: Path, rooms_dir: Path | None, strict: bool) 
     ]
     for p in all_props:
         deg_str = "radial (skip)" if p["symmetric_round"] else f"{p['sprite_deg']:+.1f} / {p['expected_deg']:+.1f} (diff {p['angle_diff_deg']:.1f})"
+        if p["orient_notes"]:
+            deg_str += "; " + ", ".join(p["orient_notes"])
         md.append(
             f"| {p['room']} | {p['id']} | {p['mount']} | {'yes' if p['symmetric_round'] else 'no'} | "
             f"{p['ground_status']}: {p['ground_detail']} | {p['ground_err_px']:+.1f} | "
@@ -960,9 +1044,10 @@ def mode_audit(repo: Path, out_dir: Path, rooms_dir: Path | None, strict: bool) 
     for p in sorted(all_props, key=lambda r: (0 if r["verdict"] == "FAIL" else 1 if r["verdict"] == "WARN" else 2, r["ground_err_px"])):
         if p["verdict"] == "PASS":
             continue
+        extra_note = f" [{', '.join(p['orient_notes'])}]" if p["orient_notes"] else ""
         md.append(
             f"- **{p['id']}** ({p['room']}, `{p['action']}`): ground={p['ground_detail']}, "
-            f"angle={p['sprite_deg']:+.1f}deg vs {p['expected_deg']:+.1f}deg ({p['orient_status']}), "
+            f"angle={p['sprite_deg']:+.1f}deg vs {p['expected_deg']:+.1f}deg ({p['orient_status']}){extra_note}, "
             f"excl={p['excl_detail']}"
         )
 

@@ -730,6 +730,55 @@ def level_bottom(img: Image.Image, dy_right: float) -> Image.Image:
     return _warp_clean(img, w0, out_h, dst_pts)
 
 
+def level_return(img: Image.Image, cfg: dict) -> Image.Image:
+    """Remap outer side-wall return columns vertically so depth edges stay 1-point horizontal."""
+    side = str(cfg.get("side", "left"))
+    split_x_frac = float(cfg.get("split_x_frac", 0.30))
+    y_ref_top_frac = float(cfg.get("y_ref_top_frac", 0.0))
+    dy_top = float(cfg.get("dy_top", cfg.get("dy", 0.0)))
+    dy_bot = float(cfg.get("dy_bot", cfg.get("dy", dy_top)))
+    if abs(dy_top) < 1e-4 and abs(dy_bot) < 1e-4:
+        return img
+
+    w0, h0 = img.size
+    extra_bot = int(math.ceil(max(0.0, dy_bot, dy_top)))
+    out_h = h0 + extra_bot
+    padded = _dilate_transparent_rgb(img, 4)
+    src = np.asarray(padded, dtype=np.float32)
+
+    split_x = float(w0) * split_x_frac
+    y_ref_top = float(h0) * y_ref_top_frac
+    y_span = max(1.0, float(h0 - 1) - y_ref_top)
+
+    xs = np.arange(w0, dtype=np.float32)
+    if side == "left":
+        ts = np.clip((split_x - xs) / max(1.0, split_x), 0.0, 1.0)
+    else:
+        ts = np.clip((xs - split_x) / max(1.0, float(w0 - 1) - split_x), 0.0, 1.0)
+
+    ys = np.arange(out_h, dtype=np.float32)[:, None]
+    out_top = y_ref_top + ts[None, :] * dy_top
+    out_bot = float(h0 - 1) + ts[None, :] * dy_bot
+    out_span = np.maximum(1.0, out_bot - out_top)
+
+    above = ys < out_top
+    src_y_above = ys - ts[None, :] * dy_top
+    src_y_below = y_ref_top + (ys - out_top) / out_span * y_span
+    src_y = np.where(above, src_y_above, src_y_below)
+
+    # Zero alpha anywhere pulled outside original [0..h0-1]
+    valid = (src_y >= 0.0) & (src_y <= float(h0 - 1))
+    sy_c = np.clip(src_y, 0.0, float(h0 - 1))
+    y0 = np.floor(sy_c).astype(np.int32)
+    y1 = np.minimum(y0 + 1, h0 - 1)
+    wy = (sy_c - y0)[:, :, None]
+    col_idx = np.arange(w0, dtype=np.int32)[None, :]
+
+    out_arr = src[y0, col_idx] * (1.0 - wy) + src[y1, col_idx] * wy
+    out_arr[:, :, 3] = np.where(valid, out_arr[:, :, 3], 0.0)
+    return Image.fromarray(np.clip(np.round(out_arr), 0, 255).astype(np.uint8), mode="RGBA")
+
+
 def render_procedural_wheel(kind: str, size: int, hub_ratio: float = 0.54) -> Image.Image:
     """Render a 4x-supersampled side-view circular wheel part and downsample with LANCZOS."""
     ss = 4
@@ -915,6 +964,8 @@ def run_manifest(manifest_path: str, contact_out: str | None) -> None:
         if "level_bottom_dy" in spec:
             im = level_bottom(im, float(spec["level_bottom_dy"]))
             im = trim_alpha(im, margin=int(spec.get("margin", 2)))
+        if "level_return" in spec:
+            im = level_return(im, spec["level_return"])
         if "strip_helmet_collar" in spec:
             im = strip_helmet_collar(im, spec["strip_helmet_collar"], float(spec.get("max_chroma", 95.0)))
         if "collar_front_band" in spec:
