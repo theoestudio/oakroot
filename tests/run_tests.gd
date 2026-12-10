@@ -1425,20 +1425,65 @@ func _burrow_perks_supplies_and_vfx() -> void:
 	var h_res := sim.use_hammer(Vector2i(3, 3))
 	var b_res := sim.use_supply_bomb(Vector2i(2, 2))
 	var s_res := sim.use_supply_shuffle()
-	check(bool(h_res.ok) and bool(b_res.ok) and bool(s_res.ok) and sim.moves_left == pre_moves,
-		"Acorn Hammer, Ember Satchel, and Forest Breeze operate cleanly with 0 move cost")
+	var s_ev: Dictionary = s_res.get("events", [{}])[0] if not s_res.get("events", []).is_empty() else {}
+	var s_moves: Array = s_ev.get("moves", [])
+	var seen_dests := {}
+	var s_moves_ok := str(s_ev.get("type", "")) == "shuffled" and s_moves.size() >= 10
+	for mv: Variant in s_moves:
+		if not mv is Dictionary:
+			s_moves_ok = false
+			break
+		var mvd: Dictionary = mv
+		var dest: Vector2i = mvd.get("to", Vector2i(-1, -1))
+		if seen_dests.has(dest) or sim.board.tile_at(dest) != str(mvd.kind) \
+				or sim.board.is_fixed_blocker(dest) or sim.board.special_at(dest) != MatchBoard.SPECIAL_NONE:
+			s_moves_ok = false
+			break
+		seen_dests[dest] = true
+	check(bool(h_res.ok) and bool(b_res.ok) and bool(s_res.ok) and s_moves_ok and sim.moves_left == pre_moves,
+		"Acorn Hammer, Ember Satchel, and Forest Breeze operate cleanly with 0 move cost and permutation moves")
+
+	# Shuffle permutation also works cleanly on a shaped board with holes, blockers, and specials.
+	var s_shaped := _blank_board(5, 5, 515, "acorn")
+	s_shaped.set_hole(Vector2i(0, 0), true)
+	s_shaped.set_hole(Vector2i(4, 4), true)
+	s_shaped.set_roots(Vector2i(2, 2), true)
+	s_shaped.set_special(Vector2i(1, 1), MatchBoard.SPECIAL_BOMB)
+	s_shaped.set_tile(Vector2i(0, 1), "blackberry")
+	s_shaped.set_tile(Vector2i(1, 0), "honeycomb")
+	s_shaped.set_tile(Vector2i(2, 0), "button")
+	s_shaped.set_tile(Vector2i(3, 0), "teacup")
+	s_shaped.set_tile(Vector2i(0, 2), "lavender")
+	var sh_shaped_res := s_shaped.apply_supply_shuffle()
+	var sh_shaped_ev: Dictionary = sh_shaped_res.events[0]
+	var sh_shaped_ok := bool(sh_shaped_res.ok) and not (sh_shaped_ev.get("moves", []) as Array).is_empty()
+	for mv: Dictionary in sh_shaped_ev.get("moves", []):
+		var dest: Vector2i = mv.to
+		if dest == Vector2i(0, 0) or dest == Vector2i(4, 4) or dest == Vector2i(2, 2) or dest == Vector2i(1, 1) \
+				or s_shaped.tile_at(dest) != str(mv.kind):
+			sh_shaped_ok = false
+			break
+	check(sh_shaped_ok and s_shaped.is_hole(Vector2i(0, 0)) and s_shaped.has_roots(Vector2i(2, 2)) \
+		and s_shaped.special_at(Vector2i(1, 1)) == MatchBoard.SPECIAL_BOMB,
+		"apply_supply_shuffle permutation moves preserve holes, blockers, and specials")
+
 	var sim_rt := LevelSim.from_dict(sim.to_dict())
 	check(sim_rt.extra_moves == 6 and sim_rt.starting_specials.size() == 3,
 		"LevelSim save/restore preserves extra_moves and starting_specials")
 
-	# Static & logic guards for Match3View ballistic gravity, pinecone drops, and supply pause.
+	# Static & logic guards for Match3View ballistic gravity, pinecone drops, and physical supplies.
 	var m3v_src := FileAccess.get_file_as_string("res://scripts/view/match3_view.gd")
+	var m3h_src := FileAccess.get_file_as_string("res://scripts/ui/match3_hud.gd")
+	var main_src := FileAccess.get_file_as_string("res://scripts/main.gd")
 	check(m3v_src.contains("const G_CELLS := 54.0") and m3v_src.contains("sqrt(2.0 * dist / maxf(grav, 1.0))"),
 		"Match3View uses ballistic gravity sqrt(2*d/g) per-tile timing")
 	check(m3v_src.contains("if stype == \"pinecone_drop\"") and m3v_src.contains("_spawn_flying_token(center, \"drop_pinecone\""),
 		"Match3View processes pinecone_drop events and launches drop_pinecone tokens")
-	check(m3v_src.contains("{type = \"pause\", age = 0.0, duration = 0.16}") and m3v_src.contains("func play_victory_finale("),
-		"Match3View uses non-distorting pause for shuffle and exposes play_victory_finale")
+	check(m3v_src.contains("\"supply_hammer\"") and m3v_src.contains("\"supply_bomb\"") \
+		and m3v_src.contains("\"supply_shuffle\"") and m3v_src.contains("func _draw_tex_xform(") \
+		and m3h_src.contains("func get_supply_targets(") and main_src.contains("_sync_match3_hud_targets()") \
+		and m3v_src.contains("func play_victory_finale("),
+		"Match3View animates physical hammer/bomb/shuffle tools with safe transform helper and exposes play_victory_finale")
 	check(m3v_src.contains("class _FxAdditiveLayer") and m3v_src.contains("combo_merge") and m3v_src.contains("_hitstop_t") \
 		and m3v_src.contains("shockwave.gdshader") and m3v_src.contains("_draw_shaped_frame"),
 		"Match3View includes additive FX layer, combo_merge, hitstop, shockwave shader, and shaped contours")

@@ -408,6 +408,15 @@ func get_moves_center() -> Vector2:
 	return Vector2.ZERO
 
 
+func get_supply_targets() -> Dictionary:
+	var out := {}
+	for sid: String in _supply_btns.keys():
+		var btn: Control = _supply_btns[sid]
+		if is_instance_valid(btn) and btn.is_visible_in_tree():
+			out[sid] = btn.get_global_rect().get_center()
+	return out
+
+
 func pulse_goal_chip(goal_key: String) -> void:
 	if not _goal_chips.has(goal_key):
 		return

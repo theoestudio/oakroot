@@ -365,6 +365,7 @@ func _on_match3_supply_pressed(supply_id: String) -> void:
 		save_level_progress()
 		if match3_hud:
 			match3_hud.refresh()
+		_sync_match3_hud_targets()
 		match3_view.play_supply_effect("shuffle", Vector2i.ZERO, res, pre_snap)
 		return
 	var was_same := match3_hud != null and match3_view._armed_supply == supply_id
@@ -397,12 +398,13 @@ func _on_supply_target_chosen(supply_id: String, pos: Vector2i) -> void:
 	save_all()
 	if match3_hud:
 		match3_hud.refresh()
+	_sync_match3_hud_targets()
 	match3_view.play_supply_effect(supply_id, pos, res, pre_snap, pre_progress)
 
 
 func _sync_match3_hud_targets() -> void:
 	if match3_view and match3_hud:
-		match3_view.set_hud_targets(match3_hud.get_goal_targets(), match3_hud.get_moves_center())
+		match3_view.set_hud_targets(match3_hud.get_goal_targets(), match3_hud.get_moves_center(), match3_hud.get_supply_targets())
 
 
 func _on_screen_changed() -> void:

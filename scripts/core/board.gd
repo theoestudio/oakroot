@@ -446,7 +446,8 @@ func apply_supply_bomb(pos: Vector2i) -> Dictionary:
 
 
 func apply_supply_shuffle() -> Dictionary:
-	_reshuffle()
+	var pre_snap := _visual_snapshot()
+	var smoves := _reshuffle()
 	return {
 		ok = true,
 		cascades = 0,
@@ -458,7 +459,7 @@ func apply_supply_shuffle() -> Dictionary:
 		pinecones_dropped = 0,
 		specials_created = 0,
 		moves_used = 0,
-		events = [{type = "shuffled", post_state = _visual_snapshot()}],
+		events = [{type = "shuffled", moves = smoves, pre_state = pre_snap, post_state = _visual_snapshot()}],
 	}
 
 
@@ -562,8 +563,9 @@ func _finish_move(a: Vector2i, b: Vector2i, cascades: int, events: Array[Diction
 		_settle_and_refill(cascades, events, stats)
 
 	if find_valid_moves().is_empty():
-		_reshuffle()
-		events.append({type = "shuffled"})
+		var pre_shuf := _visual_snapshot()
+		var smoves := _reshuffle()
+		events.append({type = "shuffled", moves = smoves, pre_state = pre_shuf, post_state = _visual_snapshot()})
 
 	return {
 		ok = true,
@@ -1235,9 +1237,9 @@ func _random_tile() -> String:
 	return tile_types[rng.randi_range(0, tile_types.size() - 1)]
 
 
-func _reshuffle() -> void:
+func _reshuffle() -> Array[Dictionary]:
 	var slots: Array[Vector2i] = []
-	var pool: Array[String] = []
+	var items: Array[Dictionary] = []
 	for r in rows:
 		for c in cols:
 			var p := Vector2i(c, r)
@@ -1246,21 +1248,29 @@ func _reshuffle() -> void:
 			var k: String = grid[r][c]
 			if _is_matchable_tile(k) and special[r][c] == SPECIAL_NONE:
 				slots.append(p)
-				pool.append(k)
+				items.append({from = p, kind = k})
 
 	for _attempt in 64:
-		if pool.size() >= 3:
-			for i in range(pool.size() - 1, 0, -1):
+		if items.size() >= 3:
+			for i in range(items.size() - 1, 0, -1):
 				var j := rng.randi_range(0, i)
-				var tmp := pool[i]
-				pool[i] = pool[j]
-				pool[j] = tmp
+				var tmp: Dictionary = items[i]
+				items[i] = items[j]
+				items[j] = tmp
 			for idx in slots.size():
 				var sp: Vector2i = slots[idx]
-				grid[sp.y][sp.x] = pool[idx]
+				grid[sp.y][sp.x] = str(items[idx].kind)
 			if find_matches().is_empty() and not find_valid_moves().is_empty():
-				return
+				var moves: Array[Dictionary] = []
+				for idx in slots.size():
+					var item: Dictionary = items[idx]
+					moves.append({from = item.from, to = slots[idx], kind = str(item.kind)})
+				return moves
 
+	return _reshuffle_fallback(slots)
+
+
+func _reshuffle_fallback(slots: Array[Vector2i]) -> Array[Dictionary]:
 	# Fallback: regenerate movable base tiles cleanly while keeping blockers, pinecones, and specials.
 	for r in rows:
 		for c in cols:
@@ -1290,7 +1300,7 @@ func _reshuffle() -> void:
 				if find_matches().is_empty():
 					break
 			if find_matches().is_empty() and not find_valid_moves().is_empty():
-				return
+				return _fallback_shuffle_moves(slots)
 		for r in rows - 1:
 			for c in cols - 2:
 				var p0 := Vector2i(c, r)
@@ -1317,7 +1327,7 @@ func _reshuffle() -> void:
 							grid[p2.y][p2.x] = k1
 							grid[p3.y][p3.x] = k0
 							if find_matches().is_empty() and not find_valid_moves().is_empty():
-								return
+								return _fallback_shuffle_moves(slots)
 					grid[p0.y][p0.x] = o0
 					grid[p1.y][p1.x] = o1
 					grid[p2.y][p2.x] = o2
@@ -1348,11 +1358,28 @@ func _reshuffle() -> void:
 							grid[q2.y][q2.x] = k1
 							grid[q3.y][q3.x] = k0
 							if find_matches().is_empty() and not find_valid_moves().is_empty():
-								return
+								return _fallback_shuffle_moves(slots)
 					grid[q0.y][q0.x] = o0
 					grid[q1.y][q1.x] = o1
 					grid[q2.y][q2.x] = o2
 					grid[q3.y][q3.x] = o3
+	return _fallback_shuffle_moves(slots)
+
+
+func _fallback_shuffle_moves(slots: Array[Vector2i]) -> Array[Dictionary]:
+	var moves: Array[Dictionary] = []
+	var n := slots.size()
+	if n == 0:
+		return moves
+	var shift := maxi(1, n / 3)
+	for idx in n:
+		var sp := slots[idx]
+		moves.append({
+			from = slots[(idx + shift) % n],
+			to = sp,
+			kind = str(grid[sp.y][sp.x]),
+		})
+	return moves
 
 
 func to_dict() -> Dictionary:
