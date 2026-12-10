@@ -634,3 +634,124 @@ static func set_button_icon_label(
 	var tw := fnt.get_string_size(label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	var iw := (float(icon_px) + 6.0) if icon_tex != null else 0.0
 	btn.custom_minimum_size.x = maxf(min_w, ceilf(iw + tw + pad_x * 2.0 + 6.0))
+
+
+static func _has_descender(text: String) -> bool:
+	for ch in ["g", "j", "p", "q", "y", ","]:
+		if text.contains(ch):
+			return true
+	return false
+
+
+static func _centered_baseline_y(center_y: float, text: String, font_size: int) -> float:
+	# Optical visual center for NotoSerif-Bold mixed-case words: balances cap height (0.714em)
+	# and lowercase x-height (0.536em) cleanly inside ribbons and banners.
+	var k := 0.225 if _has_descender(text) else 0.275
+	return center_y + float(font_size) * k
+
+
+static func _draw_sparkle_star(ci: CanvasItem, center: Vector2, rad: float, alpha: float) -> void:
+	var out_pts := PackedVector2Array()
+	var in_pts := PackedVector2Array()
+	for k in 8:
+		var ang := (float(k) / 8.0) * TAU
+		var out_r := (rad + 1.5) if k % 2 == 0 else (rad * 0.34 + 1.3)
+		var in_r := rad if k % 2 == 0 else (rad * 0.34)
+		out_pts.append(center + Vector2(cos(ang), sin(ang)) * out_r)
+		in_pts.append(center + Vector2(cos(ang), sin(ang)) * in_r)
+	Shapes.poly_around(ci, center, out_pts, Color(OUTLINE, alpha))
+	Shapes.poly_around(ci, center, in_pts, Color(1.0, 0.96, 0.80, alpha))
+
+
+static func draw_callout_text(ci: CanvasItem, center: Vector2, text: String, fill_col: Color, font_size: int, alpha := 1.0, sparkles := true, scale_k := 1.0) -> void:
+	var bfont := font_bold()
+	var fsize := maxi(12, roundi(float(font_size) * scale_k))
+	var tsz := bfont.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize)
+	var span_w := tsz.x + 28.0
+	var base_y := _centered_baseline_y(center.y, text, fsize)
+	var x0 := center.x - span_w * 0.5
+
+	Shapes.glow_ellipse(ci, center, tsz.x * 0.56 + 18.0, float(fsize) * 0.90, Color(1.0, 0.96, 0.77, 0.54 * alpha))
+	if sparkles:
+		var sx := tsz.x * 0.5 + 8.0 * scale_k
+		var sy := float(fsize) * 0.42
+		_draw_sparkle_star(ci, center + Vector2(-sx, -sy * 0.45), maxf(4.5, float(fsize) * 0.25), alpha)
+		_draw_sparkle_star(ci, center + Vector2(sx, -sy * 0.72), maxf(3.5, float(fsize) * 0.19), alpha * 0.92)
+
+	var out_px := clampi(roundi(float(fsize) * 0.30), 5, 9)
+	ci.draw_string_outline(bfont, Vector2(x0 + 1.5, base_y + 2.5), text, HORIZONTAL_ALIGNMENT_CENTER, span_w, fsize, out_px, Color(OUTLINE, 0.42 * alpha))
+	ci.draw_string_outline(bfont, Vector2(x0, base_y), text, HORIZONTAL_ALIGNMENT_CENTER, span_w, fsize, out_px, Color(OUTLINE, alpha))
+	ci.draw_string(bfont, Vector2(x0, base_y), text, HORIZONTAL_ALIGNMENT_CENTER, span_w, fsize, Color(fill_col, alpha))
+
+
+static func draw_parchment_ribbon(ci: CanvasItem, center: Vector2, text: String, font_size: int, alpha := 1.0, swallowtail := true, max_w := 0.0, scale_k := 1.0) -> void:
+	var bfont := font_bold()
+	var fsize := maxi(12, roundi(float(font_size) * scale_k))
+	var tsz := bfont.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize)
+	var pad_x := (48.0 if swallowtail else 28.0) * scale_k
+	var body_w := maxf((138.0 if swallowtail else 112.0) * scale_k, tsz.x + pad_x)
+	if max_w > 0.0:
+		body_w = minf(body_w, maxf(90.0, max_w - (40.0 * scale_k if swallowtail else 0.0)))
+		if tsz.x + 18.0 * scale_k > body_w:
+			fsize = maxi(11, floori(float(fsize) * (body_w - 18.0 * scale_k) / maxf(tsz.x, 1.0)))
+	var body_h := maxf(28.0 * scale_k, float(fsize) * 1.84)
+	var rect := Rect2(center.x - body_w * 0.5, center.y - body_h * 0.5, body_w, body_h)
+	var rad := minf(10.0 * scale_k, body_h * 0.42)
+
+	if swallowtail:
+		var wing_out := 20.0 * scale_k
+		var notch_in := 10.0 * scale_k
+		var under_in := 6.0 * scale_k
+		var ty0 := rect.position.y + 5.0 * scale_k
+		var ty1 := rect.end.y + 4.0 * scale_k
+		var my := (ty0 + ty1) * 0.5
+		var wing_col := Color(Color("c7a56e"), alpha)
+		var out_col := Color(OUTLINE, alpha)
+
+		# Left swallowtail wing (split into 2 convex quads)
+		var lx_in := rect.position.x + under_in
+		var lx_out := rect.position.x - wing_out
+		var lx_notch := lx_out + notch_in
+		Shapes.poly(ci, PackedVector2Array([
+			Vector2(lx_out, ty0), Vector2(lx_in, ty0), Vector2(lx_in, my), Vector2(lx_notch, my)
+		]), wing_col)
+		Shapes.poly(ci, PackedVector2Array([
+			Vector2(lx_notch, my), Vector2(lx_in, my), Vector2(lx_in, ty1), Vector2(lx_out, ty1)
+		]), wing_col)
+		Shapes.polyline(ci, PackedVector2Array([
+			Vector2(rect.position.x + 2.0, ty0), Vector2(lx_out, ty0), Vector2(lx_notch, my), Vector2(lx_out, ty1), Vector2(rect.position.x + 2.0, ty1)
+		]), out_col, maxf(1.8, 2.3 * scale_k))
+
+		# Right swallowtail wing (split into 2 convex quads)
+		var rx_in := rect.end.x - under_in
+		var rx_out := rect.end.x + wing_out
+		var rx_notch := rx_out - notch_in
+		Shapes.poly(ci, PackedVector2Array([
+			Vector2(rx_in, ty0), Vector2(rx_out, ty0), Vector2(rx_notch, my), Vector2(rx_in, my)
+		]), wing_col)
+		Shapes.poly(ci, PackedVector2Array([
+			Vector2(rx_in, my), Vector2(rx_notch, my), Vector2(rx_out, ty1), Vector2(rx_in, ty1)
+		]), wing_col)
+		Shapes.polyline(ci, PackedVector2Array([
+			Vector2(rect.end.x - 2.0, ty0), Vector2(rx_out, ty0), Vector2(rx_notch, my), Vector2(rx_out, ty1), Vector2(rect.end.x - 2.0, ty1)
+		]), out_col, maxf(1.8, 2.3 * scale_k))
+
+	var shadow := rect
+	shadow.position += Vector2(0.0, 3.0 * scale_k)
+	Shapes.rrect(ci, shadow, Color(0.05, 0.02, 0.01, 0.34 * alpha), rad)
+	Shapes.rrect_gradient(ci, rect, rad, PackedFloat32Array([0.0, 0.58, 1.0]), PackedColorArray([
+		Color(Color("faf0db"), alpha),
+		Color(Color("eedbb3"), alpha),
+		Color(Color("dcc18d"), alpha),
+	]))
+	Shapes.rrect_line(ci, rect, Color(OUTLINE, alpha), rad, maxf(1.8, 2.4 * scale_k))
+	var inset := maxf(3.0, 4.0 * scale_k)
+	Shapes.rrect_line(ci, rect.grow(-inset), Color(Color("c47a2c"), 0.70 * alpha), maxf(2.0, rad - inset), maxf(1.1, 1.4 * scale_k))
+	if swallowtail:
+		var dot_x := 11.0 * scale_k
+		var dot_r := maxf(1.8, 2.2 * scale_k)
+		Shapes.disc(ci, Vector2(rect.position.x + dot_x, center.y), dot_r, Color(Color("c47a2c"), alpha))
+		Shapes.disc(ci, Vector2(rect.end.x - dot_x, center.y), dot_r, Color(Color("c47a2c"), alpha))
+
+	var base_y := _centered_baseline_y(center.y, text, fsize)
+	ci.draw_string(bfont, Vector2(rect.position.x, base_y), text, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, fsize, Color(Color("3b2213"), alpha))

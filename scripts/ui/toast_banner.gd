@@ -26,9 +26,12 @@ func _ready() -> void:
 func _build_ui() -> void:
 	_panel = PanelContainer.new()
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	var sb := Look.make_wood_plaque(Color(Color("2e1d13"), 0.96), Look.HEARTH, 12, 2)
-	sb.content_margin_left = 14
-	sb.content_margin_right = 14
+	var sb: StyleBox = Look.make_parchment_plaque(10).duplicate()
+	if sb is StyleBoxFlat:
+		(sb as StyleBoxFlat).bg_color = Color("f6ead0")
+		(sb as StyleBoxFlat).border_color = Look.OUTLINE
+	sb.content_margin_left = 18
+	sb.content_margin_right = 18
 	sb.content_margin_top = 10
 	sb.content_margin_bottom = 10
 	_panel.add_theme_stylebox_override("panel", sb)
@@ -44,7 +47,7 @@ func _build_ui() -> void:
 	_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lbl.add_theme_font_override("font", Look.font_bold())
-	_lbl.add_theme_color_override("font_color", Look.HEARTH)
+	_lbl.add_theme_color_override("font_color", Color("3b2213"))
 	vbox.add_child(_lbl)
 
 	_action_row = HBoxContainer.new()

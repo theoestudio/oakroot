@@ -1445,6 +1445,16 @@ func _burrow_perks_supplies_and_vfx() -> void:
 	var bv_src := FileAccess.get_file_as_string("res://scripts/view/burrow_view.gd")
 	check(bv_src.contains("_broom_arcs") and bv_src.contains("_flying_coins") and bv_src.contains("func animate_decor_drop("),
 		"BurrowView includes broom sweep arcs, flying coins, and furniture drop polish")
+	var look_src := FileAccess.get_file_as_string("res://scripts/view/look.gd")
+	var tb_src := FileAccess.get_file_as_string("res://scripts/ui/toast_banner.gd")
+	check(look_src.contains("func draw_callout_text(") and look_src.contains("func draw_parchment_ribbon("),
+		"Look exposes cel-outlined callout and parchment ribbon helpers")
+	check(m3v_src.contains("Look.draw_parchment_ribbon(") and m3v_src.contains("Look.draw_callout_text("),
+		"Match3View renders callouts and banners via hybrid Look helpers")
+	check(bv_src.contains("Look.draw_parchment_ribbon(") and bv_src.contains("Look.draw_callout_text("),
+		"BurrowView renders popups via hybrid Look helpers")
+	check(tb_src.contains("make_parchment_plaque"),
+		"ToastBanner uses warm light parchment plaque")
 
 
 func _shaped_boards() -> void:

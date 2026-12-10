@@ -924,7 +924,7 @@ func play_supply_effect(supply_id: String, pos: Vector2i, res: Dictionary, pre_s
 			for c in sim.board.cols:
 				if sim.board.is_swappable(Vector2i(c, r)):
 					_landing_bounces[Vector2i(c, r)] = 0.0
-		_callouts.append({text = "Fresh Breeze!", pos = br.get_center(), color = Look.SAGE, age = 0.0, duration = 0.8})
+		_callouts.append({text = "Fresh Breeze!", pos = br.get_center(), color = Color("9cd379"), style = "float", age = 0.0, duration = 0.8})
 		_anim_queue.append({type = "pause", age = 0.0, duration = 0.16})
 		queue_redraw()
 		return
@@ -1042,7 +1042,7 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 						bolt_i += 1
 		if org_c.x >= 0:
 			var cname := "SuperNova!" if ck == "acorn_acorn" else ("Woodland Burst!" if ck in ["line_bomb", "bomb_bomb"] else "Crossfire!")
-			_callouts.append({text = cname, pos = oc_c - Vector2(0, ts * 0.2), color = Look.HEARTH, age = 0.0, duration = 0.85})
+			_callouts.append({text = cname, pos = oc_c - Vector2(0, ts * 0.2), color = Look.HEARTH, style = "ribbon", age = 0.0, duration = 0.85})
 			_spawn_shockwave(oc_c, Color("ffe78f"), 0.032, 0.085, 0.36)
 
 	var sp_spawned: Array = step.get("spawned_specials", [])
@@ -1105,8 +1105,8 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 				centroid += br.position + Vector2((p.x + 0.5) * ts, (p.y + 0.5) * ts)
 		centroid /= float(cells.size())
 		var label_txt := "Cozy x2!" if cascade == 2 else ("Sweet x3!" if cascade == 3 else ("Harvest x%d!" % cascade if cascade < 5 else "Golden Cascade!"))
-		var lcol := Look.SAGE if cascade == 2 else (Look.HEARTH if cascade == 3 else Color("ffd859"))
-		_callouts.append({text = label_txt, pos = centroid, color = lcol, age = 0.0, duration = 0.80})
+		var lcol := Color("9cd379") if cascade == 2 else (Color("ffd978") if cascade == 3 else Color("ffe875"))
+		_callouts.append({text = label_txt, pos = centroid, color = lcol, style = "float", age = 0.0, duration = 0.80})
 
 	var post: Dictionary = step.get("post_state", {})
 	var cur_by_kind: Dictionary = _vis_progress.get("cleared_by_kind", {})
@@ -1838,33 +1838,28 @@ func _draw_fx(br: Rect2, ts: float, active_step := {}) -> void:
 			Shapes.glow(self, pos, ts * 0.42, Color(Look.HEARTH, 0.78))
 			Shapes.disc(self, pos, ts * 0.16, Color(1.0, 0.96, 0.75, 0.95))
 
-	var bfont := Look.font_bold()
 	for co in _callouts:
 		var t := clampf(float(co.age) / maxf(float(co.duration), 0.01), 0.0, 1.0)
 		var alpha := (minf(t * 7.0, 1.0)) * (1.0 if t < 0.62 else clampf(1.0 - (t - 0.62) / 0.38, 0.0, 1.0))
+		var pop_scale := 1.0
+		if t < 0.16:
+			pop_scale = lerpf(0.72, 1.08, smoothstep(0.0, 1.0, t / 0.16))
+		elif t < 0.30:
+			pop_scale = lerpf(1.08, 1.0, (t - 0.16) / 0.14)
 		var pos: Vector2 = (co.pos as Vector2) + Vector2(0.0, -34.0 * t)
 		var txt := str(co.text)
-		var fsize := maxi(16, roundi(ts * 0.36))
-		var tsz := bfont.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize)
-		var pw := maxf(120.0, tsz.x + 28.0)
-		var pill := Rect2(pos.x - pw * 0.5, pos.y - float(fsize) * 0.95, pw, float(fsize) * 1.45)
-		Shapes.rrect(self, pill, Color(Look.BG, alpha * 0.94), 11.0)
-		Shapes.rrect_line(self, pill, Color(co.color as Color, alpha * 0.92), 11.0, 2.0)
-		draw_string(bfont, Vector2(pos.x - pw * 0.5 + 1.0, pos.y + 1.5), txt, HORIZONTAL_ALIGNMENT_CENTER, pw, fsize, Color(Look.OUTLINE, alpha))
-		draw_string(bfont, Vector2(pos.x - pw * 0.5, pos.y), txt, HORIZONTAL_ALIGNMENT_CENTER, pw, fsize, Color(co.color as Color, alpha))
+		if str(co.get("style", "float")) == "ribbon":
+			var fsize := maxi(16, roundi(ts * 0.36))
+			var clamp_x := clampf(pos.x, minf(120.0, Screen.view.x * 0.35), Screen.view.x - minf(120.0, Screen.view.x * 0.35))
+			Look.draw_parchment_ribbon(self, Vector2(clamp_x, pos.y), txt, fsize, alpha, true, Screen.view.x - 24.0, pop_scale)
+		else:
+			var fsize := maxi(18, roundi(ts * 0.42))
+			var clamp_x := clampf(pos.x, minf(92.0, Screen.view.x * 0.28), Screen.view.x - minf(92.0, Screen.view.x * 0.28))
+			Look.draw_callout_text(self, Vector2(clamp_x, pos.y), txt, co.color as Color, fsize, alpha, true, pop_scale)
 
 	if is_victory_active():
-		var skip_f := Look.font_bold()
-		var skip_s := 14
 		var skip_txt := "Victory Bonus! Tap anywhere to finish"
-		var ssz := skip_f.get_string_size(skip_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, skip_s)
-		var spw := minf(br.size.x - 16.0, ssz.x + 28.0)
-		var srect := Rect2(br.get_center().x - spw * 0.5, br.end.y - 34.0, spw, 26.0)
-		Shapes.rrect(self, srect, Color(Look.BG, 0.90), 10.0)
-		Shapes.rrect_line(self, srect, Color(Look.HEARTH, 0.85), 10.0, 1.5)
-		var spt := Vector2(srect.position.x, srect.end.y - 7.5)
-		draw_string(skip_f, spt + Vector2(1.0, 1.0), skip_txt, HORIZONTAL_ALIGNMENT_CENTER, spw, skip_s, Color(Look.OUTLINE, 0.95))
-		draw_string(skip_f, spt, skip_txt, HORIZONTAL_ALIGNMENT_CENTER, spw, skip_s, Color(1.0, 0.96, 0.80, 0.98))
+		Look.draw_parchment_ribbon(self, Vector2(br.get_center().x, br.end.y - 21.0), skip_txt, 14, 0.98, false, br.size.x - 16.0, 1.0)
 
 
 func _draw_icon(id: String, rect: Rect2, tint := Color.WHITE) -> void:
@@ -2113,7 +2108,7 @@ func play_victory_finale(moves_left: int, reward: Dictionary) -> void:
 		reward = reward,
 	}
 	Sfx.play("win")
-	_callouts.append({text = "Level Complete!", pos = br.get_center(), color = Color("ffe680"), age = 0.0, duration = 0.95})
+	_callouts.append({text = "Level Complete!", pos = br.get_center(), color = Color("ffe680"), style = "ribbon", age = 0.0, duration = 0.95})
 	_spawn_confetti(br.get_center(), 24)
 	queue_redraw()
 
@@ -2213,7 +2208,7 @@ func _step_victory(delta: float) -> bool:
 				var bonus := int(rw.get("move_bonus", 0))
 				if bonus > 0:
 					Sfx.play("coin")
-					_callouts.append({text = "+%dc Bonus!" % bonus, pos = br.get_center(), color = Color("ffe680"), age = 0.0, duration = 0.85})
+					_callouts.append({text = "+%dc Bonus!" % bonus, pos = br.get_center(), color = Color("ffe680"), style = "ribbon", age = 0.0, duration = 0.85})
 					_spawn_confetti(br.get_center(), 20)
 				st.t = 0.0
 				st.phase = "done_wait"

@@ -517,7 +517,7 @@ func _gui_input(event: InputEvent) -> void:
 					_critter_pos[cid].hop_t = 0.65
 				if pres.ok:
 					var pet_msg := ("+%d +Booster Next!" % int(pres.coins)) if bool(pres.get("buff_granted", false)) else ("+%d" % int(pres.coins))
-					add_popup(cpos + Vector2(0, -hit_r * 0.7), pet_msg, Look.HEARTH)
+					add_popup(cpos + Vector2(0, -hit_r * 0.7), pet_msg, Color("ffd978"))
 					add_hearts(cpos + Vector2(0, -hit_r * 0.55), 3)
 					_spawn_flying_coins(cpos + Vector2(0, -hit_r * 0.3), 5)
 					Sfx.play("pet")
@@ -538,7 +538,7 @@ func trigger_tea_celebration() -> void:
 	var world_pt := br.position + Vector2(float(tea_pt[0]) * br.size.x, float(tea_pt[1]) * br.size.y)
 	var base_tea := float(data.burrow.get("economy", {}).get("tea_coins", 25))
 	var scaled_tea := int(round(base_tea * float(burrow.match3_perks().pet_tea_mult))) if burrow else int(base_tea)
-	add_popup(world_pt + Vector2(0, -40), "+%d Tea! +2 Moves Next" % scaled_tea, Look.SAGE)
+	add_popup(world_pt + Vector2(0, -40), "+%d Tea! +2 Moves Next" % scaled_tea, Color("ffd978"))
 	var critters := burrow.unlocked_critters(rid)
 	for i in critters.size():
 		var cid := critters[i]
@@ -560,7 +560,7 @@ func celebrate_decor(iid: String, item_name := "") -> void:
 	var slot: Dictionary = rinfo.get("slots", {}).get(iid, {})
 	var pt := br.position + Vector2(float(slot.get("x", 0.5)) * br.size.x, float(slot.get("y", 0.5)) * br.size.y)
 	add_hearts(pt + Vector2(0.0, -18.0), 4)
-	add_popup(pt + Vector2(0.0, -34.0), item_name if item_name != "" else "Placed!", Look.HEARTH)
+	add_popup(pt + Vector2(0.0, -34.0), item_name if item_name != "" else "Placed!", Color("ffd978"))
 
 
 func trigger_upkeep_celebration(coins_earned: int) -> void:
@@ -577,7 +577,7 @@ func trigger_upkeep_celebration(coins_earned: int) -> void:
 	_hovered_spot_idx = -1
 	_clean_shimmer_t = 1.65
 	var c := br.get_center()
-	add_popup(c + Vector2(0.0, -14.0), "Tidied! +%d" % coins_earned, Look.HEARTH)
+	add_popup(c + Vector2(0.0, -14.0), "Tidied! +%d" % coins_earned, Color("ffd978"))
 	add_hearts(c + Vector2(0.0, 10.0), 5)
 
 
@@ -589,7 +589,7 @@ func trigger_burrow_complete_celebration() -> void:
 		var pt := br.position + Vector2(lerpf(0.22, 0.78, float(i) / 5.0) * br.size.x, lerpf(0.28, 0.72, float(i % 2)) * br.size.y)
 		_spawn_sweep_fx(pt, "party")
 		add_hearts(pt, 2)
-	add_popup(br.get_center() + Vector2(0.0, -28.0), "12/12 Grand Burrow Complete!", Look.HEARTH)
+	add_popup(br.get_center() + Vector2(0.0, -28.0), "12/12 Grand Burrow Complete!", Color("ffd978"), true)
 
 
 func _upkeep_swept_array(rid: String, count: int) -> Array:
@@ -644,7 +644,7 @@ func _sweep_upkeep_spot(rid: String, idx: int, br: Rect2) -> void:
 		if not bool(s_done):
 			remaining += 1
 	if remaining > 0:
-		add_popup(pt + Vector2(0.0, -18.0), "%d left!" % remaining, Look.PLASTER)
+		add_popup(pt + Vector2(0.0, -18.0), "%d left!" % remaining, Color("faf0db"))
 		if _front_layer:
 			_front_layer.queue_redraw()
 		return
@@ -768,8 +768,8 @@ func _spawn_sweep_fx(pt: Vector2, kind: String) -> void:
 		})
 
 
-func add_popup(pos: Vector2, text: String, col := Look.HEARTH) -> void:
-	_popups.append({pos = pos, text = text, color = col, age = 0.0, duration = 1.1})
+func add_popup(pos: Vector2, text: String, col := Color("ffd978"), ribbon := false) -> void:
+	_popups.append({pos = pos, text = text, color = col, ribbon = ribbon, age = 0.0, duration = 1.1})
 	if _front_layer:
 		_front_layer.queue_redraw()
 
@@ -964,23 +964,23 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 	Shapes.rrect_line(ci, br.grow(2.5), Look.BARK, 11.5, 4.5)
 	Shapes.rrect_line(ci, br.grow(4.5), Look.OUTLINE, 12.0, 2.0)
 
-	var pop_font := Look.font_bold()
 	for pop in _popups:
 		var t := clampf(float(pop.age) / maxf(float(pop.duration), 0.01), 0.0, 1.0)
-		var pos: Vector2 = pop.pos + Vector2(0.0, -32.0 * t)
-		var alpha := 1.0 if t < 0.55 else clampf(1.0 - (t - 0.55) / 0.45, 0.0, 1.0)
-		var base_col: Color = pop.color
-		var col: Color = base_col.lerp(Look.INK, 0.35)
-		col.a = alpha
-		var shadow_col := Color(Look.OUTLINE, alpha * 0.90)
+		var pos: Vector2 = (pop.pos as Vector2) + Vector2(0.0, -32.0 * t)
+		var alpha := (minf(t * 8.0, 1.0)) * (1.0 if t < 0.55 else clampf(1.0 - (t - 0.55) / 0.45, 0.0, 1.0))
+		var pop_scale := 1.0
+		if t < 0.14:
+			pop_scale = lerpf(0.76, 1.07, smoothstep(0.0, 1.0, t / 0.14))
+		elif t < 0.26:
+			pop_scale = lerpf(1.07, 1.0, (t - 0.14) / 0.12)
 		var ptxt := str(pop.text)
-		var tsz := pop_font.get_string_size(ptxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18)
-		var pw := maxf(96.0, tsz.x + 16.0)
-		var pill := Rect2(pos.x - tsz.x * 0.5 - 12.0, pos.y - 18.0, tsz.x + 24.0, 26.0)
-		Shapes.rrect(ci, pill, Color(Look.BG, alpha * 0.84), 10.0)
-		Shapes.rrect_line(ci, pill, Color(Look.HEARTH, alpha * 0.65), 10.0, 1.5)
-		ci.draw_string(pop_font, pos + Vector2(-pw * 0.5 + 1.0, 1.0), ptxt, HORIZONTAL_ALIGNMENT_CENTER, pw, 18, shadow_col)
-		ci.draw_string(pop_font, pos + Vector2(-pw * 0.5, 0.0), ptxt, HORIZONTAL_ALIGNMENT_CENTER, pw, 18, col)
+		var margin_x := minf(110.0, br.size.x * 0.26)
+		var clamp_x := clampf(pos.x, br.position.x + margin_x, br.end.x - margin_x)
+		var draw_pos := Vector2(clamp_x, pos.y)
+		if bool(pop.get("ribbon", false)):
+			Look.draw_parchment_ribbon(ci, draw_pos, ptxt, 18, alpha, true, br.size.x - 24.0, pop_scale)
+		else:
+			Look.draw_callout_text(ci, draw_pos, ptxt, pop.color as Color, 19, alpha, true, pop_scale)
 
 
 func _draw_upkeep_spot(ci: CanvasItem, pt: Vector2, kind: String, br: Rect2, hovered: bool, idx: int) -> void:
