@@ -35,6 +35,9 @@ const FRAME_MARGIN_L := 0.152
 const FRAME_MARGIN_R := 0.152
 const FRAME_MARGIN_T := 0.154
 const FRAME_MARGIN_B := 0.154
+const MOTE_COUNT := 20
+const MOTE_HUES: Array[Color] = [Color("fff3c4"), Color("ffd97d"), Color("d9f09c")]
+const FLASH_STOPS: Array[float] = [0.0, 0.25, 0.55, 1.0]
 
 var sim: LevelSim
 var instant_mode := false
@@ -100,6 +103,11 @@ var _last_land_sfx_ms := 0
 var _sheen_timer := 1.8
 var _sheen_wave := -1.0
 var _victory_state: Dictionary = {}
+var _screen_flash_t := 0.0
+var _screen_flash_dur := 0.0
+var _screen_flash_col := Color("ffdc73")
+var _screen_flash_amp := 0.0
+var _board_motes: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -107,6 +115,7 @@ func _ready() -> void:
 	clip_contents = true
 	_rng.seed = 90421
 	_load_textures()
+	_init_board_motes()
 	relayout()
 
 
@@ -158,6 +167,11 @@ func bind_sim(p_sim: LevelSim) -> void:
 	_reset_idle()
 	_shake_t = 0.0
 	_hitstop_t = 0.0
+	_screen_flash_t = 0.0
+	_screen_flash_dur = 0.0
+	_screen_flash_amp = 0.0
+	if _board_motes.is_empty():
+		_init_board_motes()
 	_smoke_puffs.clear()
 	_shards.clear()
 	_tool_fx.clear()
@@ -278,6 +292,9 @@ func flush_pending() -> Dictionary:
 		_shockwave_rect.visible = false
 	_hitstop_t = 0.0
 	_shake_t = 0.0
+	_screen_flash_t = 0.0
+	_screen_flash_dur = 0.0
+	_screen_flash_amp = 0.0
 	_wobble_t = 0.0
 	_wobble_cell = Vector2i(-1, -1)
 	var flushed := _pending_res
@@ -327,6 +344,8 @@ func _process(delta: float) -> void:
 	if _step_booster_births(delta):
 		dirty = true
 	if _step_effects(delta):
+		dirty = true
+	if _step_board_motes(delta):
 		dirty = true
 
 	if sim and not sim.won and not sim.lost and not is_animating() and not _pressing:
@@ -688,6 +707,9 @@ func _step_effects(delta: float) -> bool:
 	var dirty := false
 	if _hitstop_t > 0.0:
 		_hitstop_t = maxf(_hitstop_t - delta, 0.0)
+		dirty = true
+	if _screen_flash_t > 0.0:
+		_screen_flash_t = maxf(0.0, _screen_flash_t - delta)
 		dirty = true
 	var view_bottom := Screen.view.y + 96.0
 
@@ -1412,6 +1434,7 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 
 	if stype == "combo":
 		var ck := str(step.get("combo_kind", ""))
+		_trigger_screen_flash(ck)
 		var org_c: Vector2i = step.get("origin", Vector2i(-1, -1))
 		var oc_c := br.position + Vector2((org_c.x + 0.5) * ts, (org_c.y + 0.5) * ts)
 		if org_c.x >= 0 and ck in ["line_line", "line_bomb"]:
@@ -1661,6 +1684,7 @@ func _shake_offset() -> Vector2:
 func _draw() -> void:
 	if not sim or not sim.board:
 		return
+	_draw_board_motes()
 	var br := Rect2(Look.board_rect.position + _shake_offset(), Look.board_rect.size)
 	var ts := Look.tile_size
 	var st := _active_state()
@@ -3057,6 +3081,8 @@ func _spawn_material_shards(step: Dictionary, br: Rect2, ts: float) -> void:
 func _draw_fx_additive(ci: CanvasItem) -> void:
 	if not sim or not sim.board:
 		return
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	_draw_screen_flash(ci)
 	var br := Rect2(Look.board_rect.position + _shake_offset(), Look.board_rect.size)
 	var ts := Look.tile_size
 	if _armed_supply != "" and not sim.board.has_holes():
@@ -3237,6 +3263,248 @@ func _draw_fx_additive(ci: CanvasItem) -> void:
 						var cen := br.position + Vector2((c + 0.5) * ts, (r + 0.5) * ts)
 						Shapes.glow(ci, cen, ts * (0.38 + 0.08 * wave), Color(Look.HEARTH, 0.22 + 0.16 * wave))
 						Shapes.ring(ci, cen, ts * 0.42, 1.6, Color(1.0, 0.95, 0.66, 0.25 + 0.25 * wave))
+
+
+func _init_board_motes() -> void:
+	_board_motes.clear()
+	var mrng := RandomNumberGenerator.new()
+	mrng.seed = 40723
+	for i in MOTE_COUNT:
+		var band := i % 2
+		var slot := int(i / 2)
+		var dir_x := 1.0 if ((i + band) % 2 == 0) else -1.0
+		var nx := clampf((float((slot * 3 + band) % 10) + mrng.randf_range(0.18, 0.82)) / 10.0, 0.08, 0.92)
+		var ny := clampf((float(slot) + mrng.randf_range(0.14, 0.86)) / 10.0, 0.06, 0.94)
+		_board_motes.append({
+			band = band,
+			nx = nx,
+			ny = ny,
+			vx = dir_x * mrng.randf_range(0.003, 0.009),
+			vy = -mrng.randf_range(0.014, 0.032),
+			sway_amp = mrng.randf_range(0.025, 0.055),
+			sway_freq = mrng.randf_range(0.55, 1.25),
+			sway_phase = mrng.randf_range(0.0, TAU),
+			twinkle_freq = mrng.randf_range(1.4, 2.8),
+			twinkle_phase = mrng.randf_range(0.0, TAU),
+			radius = mrng.randf_range(2.0, 4.5),
+			hue = MOTE_HUES[i % MOTE_HUES.size()],
+		})
+
+
+func _step_board_motes(delta: float) -> bool:
+	if _board_motes.is_empty():
+		return false
+	for m: Dictionary in _board_motes:
+		m.nx = fposmod(float(m.nx) + float(m.vx) * delta, 1.0)
+		m.ny = fposmod(float(m.ny) + float(m.vy) * delta, 1.0)
+	return true
+
+
+func _mote_stage_rect() -> Rect2:
+	var view_sz := Look.view_size if Look.view_size.x > 0.0 else Screen.view
+	var min_x := Look.match3_rail_left.end.x if Look.match3_rail_mode else 0.0
+	var max_x := Look.match3_rail_right.position.x if Look.match3_rail_mode else view_sz.x
+	var min_y := 0.0 if Look.match3_rail_mode else Look.match3_hud_rect.end.y
+	var max_y := view_sz.y if Look.match3_rail_mode else Look.match3_bottom_rect.position.y
+	return Rect2(min_x, min_y, maxf(max_x - min_x, 1.0), maxf(max_y - min_y, 1.0))
+
+
+func _mote_board_excl_rect() -> Rect2:
+	var br := Look.board_rect
+	var shaped := sim != null and sim.board != null and sim.board.has_holes()
+	if not shaped and _board_frame_tex != null and _can_fit_woven_frame(br):
+		var fw := br.size.x / (1.0 - FRAME_MARGIN_L - FRAME_MARGIN_R)
+		var fh := br.size.y / (1.0 - FRAME_MARGIN_T - FRAME_MARGIN_B)
+		return Rect2(br.position.x - fw * FRAME_MARGIN_L, br.position.y - fh * FRAME_MARGIN_T, fw, fh).grow(2.0)
+	return br.grow(11.5 if shaped else 10.0)
+
+
+func _mote_supply_excl_rect() -> Rect2:
+	if Look.match3_rail_mode:
+		return Rect2()
+	if not _supply_targets.is_empty():
+		var first := true
+		var min_p := Vector2.ZERO
+		var max_p := Vector2.ZERO
+		for pt_v: Variant in _supply_targets.values():
+			if pt_v is Vector2:
+				var pt: Vector2 = pt_v
+				if first:
+					min_p = pt
+					max_p = pt
+					first = false
+				else:
+					min_p = min_p.min(pt)
+					max_p = max_p.max(pt)
+		if not first:
+			if Look.is_portrait:
+				return Rect2(min_p.x - 48.0, min_p.y - 34.0, (max_p.x - min_p.x) + 96.0, (max_p.y - min_p.y) + 68.0)
+			return Rect2(min_p.x - 44.0, min_p.y - 64.0, (max_p.x - min_p.x) + 88.0, (max_p.y - min_p.y) + 104.0)
+	var view_sz := Look.view_size if Look.view_size.x > 0.0 else Screen.view
+	var br := Look.board_rect
+	if Look.is_portrait:
+		return Rect2((view_sz.x - 236.0) * 0.5, br.end.y + 2.0, 236.0, 68.0)
+	var frame_r := _mote_board_excl_rect().end.x
+	var tx := minf(frame_r + 12.0, view_sz.x - 104.0)
+	var ty := clampf(br.get_center().y - 122.0, Look.match3_hud_rect.end.y + 4.0, Look.match3_bottom_rect.position.y - 248.0)
+	return Rect2(tx, ty, 96.0, 244.0)
+
+
+func _compute_mote_draw_list() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if _board_motes.is_empty():
+		return out
+	var stage := _mote_stage_rect()
+	var board_excl := _mote_board_excl_rect()
+	var supply_excl := _mote_supply_excl_rect()
+	var scale_k := clampf(minf(stage.size.x, stage.size.y) / 460.0, 0.72, 1.05)
+	var zones: Array[Rect2] = []
+	if Look.is_portrait:
+		zones.append(Rect2(stage.position.x, stage.position.y, stage.size.x, maxf(0.0, board_excl.position.y - stage.position.y)))
+		zones.append(Rect2(stage.position.x, board_excl.end.y, stage.size.x, maxf(0.0, stage.end.y - board_excl.end.y)))
+	else:
+		zones.append(Rect2(stage.position.x, stage.position.y, maxf(0.0, board_excl.position.x - stage.position.x), stage.size.y))
+		zones.append(Rect2(board_excl.end.x, stage.position.y, maxf(0.0, stage.end.x - board_excl.end.x), stage.size.y))
+
+	for m: Dictionary in _board_motes:
+		var z: Rect2 = zones[int(m.band) % 2]
+		var pad := clampf(minf(z.size.x, z.size.y) * 0.14, 6.0, 14.0)
+		var inner := z.grow(-pad)
+		if inner.size.x < 8.0 or inner.size.y < 8.0:
+			continue
+		var nx := float(m.nx)
+		var ny := float(m.ny)
+		var sway_px := sin(_pulse_t * float(m.sway_freq) + float(m.sway_phase)) * minf(float(m.sway_amp) * z.size.x, inner.size.x * 0.22)
+		var px := clampf(inner.position.x + nx * inner.size.x + sway_px, inner.position.x, inner.end.x)
+		var py := inner.position.y + ny * inner.size.y
+		var pos := Vector2(px, py)
+		var r := float(m.radius) * scale_k
+		if board_excl.grow(r * 1.4).has_point(pos) or Look.board_rect.grow(10.0 + r * 1.2).has_point(pos):
+			continue
+		if supply_excl.size.x > 0.0 and supply_excl.grow(r * 1.8).has_point(pos):
+			continue
+		var fade_x := smoothstep(0.0, 0.08, nx) * smoothstep(1.0, 0.92, nx)
+		var fade_y := smoothstep(0.0, 0.09, ny) * smoothstep(1.0, 0.91, ny)
+		var tw := 0.5 + 0.5 * sin(_pulse_t * float(m.twinkle_freq) + float(m.twinkle_phase))
+		var alpha := lerpf(0.28, 0.78, tw) * fade_x * fade_y
+		if alpha <= 0.02:
+			continue
+		out.append({pos = pos, r = r, hue = m.hue, alpha = alpha})
+	return out
+
+
+func _draw_board_motes() -> void:
+	for item: Dictionary in _compute_mote_draw_list():
+		var pos: Vector2 = item.pos
+		var r := float(item.r)
+		var hue: Color = item.hue
+		var alpha := float(item.alpha)
+		Shapes.glow(self, pos, r * 3.1, Color(hue, alpha * 0.30))
+		Shapes.disc(self, pos, r * 0.68, Color(hue, alpha * 0.58))
+		Shapes.disc(self, pos, maxf(1.0, r * 0.34), Color(Color("fffbe8"), alpha * 0.88))
+
+
+func _trigger_screen_flash(combo_kind: String) -> void:
+	if instant_mode:
+		return
+	var col := Color.WHITE
+	var dur := 0.0
+	var amp := 0.0
+	match combo_kind:
+		"acorn_acorn":
+			col = Color("ffdc73")
+			dur = 0.42
+			amp = 0.42
+		"bomb_bomb":
+			col = Color("ff8c3a")
+			dur = 0.34
+			amp = 0.34
+		"line_bomb":
+			col = Color("ffb44a")
+			dur = 0.30
+			amp = 0.28
+		"acorn_special":
+			col = Color("ffd966")
+			dur = 0.28
+			amp = 0.22
+		_:
+			return
+	_screen_flash_col = col
+	_screen_flash_dur = dur
+	_screen_flash_t = dur
+	_screen_flash_amp = amp
+
+
+func _draw_flash_trapezoid(ci: CanvasItem, o_a: Vector2, o_b: Vector2, i_a: Vector2, i_b: Vector2, col: Color, edge_alpha: float) -> void:
+	for k in FLASH_STOPS.size() - 1:
+		var s0 := FLASH_STOPS[k]
+		var s1 := FLASH_STOPS[k + 1]
+		var w0 := pow(maxf(1.0 - s0, 0.0), 2.2)
+		var w1 := pow(maxf(1.0 - s1, 0.0), 2.2)
+		var c0 := Color(col, edge_alpha * w0)
+		var c1 := Color(col, edge_alpha * w1)
+		var p0 := o_a.lerp(i_a, s0)
+		var p1 := o_b.lerp(i_b, s0)
+		var p2 := o_b.lerp(i_b, s1)
+		var p3 := o_a.lerp(i_a, s1)
+		Shapes.poly_colors(ci, PackedVector2Array([p0, p1, p2, p3]), PackedColorArray([c0, c0, c1, c1]))
+
+
+func _draw_screen_flash(ci: CanvasItem) -> void:
+	if _screen_flash_t <= 0.0 or _screen_flash_dur <= 0.0 or _screen_flash_amp <= 0.0:
+		return
+	var u := 1.0 - clampf(_screen_flash_t / maxf(_screen_flash_dur, 0.001), 0.0, 1.0)
+	var env := smoothstep(0.0, 0.18, u) * pow(1.0 - u, 1.5)
+	var alpha := clampf(_screen_flash_amp * env, 0.0, 0.85)
+	if alpha <= 0.002:
+		return
+	var sr := _mote_stage_rect()
+	var br := Look.board_rect
+	var d_l := 0.0
+	var d_r := 0.0
+	var d_t := 0.0
+	var d_b := 0.0
+	if Look.match3_rail_mode:
+		d_l = clampf((br.position.x - sr.position.x) * 0.82, 14.0, 56.0)
+		d_r = clampf((sr.end.x - br.end.x) * 0.82, 14.0, 56.0)
+		d_t = clampf((br.position.y - sr.position.y) * 0.85, 10.0, 18.0)
+		d_b = clampf((sr.end.y - br.end.y) * 0.85, 10.0, 18.0)
+	elif Look.is_portrait:
+		d_l = clampf((br.position.x - sr.position.x) * 0.85, 10.0, 16.0)
+		d_r = clampf((sr.end.x - br.end.x) * 0.85, 10.0, 16.0)
+		d_t = clampf((br.position.y - sr.position.y) * 0.35, 16.0, minf((br.position.y - sr.position.y) * 0.42, 54.0))
+		d_b = clampf((sr.end.y - br.end.y) * 0.35, 16.0, minf((sr.end.y - br.end.y) * 0.42, 54.0))
+	else:
+		d_l = clampf((br.position.x - sr.position.x) * 0.32, 48.0, 110.0)
+		d_r = clampf((sr.end.x - br.end.x) * 0.32, 48.0, 110.0)
+		d_t = clampf((br.position.y - sr.position.y) * 0.56, 20.0, 44.0)
+		d_b = clampf((sr.end.y - br.end.y) * 0.56, 20.0, 44.0)
+
+	var h_cap := minf(1.0, maxf(sr.size.x - 4.0, 0.0) / maxf(d_l + d_r, 1.0))
+	var v_cap := minf(1.0, maxf(sr.size.y - 4.0, 0.0) / maxf(d_t + d_b, 1.0))
+	d_l *= h_cap
+	d_r *= h_cap
+	d_t *= v_cap
+	d_b *= v_cap
+
+	var x0 := sr.position.x
+	var x1 := sr.end.x
+	var y0 := sr.position.y
+	var y1 := sr.end.y
+	var o_tl := Vector2(x0, y0)
+	var o_tr := Vector2(x1, y0)
+	var o_br := Vector2(x1, y1)
+	var o_bl := Vector2(x0, y1)
+	var i_tl := Vector2(x0 + d_l, y0 + d_t)
+	var i_tr := Vector2(x1 - d_r, y0 + d_t)
+	var i_br := Vector2(x1 - d_r, y1 - d_b)
+	var i_bl := Vector2(x0 + d_l, y1 - d_b)
+
+	var edge_alpha := minf(alpha * 1.35, 0.78)
+	_draw_flash_trapezoid(ci, o_tl, o_tr, i_tl, i_tr, _screen_flash_col, edge_alpha)
+	_draw_flash_trapezoid(ci, o_tr, o_br, i_tr, i_br, _screen_flash_col, edge_alpha)
+	_draw_flash_trapezoid(ci, o_br, o_bl, i_br, i_bl, _screen_flash_col, edge_alpha)
+	_draw_flash_trapezoid(ci, o_bl, o_tl, i_bl, i_tl, _screen_flash_col, edge_alpha)
 
 
 func _wants_goal_fly(gkey: String) -> bool:

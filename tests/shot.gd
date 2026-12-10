@@ -65,6 +65,9 @@ func _run() -> void:
 	elif args.size() > 1 and args[1] == "hud_vfx":
 		await _run_hud_vfx_capture()
 		return
+	elif args.size() > 1 and args[1] == "atmosphere":
+		await _run_atmosphere_capture()
+		return
 
 	# Grant coins and furnish Oak Root Kitchen with starter pieces so the room looks lived-in.
 	main.burrow.coins = 500
@@ -1154,6 +1157,291 @@ func _run_hud_vfx_capture() -> void:
 		await _shot("portrait_burrow_star_burst")
 		bh.set_process(true)
 		print("HUD_VFX_PORTRAIT_OK")
+
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
+	get_tree().quit()
+
+
+func _fail_atmo(msg: String) -> void:
+	printerr("ATMO_RUNTIME_FAIL: %s" % msg)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
+	get_tree().quit(1)
+
+
+func _snapshot_motes(mv: Node) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	for m: Dictionary in mv._board_motes:
+		out.append(Vector2(float(m.nx), float(m.ny)))
+	return out
+
+
+func _verify_motes_advance_and_bounds(mv: Node, mh: Match3Hud, ticks: int, tag: String) -> bool:
+	if mv._board_motes.size() != 20:
+		_fail_atmo("%s expected 20 motes, got %d" % [tag, mv._board_motes.size()])
+		return false
+	var before := _snapshot_motes(mv)
+	_step_view(mv, ticks)
+	var after := _snapshot_motes(mv)
+	var moved := 0
+	for i in after.size():
+		var p: Vector2 = after[i]
+		if p.x < 0.0 or p.x >= 1.0 or p.y < 0.0 or p.y >= 1.0:
+			_fail_atmo("%s mote %d escaped [0, 1): %s" % [tag, i, p])
+			return false
+		if not p.is_equal_approx(before[i]):
+			moved += 1
+	if moved < 16:
+		_fail_atmo("%s motes did not advance smoothly (%d/%d moved)" % [tag, moved, after.size()])
+		return false
+
+	var draw_list: Array = mv._compute_mote_draw_list()
+	if draw_list.is_empty():
+		_fail_atmo("%s produced zero visible margin motes" % tag)
+		return false
+	var stage_r: Rect2 = mv._mote_stage_rect()
+	var board_excl: Rect2 = Look.board_rect.grow(10.0)
+	var frame_excl: Rect2 = mv._mote_board_excl_rect()
+	var supply_excl: Rect2 = mv._mote_supply_excl_rect()
+	var hud_blocks: Array[Rect2] = []
+	for ctrl in [
+		mh._top_panel, mh._bottom_panel, mh._left_rail_panel, mh._right_rail_panel,
+		mh._supply_panel, mh._back_btn, mh._guide_btn, mh._settings_btn,
+		mh._moves_plaque, mh._goal_plaque,
+	]:
+		if ctrl and ctrl.is_visible_in_tree():
+			hud_blocks.append(ctrl.get_global_rect())
+	for btn: Variant in mh._supply_btns.values():
+		if btn is Control and (btn as Control).is_visible_in_tree():
+			hud_blocks.append((btn as Control).get_global_rect())
+
+	for item: Dictionary in draw_list:
+		var pos: Vector2 = item.pos
+		var r := float(item.r)
+		var m_rect := Rect2(pos - Vector2(r, r), Vector2(r * 2.0, r * 2.0))
+		if not stage_r.encloses(m_rect):
+			_fail_atmo("%s mote %s spilled outside safe stage %s" % [tag, m_rect, stage_r])
+			return false
+		if m_rect.intersects(board_excl) or m_rect.intersects(frame_excl):
+			_fail_atmo("%s mote %s overlapped board/frame excl (%s / %s)" % [tag, m_rect, board_excl, frame_excl])
+			return false
+		if supply_excl.size.x > 0.0 and m_rect.intersects(supply_excl):
+			_fail_atmo("%s mote %s overlapped _mote_supply_excl_rect %s" % [tag, m_rect, supply_excl])
+			return false
+		for hb in hud_blocks:
+			if m_rect.intersects(hb):
+				_fail_atmo("%s mote %s overlapped HUD control %s" % [tag, m_rect, hb])
+				return false
+	return true
+
+
+func _grab_img() -> Image:
+	for i in 3:
+		await get_tree().process_frame
+	return get_tree().root.get_texture().get_image()
+
+
+func _sample_logical(img: Image, pt_view: Vector2) -> Color:
+	var vsz := Look.view_size if Look.view_size.x > 0.0 else Screen.view
+	var sx := float(img.get_width()) / maxf(vsz.x, 1.0)
+	var sy := float(img.get_height()) / maxf(vsz.y, 1.0)
+	var cx := clampi(roundi(pt_view.x * sx), 1, maxi(1, img.get_width() - 2))
+	var cy := clampi(roundi(pt_view.y * sy), 1, maxi(1, img.get_height() - 2))
+	var sum := Color(0, 0, 0, 0)
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			sum += img.get_pixel(cx + dx, cy + dy)
+	return sum / 9.0
+
+
+func _trigger_combo_to_peak(mv: Node, sp_a: String, sp_b: String, peak_ticks: int, expected_dur: float, expected_col: Color, tag: String) -> bool:
+	var b: MatchBoard = main.level_sim.board
+	b.set_special(Vector2i(2, 3), sp_a)
+	b.set_special(Vector2i(3, 3), sp_b)
+	mv._try_swap(Vector2i(2, 3), Vector2i(3, 3), 0.0)
+	for _t in 60:
+		_step_view(mv, 1)
+		if mv._screen_flash_t > 0.0:
+			break
+	if mv._screen_flash_t <= 0.0 or not is_equal_approx(mv._screen_flash_dur, expected_dur) \
+			or not (mv._screen_flash_col as Color).is_equal_approx(expected_col):
+		_fail_atmo("%s flash mismatch (t=%.3f, dur=%.3f vs %.3f, col=%s vs %s)" % [
+			tag, mv._screen_flash_t, mv._screen_flash_dur, expected_dur, mv._screen_flash_col, expected_col
+		])
+		return false
+	_step_view(mv, peak_ticks)
+	if mv._screen_flash_t <= 0.0:
+		_fail_atmo("%s screen flash expired before peak capture" % tag)
+		return false
+	return true
+
+
+func _run_atmosphere_capture() -> void:
+	if Look.match3_rail_mode:
+		var mv := await _prepare_supply_level(1)
+		if not _verify_motes_advance_and_bounds(mv, main.match3_hud, 45, "rail"):
+			return
+		await _shot("rail_atmo_motes")
+
+		mv = await _prepare_rockets_board(1)
+		var r_idle := await _grab_img()
+		if not _trigger_combo_to_peak(mv, MatchBoard.SPECIAL_BOMB, MatchBoard.SPECIAL_BOMB, 4, 0.34, Color("ff8c3a"), "rail bomb_bomb"):
+			return
+		await _shot("rail_atmo_flash")
+		var r_flash := await _grab_img()
+		var sr_r: Rect2 = mv._mote_stage_rect()
+		var r_gap_l_i := _sample_logical(r_idle, Vector2(sr_r.position.x + 6.0, sr_r.get_center().y))
+		var r_gap_l_f := _sample_logical(r_flash, Vector2(sr_r.position.x + 6.0, sr_r.get_center().y))
+		var r_gap_r_i := _sample_logical(r_idle, Vector2(sr_r.end.x - 6.0, sr_r.get_center().y))
+		var r_gap_r_f := _sample_logical(r_flash, Vector2(sr_r.end.x - 6.0, sr_r.get_center().y))
+		if (r_gap_l_f.r - r_gap_l_i.r) <= 0.05 or (r_gap_r_f.r - r_gap_r_i.r) <= 0.05:
+			_fail_atmo("rail margin gap did not warm during bomb_bomb flash (dL=%.3f dR=%.3f)" % [
+				r_gap_l_f.r - r_gap_l_i.r, r_gap_r_f.r - r_gap_r_i.r
+			])
+			return
+		for out_pt in [
+			Vector2(4.0, sr_r.get_center().y),
+			Vector2(sr_r.position.x * 0.5, sr_r.get_center().y),
+			Vector2((sr_r.end.x + Look.view_size.x) * 0.5, sr_r.get_center().y),
+			Vector2(Look.view_size.x - 4.0, sr_r.get_center().y),
+		]:
+			var oi := _sample_logical(r_idle, out_pt)
+			var of := _sample_logical(r_flash, out_pt)
+			if absf(of.r - oi.r) > 0.02 or absf(of.g - oi.g) > 0.02:
+				_fail_atmo("rail flash spilled outside playable sr at %s (dr=%.3f dg=%.3f)" % [out_pt, of.r - oi.r, of.g - oi.g])
+				return
+		var r_tile_base := Look.board_rect.position + Vector2(6.12 * Look.tile_size, 0.12 * Look.tile_size)
+		var r_ti := _sample_logical(r_idle, r_tile_base)
+		var r_tf := _sample_logical(r_flash, r_tile_base + mv._shake_offset())
+		if absf(r_tf.r - r_ti.r) > 0.04 or absf(r_tf.g - r_ti.g) > 0.04:
+			_fail_atmo("rail bomb_bomb flash washed untouched corner tile (dr=%.3f dg=%.3f)" % [r_tf.r - r_ti.r, r_tf.g - r_ti.g])
+			return
+		print("ATMO_RAIL_OK")
+	elif not Look.is_portrait:
+		var mv := await _prepare_supply_level(1)
+		if not _verify_motes_advance_and_bounds(mv, main.match3_hud, 45, "desktop"):
+			return
+		await _shot("atmo_01_motes_idle")
+
+		mv = await _prepare_rockets_board(1)
+		var d_idle := await _grab_img()
+		if not _trigger_combo_to_peak(mv, MatchBoard.SPECIAL_BOMB, MatchBoard.SPECIAL_BOMB, 4, 0.34, Color("ff8c3a"), "desktop bomb_bomb"):
+			return
+		await _shot("atmo_02_bomb_bomb_flash")
+		var d_bomb := await _grab_img()
+		var sr_d: Rect2 = mv._mote_stage_rect()
+		var d_edge_i := _sample_logical(d_idle, Vector2(sr_d.position.x + 8.0, sr_d.get_center().y))
+		var d_edge_b := _sample_logical(d_bomb, Vector2(sr_d.position.x + 8.0, sr_d.get_center().y))
+		if (d_edge_b.r - d_edge_i.r) <= 0.06 or d_edge_b.r <= d_edge_b.b:
+			_fail_atmo("desktop bomb_bomb did not warm outer edge pixel (dr=%.3f)" % [d_edge_b.r - d_edge_i.r])
+			return
+		var d_tile_base := Look.board_rect.position + Vector2(6.12 * Look.tile_size, 0.12 * Look.tile_size)
+		var d_ti := _sample_logical(d_idle, d_tile_base)
+		var d_tb := _sample_logical(d_bomb, d_tile_base + mv._shake_offset())
+		if absf(d_tb.r - d_ti.r) > 0.04 or absf(d_tb.g - d_ti.g) > 0.04:
+			_fail_atmo("desktop bomb_bomb flash washed untouched corner tile (dr=%.3f dg=%.3f)" % [d_tb.r - d_ti.r, d_tb.g - d_ti.g])
+			return
+		_step_view(mv, 22)
+		if mv._screen_flash_t != 0.0:
+			_fail_atmo("desktop bomb_bomb flash did not decay to 0.0 (got %.3f)" % mv._screen_flash_t)
+			return
+
+		mv = await _prepare_rockets_board(1)
+		if not _trigger_combo_to_peak(mv, MatchBoard.SPECIAL_ACORN, MatchBoard.SPECIAL_ACORN, 5, 0.42, Color("ffdc73"), "desktop acorn_acorn"):
+			return
+		await _shot("atmo_03_acorn_acorn_flash")
+		var d_acorn := await _grab_img()
+		var d_edge_a := _sample_logical(d_acorn, Vector2(sr_d.end.x - 8.0, sr_d.get_center().y))
+		var d_edge_ri := _sample_logical(d_idle, Vector2(sr_d.end.x - 8.0, sr_d.get_center().y))
+		if (d_edge_a.r - d_edge_ri.r) <= 0.08 or (d_edge_a.g - d_edge_ri.g) <= 0.06:
+			_fail_atmo("desktop acorn_acorn did not warm outer right edge pixel (dr=%.3f dg=%.3f)" % [
+				d_edge_a.r - d_edge_ri.r, d_edge_a.g - d_edge_ri.g
+			])
+			return
+		_step_view(mv, 28)
+		if mv._screen_flash_t != 0.0:
+			_fail_atmo("desktop acorn_acorn flash did not decay to 0.0 (got %.3f)" % mv._screen_flash_t)
+			return
+
+		# Verify line_bomb (dur = 0.30, amber-gold) and decay back to 0.0.
+		mv = await _prepare_rockets_board(1)
+		if not _trigger_combo_to_peak(mv, MatchBoard.SPECIAL_LINE_H, MatchBoard.SPECIAL_BOMB, 3, 0.30, Color("ffb44a"), "desktop line_bomb"):
+			return
+		_step_view(mv, 20)
+		if mv._screen_flash_t != 0.0:
+			_fail_atmo("desktop line_bomb flash did not decay to 0.0 (got %.3f)" % mv._screen_flash_t)
+			return
+
+		# Verify flush_pending() clears _screen_flash_t == 0.0.
+		mv = await _prepare_rockets_board(1)
+		if not _trigger_combo_to_peak(mv, MatchBoard.SPECIAL_BOMB, MatchBoard.SPECIAL_BOMB, 2, 0.34, Color("ff8c3a"), "desktop flush"):
+			return
+		mv.flush_pending()
+		if mv._screen_flash_t != 0.0:
+			_fail_atmo("flush_pending() did not reset _screen_flash_t == 0.0 (got %.3f)" % mv._screen_flash_t)
+			return
+
+		# Verify acorn_special fires screen flash when orbs erupt in _start_acorn_stage, decays to 0.0, and bind_sim() resets it.
+		mv = await _prepare_rockets_board(1)
+		var ba: MatchBoard = main.level_sim.board
+		for tp in [Vector2i(1, 1), Vector2i(5, 1), Vector2i(0, 4), Vector2i(6, 5)]:
+			ba.set_tile(tp, "honeycomb")
+		ba.set_tile(Vector2i(2, 3), "honeycomb")
+		if not _trigger_combo_to_peak(mv, MatchBoard.SPECIAL_LINE_H, MatchBoard.SPECIAL_ACORN, 2, 0.28, Color("ffd966"), "desktop acorn_special"):
+			return
+		_step_view(mv, 20)
+		if mv._screen_flash_t != 0.0:
+			_fail_atmo("desktop acorn_special flash did not decay to 0.0 (got %.3f)" % mv._screen_flash_t)
+			return
+		mv._trigger_screen_flash("acorn_special")
+		mv.bind_sim(main.level_sim)
+		if mv._screen_flash_t != 0.0:
+			_fail_atmo("bind_sim() did not reset _screen_flash_t == 0.0 (got %.3f)" % mv._screen_flash_t)
+			return
+
+		# Verify instant_mode suppresses _trigger_screen_flash.
+		mv.instant_mode = true
+		mv._trigger_screen_flash("acorn_acorn")
+		if mv._screen_flash_t != 0.0:
+			_fail_atmo("instant_mode did not suppress _trigger_screen_flash (got %.3f)" % mv._screen_flash_t)
+			return
+		mv.instant_mode = false
+
+		print("ATMO_RUNTIME_OK")
+	else:
+		var mv := await _prepare_rockets_board(1)
+		if not _verify_motes_advance_and_bounds(mv, main.match3_hud, 35, "portrait"):
+			return
+		var p_idle := await _grab_img()
+		if not _trigger_combo_to_peak(mv, MatchBoard.SPECIAL_BOMB, MatchBoard.SPECIAL_BOMB, 4, 0.34, Color("ff8c3a"), "portrait bomb_bomb"):
+			return
+		await _shot("portrait_atmo_flash")
+		var p_flash := await _grab_img()
+		var sr_p: Rect2 = mv._mote_stage_rect()
+		var p_top_i := _sample_logical(p_idle, Vector2(sr_p.get_center().x, sr_p.position.y + 8.0))
+		var p_top_f := _sample_logical(p_flash, Vector2(sr_p.get_center().x, sr_p.position.y + 8.0))
+		var p_bot_i := _sample_logical(p_idle, Vector2(sr_p.get_center().x, sr_p.end.y - 8.0))
+		var p_bot_f := _sample_logical(p_flash, Vector2(sr_p.get_center().x, sr_p.end.y - 8.0))
+		if (p_top_f.r - p_top_i.r) <= 0.06 or (p_bot_f.r - p_bot_i.r) <= 0.06:
+			_fail_atmo("portrait top/bottom margins did not warm during bomb_bomb flash (dTop=%.3f dBot=%.3f)" % [
+				p_top_f.r - p_top_i.r, p_bot_f.r - p_bot_i.r
+			])
+			return
+		var mh_p: Match3Hud = main.match3_hud
+		var sup_pt: Vector2 = mh_p._supply_panel.get_global_rect().position + Vector2(10.0, 10.0)
+		var p_sup_i := _sample_logical(p_idle, sup_pt)
+		var p_sup_f := _sample_logical(p_flash, sup_pt)
+		if absf(p_sup_f.r - p_sup_i.r) > 0.03:
+			_fail_atmo("portrait flash affected Tools panel border (dr=%.3f)" % [p_sup_f.r - p_sup_i.r])
+			return
+		var p_tile_base := Look.board_rect.position + Vector2(6.12 * Look.tile_size, 0.12 * Look.tile_size)
+		var p_ti := _sample_logical(p_idle, p_tile_base)
+		var p_tf := _sample_logical(p_flash, p_tile_base + mv._shake_offset())
+		if absf(p_tf.r - p_ti.r) > 0.04 or absf(p_tf.g - p_ti.g) > 0.04:
+			_fail_atmo("portrait bomb_bomb flash washed untouched corner tile (dr=%.3f dg=%.3f)" % [p_tf.r - p_ti.r, p_tf.g - p_ti.g])
+			return
+		print("ATMO_PORTRAIT_OK")
 
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))

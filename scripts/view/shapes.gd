@@ -125,7 +125,7 @@ static func poly(ci: CanvasItem, pts: PackedVector2Array, color: Color) -> void:
 ## A filled polygon with a color at each point, convex (fanned from its first point).
 static func poly_colors(ci: CanvasItem, pts: PackedVector2Array, colors: PackedColorArray) -> void:
 	var n := pts.size()
-	if n < 3:
+	if n < 3 or colors.size() < n:
 		return
 	_pts[0] = pts[0]
 	_cols[0] = colors[0]

@@ -9,6 +9,29 @@ var _passed := 0
 var _failed := 0
 
 
+class _PolyColorsProbe extends Control:
+	var drew := false
+	var ran_valid := false
+	var guarded_short := false
+
+	func _draw() -> void:
+		drew = true
+		var tri_pts := PackedVector2Array([Vector2.ZERO, Vector2(12, 0), Vector2(6, 10)])
+		var tri_cols := PackedColorArray([Color.RED, Color.GREEN, Color.BLUE])
+		Shapes.poly_colors(self, tri_pts, tri_cols)
+		var tri_ok := Shapes._pts[0] == tri_pts[0] and Shapes._cols[0] == Color.RED and Shapes._cols[2] == Color.BLUE
+
+		var quad_pts := PackedVector2Array([Vector2.ZERO, Vector2(16, 0), Vector2(16, 16), Vector2(0, 16)])
+		var quad_cols := PackedColorArray([Color.WHITE, Color.YELLOW, Color.CYAN, Color.ORANGE])
+		Shapes.poly_colors(self, quad_pts, quad_cols)
+		ran_valid = tri_ok and Shapes._pts[2] == quad_pts[2] and Shapes._cols[3] == Color.ORANGE
+
+		Shapes._cols[0] = Color.MAGENTA
+		Shapes.poly_colors(self, quad_pts, PackedColorArray([Color.BLACK, Color.WHITE]))
+		Shapes.poly_colors(self, PackedVector2Array([Vector2.ZERO, Vector2.ONE]), PackedColorArray([Color.BLACK, Color.WHITE]))
+		guarded_short = (Shapes._cols[0] == Color.MAGENTA)
+
+
 func _init() -> void:
 	_drawing()
 	_packed_audio()
@@ -23,6 +46,21 @@ func _init() -> void:
 	_ui_flow_and_state()
 	_burrow_perks_supplies_and_vfx()
 	_shaped_boards()
+	_run_async_checks.call_deferred()
+
+
+func _run_async_checks() -> void:
+	var probe := _PolyColorsProbe.new()
+	Shapes._cols[0] = Color.MAGENTA
+	Shapes.poly_colors(probe, PackedVector2Array([Vector2.ZERO, Vector2(10, 0), Vector2(10, 10)]), PackedColorArray([Color.CYAN]))
+	check(Shapes._cols[0] == Color.MAGENTA, "Shapes.poly_colors returns early when colors.size() < pts.size()")
+	root.add_child(probe)
+	probe.queue_redraw()
+	for _i in 3:
+		await process_frame
+	check(probe.drew and probe.ran_valid and probe.guarded_short,
+		"Shapes.poly_colors handles valid 3/4-point polygons and guards undersized arrays during _draw()")
+	probe.free()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -1623,6 +1661,31 @@ func _burrow_perks_supplies_and_vfx() -> void:
 		and m3v_src.contains("func _start_acorn_stage(") and m3v_src.contains("func _beam_safe_bounds(") \
 		and m3v_src.contains("if kind != \"\" or sp != \"\":"),
 		"Match3View includes twin directional rocket sprites, 3-lane formation, safe bounds, and staged acorn_stage combos")
+	var flush_idx := m3v_src.find("func flush_pending()")
+	var flush_end := m3v_src.find("\nfunc ", flush_idx + 1)
+	var flush_body := m3v_src.substr(flush_idx, flush_end - flush_idx) if flush_idx >= 0 and flush_end > flush_idx else ""
+	var bind_idx := m3v_src.find("func bind_sim(")
+	var bind_end := m3v_src.find("\nfunc ", bind_idx + 1)
+	var bind_body := m3v_src.substr(bind_idx, bind_end - bind_idx) if bind_idx >= 0 and bind_end > bind_idx else ""
+	var flash_idx := m3v_src.find("func _draw_screen_flash(")
+	var flash_end := m3v_src.find("\nfunc ", flash_idx + 1)
+	var flash_body := m3v_src.substr(flash_idx, flash_end - flash_idx) if flash_idx >= 0 and flash_end > flash_idx else ""
+	check(m3v_src.contains("var _screen_flash_t") and m3v_src.contains("var _screen_flash_dur") \
+		and m3v_src.contains("var _screen_flash_col") and m3v_src.contains("var _screen_flash_amp") \
+		and m3v_src.contains("const FLASH_STOPS: Array[float] = [0.0, 0.25, 0.55, 1.0]") \
+		and m3v_src.contains("func _trigger_screen_flash(") and m3v_src.contains("func _draw_flash_trapezoid(") \
+		and m3v_src.contains("func _draw_screen_flash(") and m3v_src.contains("smoothstep(0.0, 0.18, u)") \
+		and m3v_src.contains("pow(1.0 - u, 1.5)") and m3v_src.contains("ci.draw_set_transform(Vector2.ZERO") \
+		and flash_body.contains("_draw_flash_trapezoid(") and not flash_body.contains("glow_ellipse") \
+		and flush_body.contains("_screen_flash_t = 0.0") and bind_body.contains("_screen_flash_t = 0.0"),
+		"Match3View implements mitered trapezoid combo screen flash and clears _screen_flash_t in bind_sim and flush_pending")
+	var shapes_src := FileAccess.get_file_as_string("res://scripts/view/shapes.gd")
+	check(shapes_src.contains("if n < 3 or colors.size() < n:"),
+		"Shapes.poly_colors guards against undersized color arrays")
+	check(m3v_src.contains("func _init_board_motes(") and m3v_src.contains("func _draw_board_motes(") \
+		and m3v_src.contains("func _mote_stage_rect(") and m3v_src.contains("fposmod(") \
+		and m3v_src.contains("MOTE_COUNT := 20"),
+		"Match3View seeds 20 deterministic woodland motes, wraps via fposmod, and draws inside safe margin stage")
 	var bv_src := FileAccess.get_file_as_string("res://scripts/view/burrow_view.gd")
 	check(bv_src.contains("_broom_arcs") and bv_src.contains("_flying_coins") and bv_src.contains("func animate_decor_drop("),
 		"BurrowView includes broom sweep arcs, flying coins, and furniture drop polish")
