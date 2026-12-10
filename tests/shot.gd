@@ -62,6 +62,9 @@ func _run() -> void:
 	elif args.size() > 1 and args[1] == "rockets":
 		await _run_rockets_capture()
 		return
+	elif args.size() > 1 and args[1] == "hud_vfx":
+		await _run_hud_vfx_capture()
+		return
 
 	# Grant coins and furnish Oak Root Kitchen with starter pieces so the room looks lived-in.
 	main.burrow.coins = 500
@@ -671,6 +674,486 @@ func _run_rockets_capture() -> void:
 				return
 		await _shot("portrait_acorn_armed")
 		print("ROCKETS_PORTRAIT_OK")
+
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
+	get_tree().quit()
+
+
+func _fail_hud_vfx(msg: String) -> void:
+	printerr("HUD_VFX_RUNTIME_FAIL: %s" % msg)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
+	get_tree().quit(1)
+
+
+func _step_hud(hud: Control, ticks: int) -> void:
+	for _i in ticks:
+		hud._process(1.0 / 60.0)
+	if hud.get("_fx_overlay"):
+		(hud.get("_fx_overlay") as CanvasItem).queue_redraw()
+
+
+func _has_done_label(node: Node) -> bool:
+	if not node:
+		return false
+	if node is Label and (node as Label).text.strip_edges() == "Done":
+		return true
+	for ch in node.get_children():
+		if _has_done_label(ch):
+			return true
+	return false
+
+
+func _run_hud_vfx_capture() -> void:
+	if Look.match3_rail_mode or Look.burrow_rail_mode:
+		await _prepare_supply_level(1)
+		var mh: Match3Hud = main.match3_hud
+		mh.set_process(false)
+		main.level_sim.moves_left = 6
+		mh.refresh()
+		main.level_sim.moves_left = 5
+		main.level_sim.progress.cleared_by_kind["acorn"] = 14
+		mh.set_live_status(5, main.level_sim.goal_status())
+		await get_tree().process_frame
+		_step_hud(mh, 7)
+		if not mh._low_moves_warned or mh._last5_t <= 0.0 or mh._moves_plaque.scale.x <= 1.02:
+			_fail_hud_vfx("rail mode Last 5 Moves / heartbeat did not trigger")
+			return
+		if not mh._goal_badges.has("collect:acorn") or _has_done_label(mh._goals_box) or mh._sparkles.is_empty():
+			_fail_hud_vfx("rail mode goal checkmark badge or sparkle burst missing")
+			return
+		var l5_rail: Rect2 = mh.get_last5_rect()
+		var hb_rail: Rect2 = mh.get_heartbeat_rect()
+		var left_rail_r: Rect2 = mh._left_rail_panel.get_global_rect()
+		if not left_rail_r.encloses(hb_rail):
+			_fail_hud_vfx("rail mode heartbeat rect %s spilled outside left rail %s" % [hb_rail, left_rail_r])
+			return
+		if hb_rail.intersects(mh._back_btn.get_global_rect()) or hb_rail.intersects(mh._goal_plaque.get_global_rect()):
+			_fail_hud_vfx("rail mode heartbeat rect overlapped neighbors: %s" % hb_rail)
+			return
+		if not left_rail_r.encloses(l5_rail) or l5_rail.intersects(Look.board_rect) \
+				or l5_rail.intersects(mh._right_rail_panel.get_global_rect()) \
+				or l5_rail.intersects(mh._moves_plaque.get_global_rect()) \
+				or l5_rail.intersects(mh._goal_plaque.get_global_rect()) \
+				or l5_rail.intersects(mh._back_btn.get_global_rect()):
+			_fail_hud_vfx("rail mode Last 5 Moves pill collided or escaped left rail: pill=%s rail=%s board=%s" % [
+				l5_rail, left_rail_r, Look.board_rect
+			])
+			return
+		await _shot("rail_hud_last5_check")
+		mh.set_process(true)
+
+		# Rail BurrowHud star burst + smooth meter fill + pet_critter coin roll.
+		main.burrow.coins = 2000
+		main.burrow.owned_decor.clear()
+		main.burrow.active_room = "oak_kitchen"
+		main.show_burrow()
+		await _wait(0.25)
+		var bv_r: BurrowView = main.burrow_view
+		var bh_r: BurrowHud = main.burrow_hud
+		bv_r.set_coin_target(bh_r.coin_target())
+		main._on_item_purchased(main.burrow.buy("kitchen_hearth"))
+		_step_hud(bh_r, 45)
+		if main.toast_banner:
+			main.toast_banner.hide_all_clear_queue()
+		bh_r.set_process(false)
+		var r_pre_c := float(bh_r._meter_display.get("comfort", 0.0))
+		main._on_item_purchased(main.burrow.buy("kitchen_table"))
+		await get_tree().process_frame
+		_step_hud(bh_r, 8)
+		var r_mid_c := float(bh_r._meter_display.get("comfort", 0.0))
+		var r_targ_c := float(bh_r._meter_target.get("comfort", 0))
+		if bh_r._star_rects[0].scale.x <= 1.05 or bh_r._sparkles.is_empty() or r_mid_c <= r_pre_c or r_mid_c >= r_targ_c:
+			_fail_hud_vfx("rail burrow star burst or meter tween invalid (sc=%.2f spk=%d mid=%.1f targ=%.1f)" % [
+				bh_r._star_rects[0].scale.x, bh_r._sparkles.size(), r_mid_c, r_targ_c
+			])
+			return
+		await _shot("rail_burrow_star_burst")
+		_step_hud(bh_r, 40)
+		bv_r.set_process(false)
+		main.burrow.pet_last_sec.clear()
+		var pre_pet_r: int = main.burrow.coins
+		var pet_ev_r := InputEventMouseButton.new()
+		pet_ev_r.button_index = MOUSE_BUTTON_LEFT
+		pet_ev_r.pressed = true
+		pet_ev_r.position = bv_r._critter_hit_rect("hedgehog", Look.burrow_rect).get_center()
+		bv_r._gui_input(pet_ev_r)
+		if main.burrow.coins <= pre_pet_r or roundi(bh_r._displayed_coins) != pre_pet_r or bh_r._coin_pending <= 0:
+			_fail_hud_vfx("rail pet_critter coin roll did not hold pre-award coins")
+			return
+		for _t in 80:
+			bv_r._process(1.0 / 60.0)
+			bh_r._process(1.0 / 60.0)
+			if bv_r._flying_coins.is_empty() and roundi(bh_r._displayed_coins) == main.burrow.coins:
+				break
+		if roundi(bh_r._displayed_coins) != main.burrow.coins or bh_r._coin_pending != 0:
+			_fail_hud_vfx("rail pet_critter coin roll did not settle to %d" % main.burrow.coins)
+			return
+		bv_r.set_process(true)
+		bh_r.set_process(true)
+		print("HUD_VFX_RAIL_OK")
+	elif not Look.is_portrait:
+		# 1. Desktop Last 5 Moves! + Heartbeat pulse + Restart cancel resume + loss/victory clear.
+		await _prepare_supply_level(1)
+		var mh: Match3Hud = main.match3_hud
+		mh.set_process(false)
+		if mh._low_moves_warned or not mh._moves_plaque.scale.is_equal_approx(Vector2.ONE):
+			_fail_hud_vfx("desktop level started with low_moves_warned or non-unit plaque scale")
+			return
+		main.level_sim.moves_left = 6
+		mh.refresh()
+		if mh._low_moves_warned:
+			_fail_hud_vfx("desktop triggered low_moves_warned at 6 moves")
+			return
+		main.level_sim.moves_left = 5
+		mh.set_live_status(5, main.level_sim.goal_status())
+		await get_tree().process_frame
+		_step_hud(mh, 6)
+		if not mh._low_moves_warned or mh._last5_t <= 0.0 or mh._moves_plaque.scale.x <= 1.03:
+			_fail_hud_vfx("desktop 6 -> 5 moves did not trigger Last 5 Moves! + lub pulse")
+			return
+		var l5_desk: Rect2 = mh.get_last5_rect()
+		var hb_desk: Rect2 = mh.get_heartbeat_rect()
+		if hb_desk.intersects(mh._level_lbl.get_global_rect()) \
+				or hb_desk.intersects(mh._back_btn.get_global_rect()) \
+				or hb_desk.intersects(mh._goal_plaque.get_global_rect()):
+			_fail_hud_vfx("desktop heartbeat rect overlapped neighbors: %s" % hb_desk)
+			return
+		if l5_desk.intersects(mh._top_panel.get_global_rect()) \
+				or l5_desk.intersects(mh._moves_plaque.get_global_rect()) \
+				or l5_desk.intersects(mh._goal_plaque.get_global_rect()) \
+				or l5_desk.intersects(hb_desk) \
+				or l5_desk.intersects(Look.board_rect):
+			_fail_hud_vfx("desktop Last 5 Moves! overlapped HUD or board: %s" % l5_desk)
+			return
+		await _shot("hud_01_last5_moves")
+		# Dismissing Restart modal keeps _moves_left_live active and resumes heartbeat immediately.
+		mh.request_restart()
+		if not mh._modal_bg.visible or mh._modal_mode != "restart":
+			_fail_hud_vfx("request_restart did not open restart confirmation modal")
+			return
+		_step_hud(mh, 2)
+		if mh._moves_left_live != 5 or not mh._moves_plaque.scale.is_equal_approx(Vector2.ONE):
+			_fail_hud_vfx("restart modal killed _moves_left_live or failed to pause pulse")
+			return
+		mh._on_modal_secondary()
+		if mh._modal_bg.visible:
+			_fail_hud_vfx("Keep Playing did not dismiss restart modal")
+			return
+		_step_hud(mh, 6)
+		if mh._moves_left_live != 5 or mh._moves_plaque.scale.x <= 1.03:
+			_fail_hud_vfx("dismissing restart modal did not resume low-moves heartbeat")
+			return
+		# show_loss() clears heartbeat cleanly.
+		mh.show_loss()
+		_step_hud(mh, 2)
+		if mh._moves_left_live != 0 or not mh._moves_plaque.scale.is_equal_approx(Vector2.ONE):
+			_fail_hud_vfx("show_loss did not clear heartbeat pulse")
+			return
+		mh.set_process(true)
+
+		# Victory finale also clears heartbeat and Last 5 Moves.
+		await _prepare_supply_level(1)
+		mh = main.match3_hud
+		mh.set_process(false)
+		main.level_sim.moves_left = 5
+		mh.set_live_status(5, main.level_sim.goal_status())
+		await get_tree().process_frame
+		_step_hud(mh, 6)
+		mh.set_victory_moves_display(3)
+		_step_hud(mh, 2)
+		if not mh._moves_plaque.scale.is_equal_approx(Vector2.ONE) or mh._last5_t > 0.0:
+			_fail_hud_vfx("victory finale did not clear heartbeat pulse and Last 5 Moves!")
+			return
+		mh.set_process(true)
+
+		# 2. Desktop Goal Checkmark + Golden/Emerald Sparkle Burst.
+		await _prepare_supply_level(1)
+		mh = main.match3_hud
+		mh.set_process(false)
+		if not mh._goal_badges.is_empty() or _has_done_label(mh._goals_box):
+			_fail_hud_vfx("incomplete level showed checkmark badge or Done label")
+			return
+		main.level_sim.progress.cleared_by_kind["acorn"] = 14
+		mh.set_live_status(main.level_sim.moves_left, main.level_sim.goal_status())
+		await get_tree().process_frame
+		if not mh._goal_badges.has("collect:acorn") or not mh._goal_check_pops.has("collect:acorn") \
+				or mh._sparkles.is_empty() or _has_done_label(mh._goals_box):
+			_fail_hud_vfx("goal completion did not render vector checkmark badge + sparkle burst")
+			return
+		_step_hud(mh, 6)
+		if (mh._goal_badges["collect:acorn"] as Control).scale.x <= 1.10:
+			_fail_hud_vfx("goal checkmark badge did not pop on completion")
+			return
+		await _shot("hud_02_goal_check_burst")
+		_step_hud(mh, 42)
+		mh.relayout()
+		await get_tree().process_frame
+		mh.set_live_status(main.level_sim.moves_left - 1, main.level_sim.goal_status())
+		await get_tree().process_frame
+		if not mh._goal_check_pops.is_empty() or not mh._sparkles.is_empty():
+			_fail_hud_vfx("relayout or subsequent move re-triggered completed goal pop/burst")
+			return
+		mh.set_process(true)
+
+		# 3. Desktop Burrow Rolling Coins (Tea, Pet, Upkeep button, Spot Sweep, Flush, Catchup, Mid-flight Spend, Round-trip FX clear).
+		for pair in [[25, 7], [3, 5], [0, 6], [75, 8]]:
+			var dv_arr := BurrowView.distribute_coin_values(int(pair[0]), int(pair[1]))
+			var dv_sum := 0
+			for dv in dv_arr:
+				dv_sum += dv
+			if dv_arr.size() != int(pair[1]) or dv_sum != int(pair[0]):
+				_fail_hud_vfx("BurrowView.distribute_coin_values mismatch for (%d, %d) -> %d" % [pair[0], pair[1], dv_sum])
+				return
+		main.burrow.coins = 100
+		main.burrow.tea_last_sec = 0.0
+		main.burrow.pet_last_sec.clear()
+		main.burrow.owned_decor.clear()
+		main.burrow.active_room = "oak_kitchen"
+		main.show_burrow()
+		await _wait(0.25)
+		var bv: BurrowView = main.burrow_view
+		var bh: BurrowHud = main.burrow_hud
+		bv.set_coin_target(bh.coin_target())
+		bv.set_process(false)
+		bh.set_process(false)
+		if roundi(bh._displayed_coins) != 100:
+			_fail_hud_vfx("burrow_hud initial _displayed_coins != 100 (%s)" % bh._displayed_coins)
+			return
+		main._on_tea_pressed()
+		if main.burrow.coins != 125 or roundi(bh._displayed_coins) != 100 or bh._coin_pending != 25 or bh._coins_lbl.text != "100":
+			_fail_hud_vfx("coins snapped before flying coin arrival (coins=%d disp=%.1f pend=%d lbl=%s)" % [
+				main.burrow.coins, bh._displayed_coins, bh._coin_pending, bh._coins_lbl.text
+			])
+			return
+		for _t in 80:
+			bv._process(1.0 / 60.0)
+			bh._process(1.0 / 60.0)
+			if bh._coin_pending > 0 and bh._coin_pending < 25 and bh._displayed_coins > 100.5:
+				break
+		for _t in 2:
+			bv._process(1.0 / 60.0)
+			bh._process(1.0 / 60.0)
+		if bh._displayed_coins <= 100.0 or bh._displayed_coins >= 125.0 or bh._coin_icon.scale.x <= 1.02 \
+				or bh._sparkles.is_empty() or bv._flying_coins.is_empty():
+			_fail_hud_vfx("mid-flight coin roll state invalid (disp=%.1f icon_sc=%.2f spk=%d fly=%d)" % [
+				bh._displayed_coins, bh._coin_icon.scale.x, bh._sparkles.size(), bv._flying_coins.size()
+			])
+			return
+		await _shot("hud_03_burrow_coin_roll")
+		for _t in 80:
+			bv._process(1.0 / 60.0)
+			bh._process(1.0 / 60.0)
+			if bv._flying_coins.is_empty() and roundi(bh._displayed_coins) == main.burrow.coins:
+				break
+		if roundi(bh._displayed_coins) != main.burrow.coins or bh._coins_lbl.text != str(main.burrow.coins) or bh._coin_pending != 0:
+			_fail_hud_vfx("rolling coins did not converge to burrow.coins (%d vs %.1f)" % [main.burrow.coins, bh._displayed_coins])
+			return
+		# Pet critter coin roll via real input handler.
+		var pre_pet: int = main.burrow.coins
+		var pet_ev := InputEventMouseButton.new()
+		pet_ev.button_index = MOUSE_BUTTON_LEFT
+		pet_ev.pressed = true
+		pet_ev.position = bv._critter_hit_rect("hedgehog", Look.burrow_rect).get_center()
+		bv._gui_input(pet_ev)
+		if main.burrow.coins <= pre_pet or roundi(bh._displayed_coins) != pre_pet or bh._coin_pending <= 0 or bv._flying_coins.is_empty():
+			_fail_hud_vfx("pet_critter did not queue rolling coins cleanly")
+			return
+		for _t in 80:
+			bv._process(1.0 / 60.0)
+			bh._process(1.0 / 60.0)
+			if bv._flying_coins.is_empty() and roundi(bh._displayed_coins) == main.burrow.coins:
+				break
+		if roundi(bh._displayed_coins) != main.burrow.coins or bh._coin_pending != 0:
+			_fail_hud_vfx("pet_critter rolling coins did not converge")
+			return
+		# _on_upkeep_pressed coin roll.
+		main.burrow.upkeep_pending["oak_kitchen"] = true
+		bh.refresh()
+		var pre_up: int = main.burrow.coins
+		main._on_upkeep_pressed()
+		if main.burrow.coins <= pre_up or roundi(bh._displayed_coins) != pre_up or bh._coin_pending <= 0 or bv._flying_coins.is_empty():
+			_fail_hud_vfx("_on_upkeep_pressed did not queue flying coins")
+			return
+		for _t in 80:
+			bv._process(1.0 / 60.0)
+			bh._process(1.0 / 60.0)
+			if bv._flying_coins.is_empty() and roundi(bh._displayed_coins) == main.burrow.coins:
+				break
+		if roundi(bh._displayed_coins) != main.burrow.coins or bh._coin_pending != 0:
+			_fail_hud_vfx("_on_upkeep_pressed rolling coins did not converge")
+			return
+		# _sweep_upkeep_spot coin roll + mid-flight flush_coins().
+		main.burrow.upkeep_pending["oak_kitchen"] = true
+		bh.refresh()
+		var pre_sw: int = main.burrow.coins
+		for sp_idx in 5:
+			bv._sweep_upkeep_spot("oak_kitchen", sp_idx, Look.burrow_rect)
+		if main.burrow.coins <= pre_sw or roundi(bh._displayed_coins) != pre_sw or bh._coin_pending <= 0 or bv._flying_coins.is_empty():
+			_fail_hud_vfx("_sweep_upkeep_spot did not hold pre-award coins and launch flying coins")
+			return
+		for _t in 5:
+			bv._process(1.0 / 60.0)
+			bh._process(1.0 / 60.0)
+		bv.flush_coins()
+		if not bv._flying_coins.is_empty() or bh._coin_pending != 0:
+			_fail_hud_vfx("flush_coins mid-flight did not drain flying coins and _coin_pending")
+			return
+		_step_hud(bh, 18)
+		if roundi(bh._displayed_coins) != main.burrow.coins:
+			_fail_hud_vfx("flush_coins did not converge _displayed_coins to %d" % main.burrow.coins)
+			return
+		# Mid-flight Shop purchase snap even when new coins > _displayed_coins.
+		main.burrow.coins = 200
+		bh.refresh()
+		main.burrow.upkeep_pending["oak_kitchen"] = true
+		main._on_upkeep_pressed()
+		if bh._coin_pending <= 0 or roundi(bh._displayed_coins) != 200:
+			_fail_hud_vfx("mid-flight purchase setup failed")
+			return
+		main.burrow.coins -= 20
+		bh.refresh()
+		if roundi(bh._displayed_coins) != main.burrow.coins or bh._coin_pending != 0:
+			_fail_hud_vfx("mid-flight coin spend did not snap immediately to %d (disp=%.1f pend=%d)" % [
+				main.burrow.coins, bh._displayed_coins, bh._coin_pending
+			])
+			return
+		bv.flush_coins()
+		# Catch-up fallback <= 1.0s without BurrowView arrivals.
+		var c_before: int = main.burrow.coins
+		main.burrow.coins += 30
+		bh.expect_flying_coins(30)
+		bh.refresh()
+		if roundi(bh._displayed_coins) != c_before:
+			_fail_hud_vfx("catchup pre-award hold failed")
+			return
+		_step_hud(bh, 62)
+		if roundi(bh._displayed_coins) != main.burrow.coins or bh._coin_pending != 0:
+			_fail_hud_vfx("catch-up fallback failed to settle within 1.0s (%d vs %.1f)" % [main.burrow.coins, bh._displayed_coins])
+			return
+		# Immediate snap on purchase.
+		main.burrow.coins -= 25
+		bh.refresh()
+		if roundi(bh._displayed_coins) != main.burrow.coins:
+			_fail_hud_vfx("coin decrease did not snap immediately")
+			return
+		# Round-trip Match-3 transition clears transient BurrowHud FX cleanly.
+		bh.on_coin_arrived(0)
+		if bh._sparkles.is_empty():
+			_fail_hud_vfx("expected coin glint sparkle before Match-3 transition")
+			return
+		main.start_level(1)
+		if not bh._sparkles.is_empty() or bh._coin_pop_t != 0.0 or not bh._coin_icon.scale.is_equal_approx(Vector2.ONE):
+			_fail_hud_vfx("_enter_match3 did not clear transient BurrowHud FX")
+			return
+		bv.set_process(true)
+		bh.set_process(true)
+
+		# 4. Desktop Burrow Star Threshold Burst + Smooth Meter Fill + Room Switch Snap.
+		main.burrow.coins = 2000
+		main.burrow.owned_decor.clear()
+		main.burrow.active_room = "oak_kitchen"
+		main.show_burrow()
+		await _wait(0.25)
+		bh = main.burrow_hud
+		main._on_item_purchased(main.burrow.buy("kitchen_hearth"))
+		_step_hud(bh, 45)
+		if main.toast_banner:
+			main.toast_banner.hide_all_clear_queue()
+		bh.set_process(false)
+		var pre_c := float(bh._meter_display.get("comfort", 0.0))
+		main._on_item_purchased(main.burrow.buy("kitchen_table"))
+		await get_tree().process_frame
+		_step_hud(bh, 8)
+		var mid_c := float(bh._meter_display.get("comfort", 0.0))
+		var targ_c := float(bh._meter_target.get("comfort", 0))
+		if bh._star_rects[0].scale.x <= 1.05 or bh._sparkles.is_empty() or mid_c <= pre_c or mid_c >= targ_c:
+			_fail_hud_vfx("star burst or smooth meter tween invalid (sc=%.2f spk=%d mid=%.1f targ=%.1f)" % [
+				bh._star_rects[0].scale.x, bh._sparkles.size(), mid_c, targ_c
+			])
+			return
+		await _shot("hud_04_burrow_star_burst")
+		_step_hud(bh, 40)
+		if not is_equal_approx(float(bh._meter_display.get("comfort", 0.0)), targ_c) or not bh._star_rects[0].scale.is_equal_approx(Vector2.ONE):
+			_fail_hud_vfx("star pop or meter tween did not settle cleanly")
+			return
+		# Room switch from 0-star room back to 3-star room must snap with zero star bursts.
+		for it in main.burrow.room_items("oak_kitchen"):
+			main.burrow.buy(str(it.id))
+		main.burrow.active_room = "trunk_library"
+		main.burrow_view.refresh()
+		bh.refresh()
+		_step_hud(bh, 5)
+		bh._sparkles.clear()
+		main.burrow.active_room = "oak_kitchen"
+		main.burrow_view.refresh()
+		bh.refresh()
+		await get_tree().process_frame
+		if bh._star_pop_t[0] >= 0.0 or bh._star_pop_t[1] >= 0.0 or bh._star_pop_t[2] >= 0.0 \
+				or not bh._pending_star_bursts.is_empty() or not bh._sparkles.is_empty() or bh._meter_tween_t != 1.0:
+			_fail_hud_vfx("room switch triggered star pop/burst or meter tween")
+			return
+		bh.set_process(true)
+		print("HUD_VFX_RUNTIME_OK")
+	else:
+		# Portrait 390x844 captures.
+		await _prepare_supply_level(1)
+		var mh: Match3Hud = main.match3_hud
+		mh.set_process(false)
+		main.level_sim.moves_left = 6
+		mh.refresh()
+		main.level_sim.moves_left = 5
+		main.level_sim.progress.cleared_by_kind["acorn"] = 14
+		mh.set_live_status(5, main.level_sim.goal_status())
+		await get_tree().process_frame
+		_step_hud(mh, 7)
+		if not mh._low_moves_warned or mh._last5_t <= 0.0 or mh._moves_plaque.scale.x <= 1.02 \
+				or not mh._goal_badges.has("collect:acorn") or _has_done_label(mh._goals_box) or mh._sparkles.is_empty():
+			_fail_hud_vfx("portrait Last 5 Moves or goal checkmark burst missing")
+			return
+		var l5_p: Rect2 = mh.get_last5_rect()
+		var hb_p: Rect2 = mh.get_heartbeat_rect()
+		if not mh._top_panel.get_global_rect().encloses(hb_p) \
+				or hb_p.intersects(mh._goal_plaque.get_global_rect()) \
+				or hb_p.intersects(mh._back_btn.get_global_rect()) \
+				or hb_p.intersects(mh._level_lbl.get_global_rect()):
+			_fail_hud_vfx("portrait heartbeat rect spilled or collided: %s" % hb_p)
+			return
+		if l5_p.intersects(mh._top_panel.get_global_rect()) \
+				or l5_p.intersects(mh._moves_plaque.get_global_rect()) \
+				or l5_p.intersects(mh._goal_plaque.get_global_rect()) \
+				or l5_p.intersects(hb_p) \
+				or l5_p.intersects(Look.board_rect):
+			_fail_hud_vfx("portrait Last 5 Moves overlapped top bar, plaques, or board: %s" % l5_p)
+			return
+		await _shot("portrait_hud_last5_check")
+		mh.set_process(true)
+
+		main.burrow.coins = 2000
+		main.burrow.owned_decor.clear()
+		main.burrow.active_room = "oak_kitchen"
+		main.show_burrow()
+		await _wait(0.25)
+		var bh: BurrowHud = main.burrow_hud
+		main._on_item_purchased(main.burrow.buy("kitchen_hearth"))
+		_step_hud(bh, 45)
+		if main.toast_banner:
+			main.toast_banner.hide_all_clear_queue()
+		bh.set_process(false)
+		main._on_item_purchased(main.burrow.buy("kitchen_table"))
+		await get_tree().process_frame
+		_step_hud(bh, 8)
+		var p_bar: ProgressBar = bh._portrait_stat_bars["comfort"]
+		if bh._star_rects[0].scale.x <= 1.05 or bh._sparkles.is_empty() \
+				or p_bar.value >= float(bh._meter_target.get("comfort", 0)):
+			_fail_hud_vfx("portrait star burst or stat bar tween invalid (sc=%.2f spk=%d bar=%.1f targ=%d)" % [
+				bh._star_rects[0].scale.x, bh._sparkles.size(), p_bar.value, int(bh._meter_target.get("comfort", 0))
+			])
+			return
+		await _shot("portrait_burrow_star_burst")
+		bh.set_process(true)
+		print("HUD_VFX_PORTRAIT_OK")
 
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))

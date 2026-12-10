@@ -104,6 +104,8 @@ func _mount_screens() -> void:
 	burrow_hud.z_index = 220
 	_burrow_root.add_child(burrow_hud)
 	burrow_hud.bind(data, burrow)
+	burrow_view.coins_awarded.connect(burrow_hud.expect_flying_coins)
+	burrow_view.coin_arrived.connect(burrow_hud.on_coin_arrived)
 	burrow_hud.room_selected.connect(func(rid: String) -> void:
 		if burrow.is_room_unlocked(rid):
 			burrow.active_room = rid
@@ -243,10 +245,12 @@ func _on_tea_pressed() -> void:
 	var res := burrow.serve_tea(Burrow.now_unix())
 	if res.ok:
 		Sfx.play("tea")
+		var earned := int(res.get("coins", 15))
 		if burrow_hud:
+			burrow_hud.expect_flying_coins(earned)
 			burrow_view.set_coin_target(burrow_hud.coin_target())
 		burrow_view.trigger_tea_celebration()
-		burrow_view.spawn_tea_coins(int(res.get("coins", 15)))
+		burrow_view.spawn_tea_coins(earned)
 		save_all()
 		burrow_hud.refresh()
 	elif toast_banner:
@@ -257,9 +261,11 @@ func _on_upkeep_pressed() -> void:
 	var res := burrow.do_upkeep(burrow.active_room)
 	if res.ok:
 		Sfx.play("coin")
+		var earned := int(res.coins)
 		if burrow_hud:
+			burrow_hud.expect_flying_coins(earned)
 			burrow_view.set_coin_target(burrow_hud.coin_target())
-		burrow_view.trigger_upkeep_celebration(int(res.coins))
+		burrow_view.trigger_upkeep_celebration(earned)
 		save_all()
 		burrow_hud.refresh()
 
@@ -490,8 +496,10 @@ func show_burrow() -> void:
 	if burrow_view:
 		burrow_view.refresh()
 	if burrow_hud:
+		burrow_hud.clear_transient_fx()
 		burrow_hud.set_resume_level(saved_level_num())
 		burrow_hud.refresh()
+	_sync_burrow_coin_target_deferred()
 
 
 func start_level(level_num := -1, is_retry := false) -> void:
@@ -520,6 +528,10 @@ func resume_or_start_level() -> void:
 
 
 func _enter_match3(sim: LevelSim) -> void:
+	if burrow_view:
+		burrow_view.flush_coins()
+	if burrow_hud:
+		burrow_hud.clear_transient_fx()
 	level_sim = sim
 	_level_outcome_committed = false
 	_pending_match3_reward = {}

@@ -1637,6 +1637,39 @@ func _burrow_perks_supplies_and_vfx() -> void:
 	check(tb_src.contains("make_parchment_plaque"),
 		"ToastBanner uses warm light parchment plaque")
 
+	# HUD heartbeat, vector goal checkmarks, rolling coins, and meter/star VFX guards.
+	var b_hud := Burrow.create(gd.burrow)
+	b_hud.coins = 500
+	var b_m0 := b_hud.room_meters("oak_kitchen")
+	var r_h := b_hud.buy("kitchen_hearth")
+	var b_m1 := b_hud.room_meters("oak_kitchen")
+	var r_t := b_hud.buy("kitchen_table")
+	var b_m2 := b_hud.room_meters("oak_kitchen")
+	check(int(b_m0.stars) == 0 and int(b_m1.stars) == 0 and int(b_m2.stars) == 1 \
+		and int(b_m2.comfort) > int(b_m0.comfort) and bool(r_h.ok) and bool(r_t.star_gained),
+		"Burrow room meters and star threshold transitions support animated HUD fills and star bursts")
+
+	var bh_src := FileAccess.get_file_as_string("res://scripts/ui/burrow_hud.gd")
+	check(m3h_src.contains("class _GoalCheckBadge") and m3h_src.contains("Shapes.disc") and m3h_src.contains("Shapes.polyline") \
+		and not m3h_src.contains("lbl.text = \"Done\"") and not m3h_src.contains("var badge_size") \
+		and m3h_src.contains("\"Last 5 Moves!\"") and m3h_src.contains("_low_moves_warned") \
+		and m3h_src.contains("func get_heartbeat_rect(") and m3h_src.contains("_dismiss_restart_modal") \
+		and m3h_src.contains("_prev_goal_done") and m3h_src.contains("_victory_active") and m3h_src.contains("_fx_overlay"),
+		"Match3Hud implements low-moves heartbeat, Last 5 Moves beat, restart resume, and WebGL-safe _GoalCheckBadge + sparkle overlay")
+	check(bh_src.contains("func expect_flying_coins(") and bh_src.contains("func on_coin_arrived(") \
+		and bh_src.contains("func clear_transient_fx(") \
+		and bh_src.contains("_displayed_coins") and bh_src.contains("_meter_display") \
+		and bh_src.contains("_star_pop_t") and bh_src.contains("_fx_overlay") and bh_src.contains("Shapes.poly_around"),
+		"BurrowHud implements rolling coins, transient FX reset, animated meter fills, and radial star burst overlay")
+	check(bv_src.contains("signal coin_arrived(amount: int)") and bv_src.contains("signal coins_awarded(amount: int)") \
+		and bv_src.contains("func flush_coins(") and bv_src.contains("distribute_coin_values("),
+		"BurrowView distributes coin values, emits coin_arrived/coins_awarded, and flushes cleanly")
+	check(main_src.contains("burrow_view.coin_arrived.connect(burrow_hud.on_coin_arrived)") \
+		and main_src.contains("burrow_view.coins_awarded.connect(burrow_hud.expect_flying_coins)") \
+		and main_src.contains("burrow_hud.clear_transient_fx()") \
+		and main_src.contains("burrow_hud.expect_flying_coins(earned)"),
+		"Main wires BurrowView coin arrivals, transient FX resets, and pre-award expectations into BurrowHud")
+
 
 func _shaped_boards() -> void:
 	# 1. Hole mask queries + dynamic top/bottom rows.

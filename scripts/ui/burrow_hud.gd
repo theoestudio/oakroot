@@ -86,6 +86,36 @@ var _portrait_stat_lbls: Dictionary = {}
 var _portrait_stat_icons: Dictionary = {}
 var _portrait_stat_bars: Dictionary = {}
 
+const COIN_POP_DUR := 0.22
+const METER_ANIM_DUR := 0.42
+const STAR_POP_DUR := 0.36
+
+var _fx_overlay: _HudFxOverlay
+var _coins_initialized := false
+var _displayed_coins := 0.0
+var _coin_target_val := 0
+var _coin_pending := 0
+var _coin_catchup_t := 0.0
+var _coin_pop_t := 0.0
+
+var _meter_display: Dictionary = {"comfort": 0.0, "warmth": 0.0, "pantry": 0.0}
+var _meter_start: Dictionary = {"comfort": 0.0, "warmth": 0.0, "pantry": 0.0}
+var _meter_target: Dictionary = {"comfort": 0, "warmth": 0, "pantry": 0}
+var _meter_tween_t := 1.0
+var _prev_room_id := ""
+var _prev_stars := -1
+var _star_pop_t: Array[float] = [-1.0, -1.0, -1.0]
+var _pending_star_bursts: Array[int] = []
+var _sparkles: Array[Dictionary] = []
+
+
+class _HudFxOverlay extends Control:
+	var draw_fn: Callable
+
+	func _draw() -> void:
+		if draw_fn.is_valid():
+			draw_fn.call(self)
+
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -96,6 +126,68 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if not is_visible_in_tree() or not burrow:
 		return
+
+	if not _pending_star_bursts.is_empty():
+		_flush_pending_star_bursts()
+
+	if _coin_pending > 0 or _displayed_coins < float(_coin_target_val):
+		_coin_catchup_t += delta
+		if _coin_pending > 0 and _coin_catchup_t >= 0.90:
+			_coin_pending = 0
+		var roll_goal := float(maxi(0, _coin_target_val - _coin_pending))
+		if _displayed_coins < roll_goal:
+			var diff := roll_goal - _displayed_coins
+			var rate := maxf(35.0, diff * 18.0)
+			_displayed_coins = move_toward(_displayed_coins, roll_goal, rate * delta)
+			if absf(roll_goal - _displayed_coins) < 0.35 or _coin_catchup_t >= 0.99:
+				_displayed_coins = roll_goal
+			_update_coins_label()
+	else:
+		_coin_catchup_t = 0.0
+
+	if _coin_pop_t > 0.0:
+		_coin_pop_t = maxf(_coin_pop_t - delta, 0.0)
+		if _coin_icon:
+			_coin_icon.pivot_offset = _coin_icon.size * 0.5
+			if _coin_pop_t > 0.0:
+				var csc := _coin_pop_scale(_coin_pop_t)
+				_coin_icon.scale = Vector2(csc, csc)
+			else:
+				_coin_icon.scale = Vector2.ONE
+
+	if _meter_tween_t < 1.0:
+		_meter_tween_t = minf(1.0, _meter_tween_t + delta / METER_ANIM_DUR)
+		var ease_k := 1.0 - pow(1.0 - _meter_tween_t, 3.0)
+		for key: String in ["comfort", "warmth", "pantry"]:
+			_meter_display[key] = lerpf(float(_meter_start.get(key, 0.0)), float(_meter_target.get(key, 0)), ease_k)
+		_apply_meter_display()
+
+	for i in _star_rects.size():
+		if _star_pop_t[i] >= 0.0:
+			_star_pop_t[i] += delta
+			var sr := _star_rects[i]
+			if _star_pop_t[i] >= STAR_POP_DUR:
+				_star_pop_t[i] = -1.0
+				if sr:
+					sr.scale = Vector2.ONE
+			elif sr:
+				sr.pivot_offset = sr.size * 0.5
+				var ssc := _star_pop_scale(_star_pop_t[i])
+				sr.scale = Vector2(ssc, ssc)
+
+	if not _sparkles.is_empty():
+		var alive: Array[Dictionary] = []
+		for sp in _sparkles:
+			sp.age = float(sp.age) + delta
+			if float(sp.age) < float(sp.duration):
+				if str(sp.get("kind", "star")) == "star":
+					sp.pos = (sp.pos as Vector2) + (sp.vel as Vector2) * delta
+					sp.vel = (sp.vel as Vector2) * exp(-4.2 * delta)
+				alive.append(sp)
+		_sparkles = alive
+		if _fx_overlay:
+			_fx_overlay.queue_redraw()
+
 	_tea_poll_t += delta
 	if _tea_poll_t < 0.45:
 		return
@@ -519,11 +611,230 @@ func _build_ui() -> void:
 	_more_btn.pressed.connect(func() -> void: more_pressed.emit())
 	_bottom_hbox.add_child(_more_btn)
 
+	_fx_overlay = _HudFxOverlay.new()
+	_fx_overlay.name = "FxOverlay"
+	_fx_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fx_overlay.z_index = 20
+	_fx_overlay.draw_fn = _draw_fx_overlay
+	add_child(_fx_overlay)
+
 
 func bind(p_data: GameData, p_burrow: Burrow) -> void:
 	data = p_data
 	burrow = p_burrow
+	_coins_initialized = false
+	_displayed_coins = 0.0
+	_coin_target_val = 0
+	_prev_room_id = ""
+	_prev_stars = -1
+	clear_transient_fx()
 	refresh()
+
+
+func clear_transient_fx() -> void:
+	_coin_pending = 0
+	_coin_catchup_t = 0.0
+	_coin_pop_t = 0.0
+	_pending_star_bursts.clear()
+	_sparkles.clear()
+	_star_pop_t = [-1.0, -1.0, -1.0]
+	if _coin_icon:
+		_coin_icon.scale = Vector2.ONE
+	for sr in _star_rects:
+		if sr:
+			sr.scale = Vector2.ONE
+	if burrow:
+		_coin_target_val = burrow.coins
+		_displayed_coins = float(burrow.coins)
+		_coins_initialized = true
+		_update_coins_label()
+		var m := burrow.room_meters(burrow.active_room)
+		_prev_room_id = burrow.active_room
+		_prev_stars = int(m.stars)
+		for key: String in ["comfort", "warmth", "pantry"]:
+			var v := int(m[key])
+			_meter_start[key] = float(v)
+			_meter_display[key] = float(v)
+			_meter_target[key] = v
+		_meter_tween_t = 1.0
+		_apply_meter_display()
+	if _fx_overlay:
+		_fx_overlay.queue_redraw()
+
+
+func expect_flying_coins(amount: int) -> void:
+	if amount <= 0:
+		return
+	if not _coins_initialized and burrow:
+		_displayed_coins = float(maxi(0, burrow.coins - amount))
+		_coins_initialized = true
+	_coin_pending += amount
+	_coin_catchup_t = 0.0
+
+
+func on_coin_arrived(amount: int) -> void:
+	if amount > 0:
+		_coin_pending = maxi(0, _coin_pending - amount)
+	_coin_pop_t = COIN_POP_DUR
+	if _coin_icon:
+		_coin_icon.pivot_offset = _coin_icon.size * 0.5
+		var csc := _coin_pop_scale(_coin_pop_t)
+		_coin_icon.scale = Vector2(csc, csc)
+	_spawn_coin_glint()
+
+
+func _coin_pop_scale(rem: float) -> float:
+	var t := 1.0 - clampf(rem / COIN_POP_DUR, 0.0, 1.0)
+	if t < 0.38:
+		var u := t / 0.38
+		return lerpf(1.0, 1.32, 1.0 - pow(1.0 - u, 2.0))
+	return lerpf(1.32, 1.0, (t - 0.38) / 0.62)
+
+
+func _star_pop_scale(age: float) -> float:
+	var t := clampf(age / STAR_POP_DUR, 0.0, 1.0)
+	if t < 0.42:
+		var u := t / 0.42
+		return lerpf(0.45, 1.38, 1.0 - pow(1.0 - u, 2.0))
+	return lerpf(1.38, 1.0, (t - 0.42) / 0.58)
+
+
+func _update_coins_label() -> void:
+	if not _coins_lbl:
+		return
+	var shown := roundi(_displayed_coins)
+	var has_icon := _coin_icon != null and _coin_icon.visible
+	_coins_lbl.text = "%d" % shown if has_icon else "Coins: %d" % shown
+
+
+func _apply_meter_display() -> void:
+	for pair in [["comfort", "Comfort"], ["warmth", "Warmth"], ["pantry", "Pantry"]]:
+		var key: String = pair[0]
+		var dval := float(_meter_display.get(key, 0.0))
+		if _meter_bars.has(key):
+			(_meter_bars[key] as ProgressBar).value = dval
+		if _portrait_stat_bars.has(key):
+			(_portrait_stat_bars[key] as ProgressBar).value = dval
+		if _portrait_stat_lbls.has(key):
+			(_portrait_stat_lbls[key] as Label).text = "%s %d" % [pair[1], roundi(dval)]
+
+
+func _spawn_coin_glint() -> void:
+	if not _fx_overlay or not _fx_overlay.is_inside_tree():
+		return
+	var target_ctrl: Control = _coin_icon if (_coin_icon and _coin_icon.is_visible_in_tree()) else _coins_lbl
+	if not target_ctrl or not target_ctrl.is_visible_in_tree():
+		return
+	var gr := target_ctrl.get_global_rect()
+	if gr.size.x <= 1.0 or gr.size.y <= 1.0:
+		return
+	var pt := _fx_overlay.get_global_transform().affine_inverse() * gr.get_center()
+	_sparkles.append({
+		kind = "flash",
+		pos = pt,
+		radius = 18.0,
+		color = Color("ffe678"),
+		age = 0.0,
+		duration = 0.24,
+	})
+	for i in 5:
+		var ang := (float(i) / 5.0) * TAU + randf_range(-0.35, 0.35)
+		var spd := randf_range(26.0, 56.0)
+		_sparkles.append({
+			kind = "star",
+			pos = pt + Vector2(cos(ang), sin(ang)) * 3.0,
+			vel = Vector2(cos(ang), sin(ang)) * spd,
+			size = randf_range(3.2, 4.8),
+			color = Look.HEARTH if i % 2 == 0 else Color("fff6cc"),
+			age = 0.0,
+			duration = randf_range(0.26, 0.38),
+			rot = randf_range(0.0, TAU),
+		})
+	_fx_overlay.queue_redraw()
+
+
+func _flush_pending_star_bursts() -> void:
+	if _pending_star_bursts.is_empty() or not _fx_overlay or not _fx_overlay.is_inside_tree():
+		return
+	var still_waiting: Array[int] = []
+	for si in _pending_star_bursts:
+		if si < 0 or si >= _star_rects.size():
+			continue
+		var sr := _star_rects[si]
+		if not sr or not sr.is_visible_in_tree():
+			continue
+		var gr := sr.get_global_rect()
+		if gr.size.x <= 1.0 or gr.size.y <= 1.0:
+			still_waiting.append(si)
+			continue
+		var pt := _fx_overlay.get_global_transform().affine_inverse() * gr.get_center()
+		_spawn_star_burst_at(pt)
+	_pending_star_bursts = still_waiting
+
+
+func _spawn_star_burst_at(pt: Vector2) -> void:
+	_sparkles.append({
+		kind = "flash",
+		pos = pt,
+		radius = 28.0,
+		color = Color("ffe570"),
+		age = 0.0,
+		duration = 0.40,
+	})
+	_sparkles.append({
+		kind = "ring",
+		pos = pt,
+		r0 = 6.0,
+		r1 = 27.0,
+		color = Color("ffd556"),
+		age = 0.0,
+		duration = 0.36,
+	})
+	var cols := [Look.HEARTH, Color("fff7d4"), Color("ffd24a")]
+	for i in 10:
+		var ang := (float(i) / 10.0) * TAU + randf_range(-0.18, 0.18)
+		var spd := randf_range(36.0, 78.0)
+		_sparkles.append({
+			kind = "star",
+			pos = pt + Vector2(cos(ang), sin(ang)) * 9.0,
+			vel = Vector2(cos(ang), sin(ang)) * spd,
+			size = randf_range(3.6, 6.2),
+			color = cols[i % cols.size()],
+			age = 0.0,
+			duration = randf_range(0.38, 0.54),
+			rot = ang,
+		})
+	if _fx_overlay:
+		_fx_overlay.queue_redraw()
+
+
+func _draw_fx_overlay(ci: CanvasItem) -> void:
+	for sp in _sparkles:
+		var dur := maxf(float(sp.get("duration", 0.3)), 0.01)
+		var t := clampf(float(sp.age) / dur, 0.0, 1.0)
+		var alpha := (1.0 - t) * (1.0 - t * 0.35)
+		var pt: Vector2 = sp.pos
+		var col: Color = sp.color
+		var kind := str(sp.get("kind", "star"))
+		if kind == "flash":
+			var r := float(sp.get("radius", 22.0)) * (0.65 + 0.55 * t)
+			Shapes.glow(ci, pt, r, Color(col, 0.52 * alpha))
+		elif kind == "ring":
+			var r := lerpf(float(sp.get("r0", 6.0)), float(sp.get("r1", 26.0)), 1.0 - pow(1.0 - t, 2.0))
+			Shapes.ring(ci, pt, r, maxf(1.2, 2.8 * (1.0 - t)), Color(col, 0.85 * alpha))
+		else:
+			var rad := float(sp.get("size", 4.5)) * (1.15 - 0.55 * t)
+			var rot := float(sp.get("rot", 0.0)) + t * 1.4
+			var out_pts := PackedVector2Array()
+			var in_pts := PackedVector2Array()
+			for k in 8:
+				var a := rot + (float(k) / 8.0) * TAU
+				var rr := rad if k % 2 == 0 else rad * 0.36
+				var orr := (rad + 1.2) if k % 2 == 0 else (rad * 0.36 + 1.0)
+				out_pts.append(pt + Vector2(cos(a), sin(a)) * orr)
+				in_pts.append(pt + Vector2(cos(a), sin(a)) * rr)
+			Shapes.poly_around(ci, pt, out_pts, Color(Look.OUTLINE, 0.85 * alpha))
+			Shapes.poly_around(ci, pt, in_pts, Color(col, alpha))
 
 
 func set_resume_level(lvl: int) -> void:
@@ -550,10 +861,84 @@ func refresh() -> void:
 	if _coin_icon:
 		_coin_icon.texture = c_tex
 		_coin_icon.visible = c_tex != null
-	_coins_lbl.text = "%d" % burrow.coins if c_tex != null else "Coins: %d" % burrow.coins
+	var prev_coin_target := _coin_target_val
+	_coin_target_val = burrow.coins
+	if not _coins_initialized:
+		_coins_initialized = true
+		_displayed_coins = float(_coin_target_val)
+		_coin_pending = 0
+		_coin_catchup_t = 0.0
+	elif _coin_target_val < int(round(_displayed_coins)) or _coin_target_val < prev_coin_target:
+		_displayed_coins = float(_coin_target_val)
+		_coin_pending = 0
+		_coin_catchup_t = 0.0
+		_coin_pop_t = 0.0
+		if _coin_icon:
+			_coin_icon.scale = Vector2.ONE
+	elif _coin_pending <= 0:
+		_displayed_coins = float(_coin_target_val)
+	_update_coins_label()
 
 	var m := burrow.room_meters(burrow.active_room)
 	var stars := int(m.stars)
+	var same_room := (_prev_room_id == burrow.active_room)
+	if not same_room:
+		var was_room := _prev_room_id != ""
+		_prev_room_id = burrow.active_room
+		_prev_stars = stars
+		_star_pop_t = [-1.0, -1.0, -1.0]
+		_pending_star_bursts.clear()
+		if was_room:
+			_sparkles.clear()
+			_coin_pending = 0
+			_coin_catchup_t = 0.0
+			_displayed_coins = float(_coin_target_val)
+			_coin_pop_t = 0.0
+			if _coin_icon:
+				_coin_icon.scale = Vector2.ONE
+			_update_coins_label()
+			if _fx_overlay:
+				_fx_overlay.queue_redraw()
+		for sr in _star_rects:
+			if sr:
+				sr.scale = Vector2.ONE
+		for key: String in ["comfort", "warmth", "pantry"]:
+			var val_snap := int(m[key])
+			_meter_start[key] = float(val_snap)
+			_meter_display[key] = float(val_snap)
+			_meter_target[key] = val_snap
+		_meter_tween_t = 1.0
+		_apply_meter_display()
+	else:
+		var any_rose := false
+		var any_dropped := false
+		for key: String in ["comfort", "warmth", "pantry"]:
+			var cur_val := int(m[key])
+			var old_targ := int(_meter_target.get(key, 0))
+			if cur_val > old_targ:
+				any_rose = true
+			elif cur_val < old_targ:
+				any_dropped = true
+		if any_rose:
+			for key: String in ["comfort", "warmth", "pantry"]:
+				_meter_start[key] = float(_meter_display.get(key, 0.0))
+				_meter_target[key] = int(m[key])
+			_meter_tween_t = 0.0
+		elif any_dropped:
+			for key: String in ["comfort", "warmth", "pantry"]:
+				var v := int(m[key])
+				_meter_start[key] = float(v)
+				_meter_display[key] = float(v)
+				_meter_target[key] = v
+			_meter_tween_t = 1.0
+		if _prev_stars >= 0 and stars > _prev_stars:
+			for si in range(_prev_stars, mini(stars, _star_rects.size())):
+				_star_pop_t[si] = 0.0
+				if not si in _pending_star_bursts:
+					_pending_star_bursts.append(si)
+			_flush_pending_star_bursts.call_deferred()
+		_prev_stars = stars
+
 	var sf_tex := Look.ui_icon("star_filled")
 	var se_tex := Look.ui_icon("star_empty")
 	var has_star_tex := sf_tex != null and se_tex != null
@@ -582,7 +967,7 @@ func refresh() -> void:
 		var key: String = pair[0]
 		var val := int(m[key])
 		var pb: ProgressBar = _meter_bars[key]
-		pb.value = val
+		pb.value = float(_meter_display.get(key, val))
 		var tip := ""
 		if key == "comfort":
 			tip = "Comfort %d/100 (Burrow %d/400): Pet & Tea coins %.2fx" % [val, int(perks.comfort), float(perks.pet_tea_mult)]
@@ -857,15 +1242,12 @@ func _refresh_portrait_cards(m: Dictionary) -> void:
 
 	for pair in [["comfort", "Comfort", "icon_comfort"], ["warmth", "Warmth", "icon_warmth"], ["pantry", "Pantry", "icon_pantry"]]:
 		var key: String = pair[0]
-		if _portrait_stat_lbls.has(key):
-			(_portrait_stat_lbls[key] as Label).text = "%s %d" % [pair[1], int(m[key])]
-		if _portrait_stat_bars.has(key):
-			(_portrait_stat_bars[key] as ProgressBar).value = int(m[key])
 		if _portrait_stat_icons.has(key):
 			var itex := Look.ui_icon(pair[2])
 			var tr: TextureRect = _portrait_stat_icons[key]
 			tr.texture = itex
 			tr.visible = itex != null
+	_apply_meter_display()
 
 	if _portrait_hint_lbl:
 		var stars := int(m.stars)
@@ -976,6 +1358,9 @@ func relayout() -> void:
 	var sz := Screen.view
 	position = Vector2.ZERO
 	size = sz
+	if _fx_overlay:
+		_fx_overlay.position = Vector2.ZERO
+		_fx_overlay.size = sz
 
 	var portrait := Look.is_portrait
 	var rail := Look.burrow_rail_mode

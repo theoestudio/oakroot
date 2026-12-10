@@ -4,6 +4,8 @@ extends Control
 
 signal burrow_changed
 signal upkeep_completed(res: Dictionary)
+signal coin_arrived(amount: int)
+signal coins_awarded(amount: int)
 
 const UPKEEP_SPOTS := {
 	"oak_kitchen": [
@@ -194,6 +196,7 @@ func _sync_critters() -> void:
 		return
 	var rid := burrow.active_room
 	if rid != _active_room_id:
+		flush_coins()
 		for n: Node in _actor_nodes.values():
 			n.queue_free()
 		_actor_nodes.clear()
@@ -402,11 +405,16 @@ func _process(delta: float) -> void:
 	_broom_arcs = alive_brooms
 
 	var alive_coins: Array[Dictionary] = []
+	var arrived_vals: Array[int] = []
 	for fc in _flying_coins:
 		fc.age = float(fc.age) + delta
 		if float(fc.age) < float(fc.duration):
 			alive_coins.append(fc)
+		else:
+			arrived_vals.append(int(fc.get("value", 0)))
 	_flying_coins = alive_coins
+	for av in arrived_vals:
+		coin_arrived.emit(av)
 
 	if not _decor_drops.is_empty():
 		var br_drop := Look.burrow_rect
@@ -516,10 +524,12 @@ func _gui_input(event: InputEvent) -> void:
 				elif _critter_pos.has(cid):
 					_critter_pos[cid].hop_t = 0.65
 				if pres.ok:
-					var pet_msg := ("+%d +Booster Next!" % int(pres.coins)) if bool(pres.get("buff_granted", false)) else ("+%d" % int(pres.coins))
+					var earned := int(pres.coins)
+					var pet_msg := ("+%d +Booster Next!" % earned) if bool(pres.get("buff_granted", false)) else ("+%d" % earned)
 					add_popup(cpos + Vector2(0, -hit_r * 0.7), pet_msg, Color("ffd978"))
 					add_hearts(cpos + Vector2(0, -hit_r * 0.55), 3)
-					_spawn_flying_coins(cpos + Vector2(0, -hit_r * 0.3), 5)
+					coins_awarded.emit(earned)
+					_spawn_flying_coins(cpos + Vector2(0, -hit_r * 0.3), 5, earned)
 					Sfx.play("pet")
 					burrow_changed.emit()
 				else:
@@ -563,7 +573,7 @@ func celebrate_decor(iid: String, item_name := "") -> void:
 	add_popup(pt + Vector2(0.0, -34.0), item_name if item_name != "" else "Placed!", Color("ffd978"))
 
 
-func trigger_upkeep_celebration(coins_earned: int) -> void:
+func trigger_upkeep_celebration(coins_earned: int, spawn_coins := true) -> void:
 	var br := Look.burrow_rect
 	var rid := burrow.active_room if burrow else ""
 	var spots: Array = UPKEEP_SPOTS.get(rid, [])
@@ -577,6 +587,8 @@ func trigger_upkeep_celebration(coins_earned: int) -> void:
 	_hovered_spot_idx = -1
 	_clean_shimmer_t = 1.65
 	var c := br.get_center()
+	if spawn_coins and coins_earned > 0:
+		_spawn_flying_coins(c, 7, coins_earned)
 	add_popup(c + Vector2(0.0, -14.0), "Tidied! +%d" % coins_earned, Color("ffd978"))
 	add_hearts(c + Vector2(0.0, 10.0), 5)
 
@@ -650,9 +662,11 @@ func _sweep_upkeep_spot(rid: String, idx: int, br: Rect2) -> void:
 		return
 	var res := burrow.do_upkeep(rid)
 	if res.ok:
+		var earned := int(res.coins)
 		Sfx.play("coin")
-		_spawn_flying_coins(pt, 7)
-		trigger_upkeep_celebration(int(res.coins))
+		coins_awarded.emit(earned)
+		_spawn_flying_coins(pt, 7, earned)
+		trigger_upkeep_celebration(earned, false)
 		burrow_changed.emit()
 		upkeep_completed.emit(res)
 
@@ -664,7 +678,18 @@ func set_coin_target(pt: Vector2) -> void:
 func spawn_tea_coins(coins: int) -> void:
 	var br := Look.burrow_rect
 	var origin := br.position + Vector2(br.size.x * 0.52, br.size.y * 0.44)
-	_spawn_flying_coins(origin, clampi(ceili(float(coins) / 4.0), 4, 8))
+	_spawn_flying_coins(origin, clampi(ceili(float(coins) / 4.0), 4, 8), coins)
+
+
+func flush_coins() -> void:
+	if _flying_coins.is_empty():
+		return
+	var pending := _flying_coins.duplicate()
+	_flying_coins.clear()
+	for fc: Dictionary in pending:
+		coin_arrived.emit(int(fc.get("value", 0)))
+	if _front_layer:
+		_front_layer.queue_redraw()
 
 
 func animate_decor_drop(iid: String) -> void:
@@ -738,14 +763,28 @@ func _spawn_decor_land_dust(iid: String, br: Rect2) -> void:
 		})
 
 
-func _spawn_flying_coins(origin: Vector2, count := 6) -> void:
+static func distribute_coin_values(total_coins: int, count: int) -> Array[int]:
+	var n := maxi(count, 1)
+	var tot := maxi(total_coins, 0)
+	@warning_ignore("integer_division")
+	var base := tot / n
+	var rem := tot % n
+	var out: Array[int] = []
+	for i in n:
+		out.append(base + (1 if i < rem else 0))
+	return out
+
+
+func _spawn_flying_coins(origin: Vector2, count := 6, total_coins := 0) -> void:
 	var targ := _coin_target if _coin_target != Vector2.ZERO else Vector2(Look.hud_rect.position.x + 84.0, Look.hud_rect.get_center().y)
 	var mid := origin.lerp(targ, 0.48)
-	for i in count:
+	var vals := distribute_coin_values(total_coins, count)
+	for i in maxi(count, 1):
 		_flying_coins.append({
 			start = origin + Vector2(randf_range(-10.0, 10.0), randf_range(-8.0, 8.0)),
 			ctrl = mid + Vector2(randf_range(-46.0, 46.0), -randf_range(44.0, 78.0)),
 			target = targ,
+			value = vals[i],
 			age = -float(i) * 0.055,
 			duration = 0.48,
 		})

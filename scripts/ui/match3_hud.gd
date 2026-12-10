@@ -46,6 +46,7 @@ var _supply_badges: Dictionary = {}  # id -> Label
 var _supply_badge_panels: Dictionary = {}  # id -> PanelContainer
 var _armed_supply := ""
 var _goal_chips: Dictionary = {}  # goal_key -> Control
+var _goal_badges: Dictionary = {}  # goal_key -> _GoalCheckBadge
 
 var _modal_bg: ColorRect
 var _modal_panel: PanelContainer
@@ -57,6 +58,60 @@ var _modal_mode := "win"  # "win" | "loss" | "restart"
 
 var _goal_icons: Dictionary = {}
 
+const LAST5_DUR := 1.35
+const GOAL_POP_DUR := 0.28
+
+var _fx_overlay: _HudFxOverlay
+var _moves_left_live := -1
+var _prev_moves_left := -1
+var _low_moves_warned := false
+var _heartbeat_t := 0.0
+var _heartbeat_beat := 0.0
+var _victory_active := false
+var _last5_t := 0.0
+
+var _goals_initialized := false
+var _suppress_goal_bursts := false
+var _prev_goal_done: Dictionary = {}  # goal_key -> bool
+var _goal_check_pops: Dictionary = {}  # goal_key -> float age
+var _goal_burst_pending: Dictionary = {}  # goal_key -> float wait
+var _sparkles: Array[Dictionary] = []
+
+
+class _GoalCheckBadge extends Control:
+	func _init(px := 22.0) -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(px, px)
+		size = custom_minimum_size
+		pivot_offset = custom_minimum_size * 0.5
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := maxf(4.0, minf(size.x, size.y) * 0.5 - 1.5)
+		Shapes.disc(self, c + Vector2(0.0, 1.0), r + 0.8, Color(0.06, 0.03, 0.01, 0.28))
+		Shapes.disc(self, c, r + 1.1, Look.OUTLINE)
+		Shapes.disc(self, c, r, Color("438a37"))
+		Shapes.disc(self, c + Vector2(0.0, -r * 0.12), r * 0.78, Color("5eb44b"))
+		var pts := PackedVector2Array([
+			c + Vector2(-r * 0.44, r * 0.03),
+			c + Vector2(-r * 0.10, r * 0.36),
+			c + Vector2(r * 0.46, -r * 0.32),
+		])
+		var shadow_pts := PackedVector2Array()
+		for p in pts:
+			shadow_pts.append(p + Vector2(0.0, 1.1))
+		Shapes.polyline(self, shadow_pts, Color(Look.OUTLINE, 0.58), maxf(2.6, r * 0.32))
+		Shapes.polyline(self, pts, Color("fffcf0"), maxf(2.2, r * 0.27))
+
+
+class _HudFxOverlay extends Control:
+	var draw_fn: Callable
+
+	func _draw() -> void:
+		if draw_fn.is_valid():
+			draw_fn.call(self)
+
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -65,11 +120,79 @@ func _ready() -> void:
 	relayout()
 
 
+func _process(delta: float) -> void:
+	if not _goal_burst_pending.is_empty():
+		_flush_pending_goal_bursts(delta)
+
+	var fx_dirty := false
+	var modal_open := _modal_bg != null and _modal_bg.visible
+	var finished := _victory_active or (sim != null and (sim.won or sim.lost))
+	var active_low := is_visible_in_tree() and not modal_open and not finished and _moves_left_live > 0 and _moves_left_live <= 5
+	if active_low:
+		_heartbeat_t += delta
+		var period := 0.92 if _moves_left_live <= 2 else 1.12
+		var ph := fmod(_heartbeat_t / period, 1.0)
+		var lub := sin(clampf(ph / 0.18, 0.0, 1.0) * PI) if ph < 0.18 else 0.0
+		var dub := sin(clampf((ph - 0.22) / 0.20, 0.0, 1.0) * PI) * 0.72 if (ph >= 0.22 and ph < 0.42) else 0.0
+		var beat := maxf(lub, dub)
+		_heartbeat_beat = beat
+		if _moves_plaque:
+			_moves_plaque.pivot_offset = _moves_plaque.size * 0.5
+			var compact_pulse := Look.match3_rail_mode or Look.is_portrait
+			var amp := (0.045 if _moves_left_live <= 2 else 0.038) if compact_pulse else (0.055 if _moves_left_live <= 2 else 0.048)
+			var sc := 1.0 + amp * beat
+			_moves_plaque.scale = Vector2(sc, sc)
+		fx_dirty = true
+	else:
+		if _heartbeat_beat > 0.0 or (_moves_plaque and _moves_plaque.scale != Vector2.ONE):
+			_heartbeat_beat = 0.0
+			if _moves_plaque:
+				_moves_plaque.scale = Vector2.ONE
+			fx_dirty = true
+
+	if _last5_t > 0.0:
+		if modal_open or finished:
+			_last5_t = 0.0
+		else:
+			_last5_t = maxf(_last5_t - delta, 0.0)
+		fx_dirty = true
+
+	if not _goal_check_pops.is_empty():
+		for gkey: String in _goal_check_pops.keys():
+			var age := float(_goal_check_pops[gkey]) + delta
+			var badge: Control = _goal_badges.get(gkey)
+			if age >= GOAL_POP_DUR:
+				_goal_check_pops.erase(gkey)
+				if is_instance_valid(badge):
+					badge.scale = Vector2.ONE
+			else:
+				_goal_check_pops[gkey] = age
+				if is_instance_valid(badge):
+					badge.pivot_offset = badge.size * 0.5
+					var bsc := _goal_pop_scale(age)
+					badge.scale = Vector2(bsc, bsc)
+
+	if not _sparkles.is_empty():
+		var alive: Array[Dictionary] = []
+		for sp in _sparkles:
+			sp.age = float(sp.age) + delta
+			if float(sp.age) < float(sp.duration):
+				if str(sp.get("kind", "star")) == "star":
+					sp.pos = (sp.pos as Vector2) + (sp.vel as Vector2) * delta
+					sp.vel = (sp.vel as Vector2) * exp(-4.4 * delta)
+				alive.append(sp)
+		_sparkles = alive
+		fx_dirty = true
+
+	if fx_dirty and _fx_overlay:
+		_fx_overlay.queue_redraw()
+
+
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
 	if event.is_action_pressed("ui_cancel") and _modal_bg and _modal_bg.visible and _modal_mode == "restart":
-		_modal_bg.visible = false
+		_dismiss_restart_modal()
 		get_viewport().set_input_as_handled()
 
 
@@ -325,11 +448,12 @@ func _build_ui() -> void:
 	_modal_bg = ColorRect.new()
 	_modal_bg.color = Color(0.08, 0.04, 0.02, 0.84)
 	_modal_bg.visible = false
+	_modal_bg.z_index = 30
 	_modal_bg.gui_input.connect(func(ev: InputEvent) -> void:
 		if _modal_mode == "restart" and ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			var mb: InputEventMouseButton = ev
 			if _modal_panel and not _modal_panel.get_rect().has_point(mb.position):
-				_modal_bg.visible = false
+				_dismiss_restart_modal()
 				accept_event()
 	)
 	add_child(_modal_bg)
@@ -373,6 +497,13 @@ func _build_ui() -> void:
 	_modal_secondary.pressed.connect(_on_modal_secondary)
 	mbtns.add_child(_modal_secondary)
 
+	_fx_overlay = _HudFxOverlay.new()
+	_fx_overlay.name = "FxOverlay"
+	_fx_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fx_overlay.z_index = 20
+	_fx_overlay.draw_fn = _draw_fx_overlay
+	add_child(_fx_overlay)
+
 
 func bind_sim(p_sim: LevelSim, p_burrow: Burrow = null) -> void:
 	sim = p_sim
@@ -380,6 +511,22 @@ func bind_sim(p_sim: LevelSim, p_burrow: Burrow = null) -> void:
 		burrow = p_burrow
 	_armed_supply = ""
 	_modal_bg.visible = false
+	_moves_left_live = p_sim.moves_left if p_sim else -1
+	_prev_moves_left = _moves_left_live
+	_low_moves_warned = false
+	_heartbeat_t = 0.0
+	_heartbeat_beat = 0.0
+	_victory_active = false
+	_last5_t = 0.0
+	_goals_initialized = false
+	_prev_goal_done.clear()
+	_goal_check_pops.clear()
+	_goal_burst_pending.clear()
+	_sparkles.clear()
+	if _moves_plaque:
+		_moves_plaque.scale = Vector2.ONE
+	if _fx_overlay:
+		_fx_overlay.queue_redraw()
 	relayout()
 
 
@@ -389,6 +536,14 @@ func set_armed_supply(supply_id: String) -> void:
 
 
 func set_victory_moves_display(remaining: int) -> void:
+	_victory_active = true
+	_last5_t = 0.0
+	_moves_left_live = 0
+	_heartbeat_beat = 0.0
+	if _moves_plaque:
+		_moves_plaque.scale = Vector2.ONE
+	if _fx_overlay:
+		_fx_overlay.queue_redraw()
 	if _moves_lbl:
 		_moves_lbl.text = "Moves: %d" % maxi(remaining, 0)
 
@@ -617,14 +772,46 @@ func _board_mechanic_hint() -> String:
 
 
 func set_live_status(moves_left: int, statuses: Array) -> void:
+	var finished := _victory_active or (sim != null and (sim.won or sim.lost))
+	if not finished:
+		if moves_left > 5:
+			_low_moves_warned = false
+			_last5_t = 0.0
+			_heartbeat_t = 0.0
+			_heartbeat_beat = 0.0
+			if _moves_plaque:
+				_moves_plaque.scale = Vector2.ONE
+		elif moves_left > 0 and moves_left <= 5:
+			if not _suppress_goal_bursts and not _low_moves_warned and (_prev_moves_left > 5 or _prev_moves_left < 0):
+				_low_moves_warned = true
+				_last5_t = LAST5_DUR
+				_heartbeat_t = 0.0
+		_prev_moves_left = moves_left
+		_moves_left_live = moves_left
+	else:
+		_moves_left_live = 0
+		_last5_t = 0.0
+		_heartbeat_beat = 0.0
+		if _moves_plaque:
+			_moves_plaque.scale = Vector2.ONE
 	if _moves_lbl:
 		_moves_lbl.text = "Moves: %d" % moves_left
-		var low := moves_left > 0 and moves_left <= 5
+		var low := not finished and moves_left > 0 and moves_left <= 5
 		_moves_lbl.add_theme_color_override("font_color", Color("ff705c") if low else Look.HEARTH)
 		if _moves_plaque:
 			_moves_plaque.add_theme_stylebox_override("panel", Look.make_inset_plaque(Color("1c1009"), Look.BERRY if low else Color("694528")))
 	if _goals_box:
 		_render_goal_chips(statuses)
+	if _fx_overlay:
+		_fx_overlay.queue_redraw()
+
+
+func _goal_pop_scale(age: float) -> float:
+	var t := clampf(age / GOAL_POP_DUR, 0.0, 1.0)
+	if t < 0.5:
+		var u := t / 0.5
+		return lerpf(0.4, 1.3, 1.0 - pow(1.0 - u, 2.0))
+	return lerpf(1.3, 1.0, (t - 0.5) / 0.5)
 
 
 func _render_goal_chips(statuses: Array) -> void:
@@ -634,10 +821,12 @@ func _render_goal_chips(statuses: Array) -> void:
 		_goals_box.remove_child(ch)
 		ch.queue_free()
 	_goal_chips.clear()
+	_goal_badges.clear()
 
 	_goals_box.columns = 1 if rail else maxi(1, statuses.size())
 	_goals_box.add_theme_constant_override("h_separation", 8 if portrait else 12)
 	var icon_sz := 24.0 if (portrait or rail) else 28.0
+	var badge_sz := 20.0 if (portrait or rail) else 22.0
 	for gs_var in statuses:
 		if not gs_var is Dictionary:
 			continue
@@ -650,6 +839,16 @@ func _render_goal_chips(statuses: Array) -> void:
 		chip.tooltip_text = _goal_chip_tooltip(gs, rem)
 		var gkey := ("collect:" + str(gs.tile)) if str(gs.type) == "collect_tile" else str(gs.type)
 		_goal_chips[gkey] = chip
+		var is_done := bool(gs.done)
+		var was_done := bool(_prev_goal_done.get(gkey, false))
+		if _goals_initialized and not _suppress_goal_bursts and is_done and not was_done:
+			_goal_check_pops[gkey] = 0.0
+			_goal_burst_pending[gkey] = 0.0
+		elif not is_done:
+			_goal_check_pops.erase(gkey)
+			_goal_burst_pending.erase(gkey)
+		_prev_goal_done[gkey] = is_done
+
 		var icon_id := _goal_icon_id(gs)
 		if _goal_icons.has(icon_id):
 			var tr := TextureRect.new()
@@ -658,13 +857,194 @@ func _render_goal_chips(statuses: Array) -> void:
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			tr.custom_minimum_size = Vector2(icon_sz, icon_sz)
 			chip.add_child(tr)
-		var lbl := Label.new()
-		lbl.text = "Done" if bool(gs.done) else "%d" % rem
-		lbl.add_theme_font_override("font", Look.font_bold())
-		lbl.add_theme_color_override("font_color", Color("336629") if bool(gs.done) else Look.INK_DARK)
-		lbl.add_theme_font_size_override("font_size", Look.label_font_size(15 if portrait else 16))
-		chip.add_child(lbl)
+		if is_done:
+			var badge := _GoalCheckBadge.new(badge_sz)
+			if _goal_check_pops.has(gkey):
+				var bsc := _goal_pop_scale(float(_goal_check_pops[gkey]))
+				badge.scale = Vector2(bsc, bsc)
+			chip.add_child(badge)
+			_goal_badges[gkey] = badge
+		else:
+			var lbl := Label.new()
+			lbl.text = "%d" % rem
+			lbl.add_theme_font_override("font", Look.font_bold())
+			lbl.add_theme_color_override("font_color", Look.INK_DARK)
+			lbl.add_theme_font_size_override("font_size", Look.label_font_size(15 if portrait else 16))
+			chip.add_child(lbl)
 		_goals_box.add_child(chip)
+	_goals_initialized = true
+	if not _goal_burst_pending.is_empty():
+		_flush_pending_goal_bursts.call_deferred()
+
+
+func _flush_pending_goal_bursts(delta := 0.0) -> void:
+	if _goal_burst_pending.is_empty() or not _fx_overlay or not _fx_overlay.is_inside_tree():
+		return
+	for gkey: String in _goal_burst_pending.keys():
+		var target: Control = _goal_badges.get(gkey, _goal_chips.get(gkey))
+		if is_instance_valid(target) and target.is_visible_in_tree():
+			var gr := target.get_global_rect()
+			if gr.size.x > 1.0 and gr.size.y > 1.0:
+				var pt := _fx_overlay.get_global_transform().affine_inverse() * gr.get_center()
+				_spawn_goal_burst_at(pt)
+				_goal_burst_pending.erase(gkey)
+				continue
+		var wait_t := float(_goal_burst_pending[gkey]) + delta
+		if wait_t > 0.35:
+			_goal_burst_pending.erase(gkey)
+		else:
+			_goal_burst_pending[gkey] = wait_t
+
+
+func _spawn_goal_burst_at(pt: Vector2) -> void:
+	_sparkles.append({
+		kind = "flash",
+		pos = pt,
+		radius = 26.0,
+		color = Color("a6ef72"),
+		age = 0.0,
+		duration = 0.36,
+	})
+	_sparkles.append({
+		kind = "ring",
+		pos = pt,
+		r0 = 6.0,
+		r1 = 26.0,
+		color = Color("ffd95e"),
+		age = 0.0,
+		duration = 0.32,
+	})
+	var cols := [Look.HEARTH, Color("66d959"), Color("fff7d4"), Color("92ef76")]
+	for i in 10:
+		var ang := (float(i) / 10.0) * TAU + randf_range(-0.18, 0.18)
+		var spd := randf_range(34.0, 74.0)
+		_sparkles.append({
+			kind = "star",
+			pos = pt + Vector2(cos(ang), sin(ang)) * 9.0,
+			vel = Vector2(cos(ang), sin(ang)) * spd,
+			size = randf_range(3.4, 5.8),
+			color = cols[i % cols.size()],
+			age = 0.0,
+			duration = randf_range(0.36, 0.52),
+			rot = ang,
+		})
+	if _fx_overlay:
+		_fx_overlay.queue_redraw()
+
+
+func _last5_layout() -> Dictionary:
+	var sz := Screen.view
+	var rail := Look.match3_rail_mode
+	var portrait := Look.is_portrait
+	var fsize := Look.label_font_size(14 if portrait else 15)
+	var tsz := Look.font_bold().get_string_size("Last 5 Moves!", HORIZONTAL_ALIGNMENT_LEFT, -1, fsize)
+	var pill_w := maxf(112.0, tsz.x + 28.0)
+	var pill_h := maxf(28.0, float(fsize) * 1.84)
+	var max_w := maxf(112.0, sz.x - 24.0)
+	var cx := sz.x * 0.5
+	var cy := 82.0
+	if rail:
+		var rail_rect := _left_rail_panel.get_global_rect() if (_left_rail_panel and _left_rail_panel.is_visible_in_tree() and _left_rail_panel.size.x > 1.0) else Look.match3_rail_left
+		fsize = Look.label_font_size(12 if rail_rect.size.x < 155.0 else 13)
+		tsz = Look.font_bold().get_string_size("Last 5 Moves!", HORIZONTAL_ALIGNMENT_LEFT, -1, fsize)
+		max_w = maxf(96.0, rail_rect.size.x - 16.0)
+		pill_w = minf(maxf(112.0, tsz.x + 28.0), max_w)
+		pill_h = maxf(26.0, float(fsize) * 1.84)
+		cx = rail_rect.get_center().x
+		var gp_rect := _goal_plaque.get_global_rect() if (_goal_plaque and _goal_plaque.is_visible_in_tree() and _goal_plaque.size.y > 1.0) else Rect2(rail_rect.position, Vector2(rail_rect.size.x, rail_rect.size.y * 0.65))
+		var goal_bot := gp_rect.end.y
+		var min_cy := goal_bot + pill_h * 0.5 + 10.0
+		var max_cy := rail_rect.end.y - pill_h * 0.5 - 8.0
+		cy = clampf(minf(goal_bot + pill_h * 0.5 + 14.0, (goal_bot + rail_rect.end.y) * 0.5), min_cy, maxf(min_cy, max_cy))
+	else:
+		var mr := _moves_plaque.get_global_rect() if (_moves_plaque and _moves_plaque.is_visible_in_tree() and _moves_plaque.size.x > 1.0) else Look.match3_hud_rect
+		var hud_bot := _top_panel.get_global_rect().end.y if (_top_panel and _top_panel.is_visible_in_tree() and _top_panel.size.y > 1.0) else Look.match3_hud_rect.end.y
+		cx = clampf(mr.get_center().x, pill_w * 0.5 + 12.0, sz.x - pill_w * 0.5 - 12.0)
+		cy = maxf(mr.end.y, hud_bot) + pill_h * 0.5 + 10.0
+	return {
+		center = Vector2(cx, cy),
+		font_size = fsize,
+		pill_w = pill_w,
+		pill_h = pill_h,
+		max_w = max_w,
+	}
+
+
+func get_last5_rect() -> Rect2:
+	var l5 := _last5_layout()
+	var c: Vector2 = l5.center
+	var pw := float(l5.pill_w)
+	var ph := float(l5.pill_h)
+	return Rect2(c.x - pw * 0.5, c.y - ph * 0.5, pw, ph)
+
+
+func get_heartbeat_rect() -> Rect2:
+	if not _moves_plaque or not _moves_plaque.is_visible_in_tree():
+		return Rect2()
+	var pad := 3.0 + 1.2 * _heartbeat_beat + 0.7
+	return _moves_plaque.get_global_rect().grow(pad)
+
+
+func _draw_fx_overlay(ci: CanvasItem) -> void:
+	var modal_open := _modal_bg != null and _modal_bg.visible
+	var finished := _victory_active or (sim != null and (sim.won or sim.lost))
+	if not modal_open and not finished and _moves_left_live > 0 and _moves_left_live <= 5 and _moves_plaque and _moves_plaque.is_visible_in_tree():
+		var mgr := _moves_plaque.get_global_rect()
+		if mgr.size.x > 1.0 and mgr.size.y > 1.0:
+			var xf := _fx_overlay.get_global_transform().affine_inverse()
+			var lr := Rect2(xf * mgr.position, mgr.size)
+			var rim_a := 0.24 + 0.58 * _heartbeat_beat
+			Shapes.rrect_line(ci, lr.grow(1.5), Color(Color("ff5a48"), rim_a), 10.5, 1.8 + 0.7 * _heartbeat_beat)
+			Shapes.rrect_line(ci, lr.grow(3.0 + 1.2 * _heartbeat_beat), Color(Look.BERRY, rim_a * 0.45), 11.5, 1.4)
+
+	if _last5_t > 0.0 and not modal_open and not finished:
+		var u := 1.0 - clampf(_last5_t / LAST5_DUR, 0.0, 1.0)
+		var pop_sc := 1.0
+		if u < 0.10:
+			pop_sc = lerpf(0.76, 1.05, smoothstep(0.0, 1.0, u / 0.10))
+		elif u < 0.20:
+			pop_sc = lerpf(1.05, 1.0, (u - 0.10) / 0.10)
+		var alpha := 1.0 if u < 0.76 else clampf(1.0 - (u - 0.76) / 0.24, 0.0, 1.0)
+		var l5 := _last5_layout()
+		var c_global: Vector2 = (l5.center as Vector2) + Vector2(0.0, -4.0 * u)
+		var c_local := _fx_overlay.get_global_transform().affine_inverse() * c_global
+		var glow_rx := float(l5.pill_w) * 0.56 * pop_sc
+		if Look.match3_rail_mode:
+			glow_rx = minf(glow_rx, (Look.match3_rail_left.size.x - 10.0) * 0.5)
+		Shapes.glow_ellipse(ci, c_local, glow_rx, 20.0 * pop_sc, Color(Look.BERRY, 0.44 * alpha))
+		Look.draw_parchment_ribbon(ci, c_local, "Last 5 Moves!", int(l5.font_size), alpha, false, float(l5.max_w), pop_sc)
+		var star_off := float(l5.pill_w) * 0.5 * pop_sc + 5.0
+		if Look.match3_rail_mode:
+			star_off = minf(star_off, (Look.match3_rail_left.size.x - 16.0) * 0.5)
+		Look._draw_sparkle_star(ci, c_local + Vector2(-star_off, -4.0), 4.4 * pop_sc, alpha * 0.92)
+		Look._draw_sparkle_star(ci, c_local + Vector2(star_off, -4.0), 4.0 * pop_sc, alpha * 0.92)
+
+	for sp in _sparkles:
+		var dur := maxf(float(sp.get("duration", 0.3)), 0.01)
+		var t := clampf(float(sp.age) / dur, 0.0, 1.0)
+		var alpha := (1.0 - t) * (1.0 - t * 0.35)
+		var pt: Vector2 = sp.pos
+		var col: Color = sp.color
+		var kind := str(sp.get("kind", "star"))
+		if kind == "flash":
+			var r := float(sp.get("radius", 24.0)) * (0.65 + 0.55 * t)
+			Shapes.glow(ci, pt, r, Color(col, 0.52 * alpha))
+		elif kind == "ring":
+			var r := lerpf(float(sp.get("r0", 6.0)), float(sp.get("r1", 26.0)), 1.0 - pow(1.0 - t, 2.0))
+			Shapes.ring(ci, pt, r, maxf(1.2, 2.8 * (1.0 - t)), Color(col, 0.85 * alpha))
+		else:
+			var rad := float(sp.get("size", 4.5)) * (1.15 - 0.55 * t)
+			var rot := float(sp.get("rot", 0.0)) + t * 1.4
+			var out_pts := PackedVector2Array()
+			var in_pts := PackedVector2Array()
+			for k in 8:
+				var a := rot + (float(k) / 8.0) * TAU
+				var rr := rad if k % 2 == 0 else rad * 0.36
+				var orr := (rad + 1.2) if k % 2 == 0 else (rad * 0.36 + 1.0)
+				out_pts.append(pt + Vector2(cos(a), sin(a)) * orr)
+				in_pts.append(pt + Vector2(cos(a), sin(a)) * rr)
+			Shapes.poly_around(ci, pt, out_pts, Color(Look.OUTLINE, 0.85 * alpha))
+			Shapes.poly_around(ci, pt, in_pts, Color(col, alpha))
 
 
 func _goal_chip_tooltip(gs: Dictionary, rem: int) -> String:
@@ -718,6 +1098,12 @@ func _on_restart_pressed() -> void:
 
 
 func show_win(reward: Dictionary, p_burrow: Burrow = null) -> void:
+	_victory_active = true
+	_last5_t = 0.0
+	_moves_left_live = 0
+	_heartbeat_beat = 0.0
+	if _moves_plaque:
+		_moves_plaque.scale = Vector2.ONE
 	_modal_mode = "win"
 	_modal_title.text = "Level %d Cleared!" % (sim.level_num if sim else 1)
 	var earned := int(reward.get("coins_earned", 120))
@@ -758,6 +1144,12 @@ func show_win(reward: Dictionary, p_burrow: Burrow = null) -> void:
 
 
 func show_loss() -> void:
+	_victory_active = true
+	_last5_t = 0.0
+	_moves_left_live = 0
+	_heartbeat_beat = 0.0
+	if _moves_plaque:
+		_moves_plaque.scale = Vector2.ONE
 	_modal_mode = "loss"
 	_modal_title.text = "Out of Moves"
 	var rem_txt := sim.remaining_goals_summary() if sim else ""
@@ -785,9 +1177,19 @@ func _on_modal_primary() -> void:
 			restart_pressed.emit()
 
 
+func _dismiss_restart_modal() -> void:
+	if _modal_bg:
+		_modal_bg.visible = false
+	_heartbeat_t = 0.0
+	if _fx_overlay:
+		_fx_overlay.queue_redraw()
+
+
 func _on_modal_secondary() -> void:
-	_modal_bg.visible = false
-	if _modal_mode != "restart":
+	if _modal_mode == "restart":
+		_dismiss_restart_modal()
+	else:
+		_modal_bg.visible = false
 		back_pressed.emit()
 
 
@@ -826,11 +1228,16 @@ func relayout() -> void:
 		_right_rail_panel.position = Look.match3_rail_right.position
 		_right_rail_panel.size = Look.match3_rail_right.size
 
+		_left_rail_vbox.add_theme_constant_override("separation", 14)
 		var left_nodes := [_back_btn, _moves_plaque, _goal_plaque]
 		for i in left_nodes.size():
 			var n: Control = left_nodes[i]
 			_reparent(n, _left_rail_vbox)
-			n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			if n == _moves_plaque:
+				n.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+				n.custom_minimum_size = Vector2(maxf(92.0, Look.match3_rail_left.size.x - 36.0), 0.0)
+			else:
+				n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			_left_rail_vbox.move_child(n, i)
 
 		var right_nodes := [_level_lbl, _rail_btns_box, _supply_grid, _bottom_lbl]
@@ -876,12 +1283,15 @@ func relayout() -> void:
 			n.size_flags_horizontal = Control.SIZE_EXPAND_FILL if (n == _sp1 or n == _sp2) else Control.SIZE_SHRINK_CENTER
 			_top_row1.move_child(n, i)
 
+		_top_row1.add_theme_constant_override("separation", 8)
 		_top_row2.visible = true
+		_top_row2.add_theme_constant_override("separation", 14)
 		for i in [_moves_plaque, _goal_plaque].size():
 			var n: Control = [_moves_plaque, _goal_plaque][i]
 			_reparent(n, _top_row2)
 			n.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			_top_row2.move_child(n, i)
+		_moves_plaque.custom_minimum_size = Vector2.ZERO
 
 		_level_lbl.visible = true
 		_reparent(_bottom_lbl, _bottom_panel)
@@ -907,12 +1317,14 @@ func relayout() -> void:
 
 		if _rail_btns_box:
 			_rail_btns_box.visible = false
+		_top_row1.add_theme_constant_override("separation", 14)
 		var row1_nodes := [_back_btn, _level_lbl, _moves_plaque, _sp1, _guide_btn, _settings_btn]
 		for i in row1_nodes.size():
 			var n: Control = row1_nodes[i]
 			_reparent(n, _top_row1)
 			n.size_flags_horizontal = Control.SIZE_EXPAND_FILL if n == _sp1 else Control.SIZE_SHRINK_CENTER
 			_top_row1.move_child(n, i)
+		_moves_plaque.custom_minimum_size = Vector2.ZERO
 		if _sp2:
 			_sp2.visible = false
 		if _goal_center_wrap and _goal_plaque:
@@ -943,5 +1355,10 @@ func relayout() -> void:
 	if _modal_body:
 		_modal_body.add_theme_font_size_override("font_size", Look.label_font_size(15 if portrait else 16))
 
+	if _fx_overlay:
+		_fx_overlay.position = Vector2.ZERO
+		_fx_overlay.size = sz
 	_layout_modal()
+	_suppress_goal_bursts = true
 	refresh()
+	_suppress_goal_bursts = false
