@@ -283,6 +283,8 @@ func flush_pending() -> Dictionary:
 	var flushed := _pending_res
 	_pending_res = {}
 	queue_redraw()
+	if _fx_add:
+		_fx_add.queue_redraw()
 	return flushed
 
 
@@ -367,12 +369,7 @@ func _step_anim_queue(delta: float) -> bool:
 
 	var crack_at := 0.0 if bool(step.get("instant_crack", false)) else POP_CRACK_AT
 	if stype == "pop" and not bool(step.get("popped", false)) and float(step.age) >= crack_at:
-		step.popped = true
-		step["pre_dirt"] = _display_state.get("dirt", [])
-		var post: Dictionary = step.get("post_state", {})
-		if not post.is_empty():
-			_display_state = post
-		_trigger_pop_shatter(step)
+		_pop_step_now(step)
 
 	if stype == "supply_hammer":
 		if float(step.age) >= 0.02 and not bool(step.get("whoosh_played", false)):
@@ -394,24 +391,26 @@ func _step_anim_queue(delta: float) -> bool:
 				_smoke_puffs.append({pos = tgt_c + Vector2(0.0, ts_fx * 0.25), vel = hvel, r = ts_fx * 0.22, col = Color("dfd0b8", 0.45), age = 0.0, duration = 0.26})
 		step.spark_accum = float(step.get("spark_accum", 0.0)) + delta
 		var spark_step := 0.015 if age_f >= fdur else 0.024
-		if float(step.spark_accum) >= spark_step:
-			step.spark_accum = 0.0
+		var emit_cap := 0
+		while float(step.spark_accum) >= spark_step and emit_cap < 4:
+			step.spark_accum = float(step.spark_accum) - spark_step
+			emit_cap += 1
 			if age_f < fdur:
 				var bpos := _bomb_arc_pos(step, br_fx, ts_fx)
 				_particles.append({
-					pos = bpos + Vector2(_rng.randf_range(-4.0, 4.0), -ts_fx * 0.22),
-					vel = Vector2(_rng.randf_range(-45.0, 45.0), _rng.randf_range(-80.0, -25.0)),
-					r = ts_fx * _rng.randf_range(0.055, 0.095),
-					color = Color("ffd966") if _rng.randf() < 0.5 else Color("ff7838"),
-					shape = "star" if _rng.randf() < 0.4 else "dot",
+					pos = bpos + Vector2(_rng.randf_range(-4.0, 4.0), -ts_fx * 0.28),
+					vel = Vector2(_rng.randf_range(-48.0, 48.0), _rng.randf_range(-90.0, -30.0)),
+					r = ts_fx * _rng.randf_range(0.06, 0.105),
+					color = Color("ffd966") if _rng.randf() < 0.5 else Color("ff6e2b"),
+					shape = "star" if _rng.randf() < 0.45 else "dot",
 					rot = _rng.randf_range(0.0, TAU),
 					rot_vel = _rng.randf_range(-8.0, 8.0),
 					age = 0.0,
 					duration = 0.24,
 				})
 				_smoke_puffs.append({
-					pos = bpos + Vector2(0.0, -ts_fx * 0.14),
-					vel = Vector2(_rng.randf_range(-12.0, 12.0), -20.0),
+					pos = bpos + Vector2(0.0, -ts_fx * 0.18),
+					vel = Vector2(_rng.randf_range(-12.0, 12.0), -22.0),
 					r = ts_fx * 0.15,
 					col = Color("c9b9a6", 0.36),
 					age = 0.0,
@@ -419,42 +418,50 @@ func _step_anim_queue(delta: float) -> bool:
 				})
 			else:
 				var fuse_u := clampf((age_f - fdur) / maxf(dur - fdur, 0.01), 0.0, 1.0)
+				var sc_y := _bomb_swell_scale(fuse_u).y
 				for k in 2:
 					var ang := _rng.randf_range(-PI * 0.85, -PI * 0.15)
 					_particles.append({
-						pos = tgt_c + Vector2(_rng.randf_range(-5.0, 5.0), -ts_fx * (0.28 + 0.08 * fuse_u)),
-						vel = Vector2(cos(ang), sin(ang)) * _rng.randf_range(65.0, 130.0),
-						r = ts_fx * _rng.randf_range(0.06, 0.11),
-						color = Color("fff2a6") if k == 0 else Color("ff6e30"),
+						pos = tgt_c + Vector2(_rng.randf_range(-ts_fx * 0.16, ts_fx * 0.16), -ts_fx * 0.44 * sc_y),
+						vel = Vector2(cos(ang), sin(ang)) * _rng.randf_range(120.0, 205.0),
+						r = ts_fx * _rng.randf_range(0.075, 0.13),
+						color = Color("ffe066") if k == 0 else Color("ff5e1a"),
 						shape = "star" if k == 0 else "dot",
 						rot = _rng.randf_range(0.0, TAU),
 						rot_vel = _rng.randf_range(-9.0, 9.0),
 						age = 0.0,
-						duration = 0.22,
+						duration = 0.26,
 					})
 	elif stype == "supply_shuffle":
+		if not bool(step.get("sfx_played", false)):
+			step.sfx_played = true
+			Sfx.play("cascade", 0.92, -2.0)
 		var br_sh := Look.board_rect
 		var ts_sh := Look.tile_size
-		if float(step.age) >= 0.20 and not bool(step.get("callout_shown", false)):
+		if float(step.age) >= 0.18 and not bool(step.get("callout_shown", false)):
 			step.callout_shown = true
-			_callouts.append({text = "Fresh Breeze!", pos = br_sh.get_center() - Vector2(0.0, ts_sh * 0.55), color = Color("9cd379"), style = "float", age = 0.0, duration = 0.8})
+			var ctxt := str(step.get("callout_text", "Fresh Breeze!"))
+			_callouts.append({text = ctxt, pos = Vector2(br_sh.get_center().x, br_sh.position.y + ts_sh * 0.72), color = Color("9cd379"), style = "float", age = 0.0, duration = 0.80})
 		step.leaf_accum = float(step.get("leaf_accum", 0.0)) + delta
-		if float(step.age) < dur * 0.85 and float(step.leaf_accum) >= 0.03:
-			step.leaf_accum = 0.0
-			var ang := float(step.age) * 11.0 + _rng.randf_range(0.0, TAU)
-			var orbit_r := _rng.randf_range(0.18, 0.42) * minf(br_sh.size.x, br_sh.size.y)
-			var bcol := Color("9cd379") if _rng.randf() < 0.45 else (Color("f8efd2") if _rng.randf() < 0.7 else Look.HEARTH)
-			_particles.append({
-				pos = br_sh.get_center() + Vector2(cos(ang), sin(ang)) * orbit_r,
-				vel = Vector2(-sin(ang), cos(ang)) * _rng.randf_range(55.0, 105.0) + Vector2(0.0, -35.0),
-				r = ts_sh * _rng.randf_range(0.06, 0.11),
-				color = bcol,
-				shape = "star" if _rng.randf() < 0.55 else "dot",
-				rot = _rng.randf_range(0.0, TAU),
-				rot_vel = _rng.randf_range(-6.0, 6.0),
-				age = 0.0,
-				duration = 0.34,
-			})
+		var leaf_cap := 0
+		while float(step.leaf_accum) >= 0.03 and leaf_cap < 4:
+			step.leaf_accum = float(step.leaf_accum) - 0.03
+			leaf_cap += 1
+			if float(step.age) < dur * 0.85:
+				var ang := float(step.age) * 11.0 + _rng.randf_range(0.0, TAU)
+				var orbit_r := _rng.randf_range(0.22, 0.44) * minf(br_sh.size.x, br_sh.size.y)
+				var bcol := Color("9cd379") if _rng.randf() < 0.45 else (Color("f8efd2") if _rng.randf() < 0.7 else Look.HEARTH)
+				_particles.append({
+					pos = br_sh.get_center() + Vector2(cos(ang), sin(ang)) * orbit_r,
+					vel = Vector2(-sin(ang), cos(ang)) * _rng.randf_range(55.0, 105.0) + Vector2(0.0, -35.0),
+					r = ts_sh * _rng.randf_range(0.06, 0.11),
+					color = bcol,
+					shape = "star" if _rng.randf() < 0.55 else "dot",
+					rot = _rng.randf_range(0.0, TAU),
+					rot_vel = _rng.randf_range(-6.0, 6.0),
+					age = 0.0,
+					duration = 0.34,
+				})
 
 	if stype == "fall":
 		if not bool(step.get("applied_state", false)):
@@ -492,8 +499,15 @@ func _step_anim_queue(delta: float) -> bool:
 		board_notice.emit(str(step.get("message", "")))
 
 	if float(step.age) >= dur:
+		var finished_type := stype
 		_finish_step(step)
 		_anim_queue.pop_front()
+		if finished_type in ["supply_hammer", "supply_bomb"] and not _anim_queue.is_empty():
+			var next_step: Dictionary = _anim_queue[0]
+			if str(next_step.get("type", "")) == "pop" and bool(next_step.get("instant_crack", false)):
+				_pop_step_now(next_step)
+				if finished_type == "supply_hammer" and not instant_mode:
+					_hitstop_t = 0.045
 		if _anim_queue.is_empty():
 			if not is_victory_active():
 				_display_state.clear()
@@ -504,18 +518,23 @@ func _step_anim_queue(delta: float) -> bool:
 	return true
 
 
+func _pop_step_now(step: Dictionary) -> void:
+	if bool(step.get("popped", false)):
+		return
+	step.popped = true
+	step["pre_dirt"] = _display_state.get("dirt", [])
+	var post: Dictionary = step.get("post_state", {})
+	if not post.is_empty():
+		_display_state = post
+	_trigger_pop_shatter(step)
+
+
 func _finish_step(step: Dictionary) -> void:
 	match str(step.type):
 		"swap":
 			_swap_display_cells(step.a, step.b)
 		"pop":
-			if not bool(step.get("popped", false)):
-				step.popped = true
-				step["pre_dirt"] = _display_state.get("dirt", [])
-				var post: Dictionary = step.get("post_state", {})
-				if not post.is_empty():
-					_display_state = post
-				_trigger_pop_shatter(step)
+			_pop_step_now(step)
 		"combo_merge":
 			pass
 		"fall":
@@ -535,12 +554,18 @@ func _finish_step(step: Dictionary) -> void:
 				var ts := Look.tile_size
 				var hp: Vector2i = step.pos
 				var center := br.position + Vector2((hp.x + 0.5) * ts, (hp.y + 0.5) * ts)
-				Sfx.play("jar_break", 1.08)
-				if not instant_mode:
-					_hitstop_t = 0.045
+				var hit_jar := not _display_state.is_empty() and int(_display_state.jar[hp.y][hp.x]) > 0
+				var hit_root := not _display_state.is_empty() and bool(_display_state.roots[hp.y][hp.x])
+				if hit_jar:
+					Sfx.play("jar_break", 1.08)
+				elif hit_root:
+					Sfx.play("jar_break", 0.88, -2.0)
+				else:
+					Sfx.play("match", 0.85, 0.0)
+					Sfx.play("swap", 0.58, -4.0)
 				_shake_t = 0.16
 				_shake_amp = 5.0
-				_spawn_shockwave(center, Look.HONEY, 0.022, 0.068, 0.24)
+				_spawn_shockwave(center, Look.HONEY, 0.008, 0.036, 0.22, 0.16)
 				_bursts.append({pos = center, age = 0.0, duration = 0.26, col = Look.HONEY, r = ts * 0.80, rot = 0.2})
 				for i in 8:
 					var ang := (float(i) / 8.0) * TAU + _rng.randf_range(-0.2, 0.2)
@@ -548,7 +573,7 @@ func _finish_step(step: Dictionary) -> void:
 				for i in 10:
 					var ang := _rng.randf_range(0.0, TAU)
 					_particles.append({pos = center, vel = Vector2(cos(ang), sin(ang)) * _rng.randf_range(70.0, 165.0) + Vector2(0.0, -55.0), r = ts * _rng.randf_range(0.06, 0.11), color = Look.HONEY if i % 2 == 0 else Look.HEARTH, shape = "star" if i % 2 == 0 else "dot", rot = _rng.randf_range(0.0, TAU), rot_vel = _rng.randf_range(-8.0, 8.0), age = 0.0, duration = 0.34})
-				_tool_fx.append({kind = "hammer_recoil", pos = hp, flip_x = float(step.get("flip_x", 1.0)), age = 0.0, duration = 0.19})
+				_tool_fx.append({kind = "hammer_recoil", pos = hp, flip_x = float(step.get("flip_x", 1.0)), age = 0.0, duration = 0.22})
 		"supply_bomb":
 			if not bool(step.get("blast_fired", false)):
 				step.blast_fired = true
@@ -556,7 +581,7 @@ func _finish_step(step: Dictionary) -> void:
 				var ts := Look.tile_size
 				var bp: Vector2i = step.pos
 				var center := br.position + Vector2((bp.x + 0.5) * ts, (bp.y + 0.5) * ts)
-				_bursts.append({pos = center, age = 0.0, duration = 0.32, col = Look.BERRY, r = ts * 1.32, rot = 0.15})
+				_tool_fx.append({kind = "bomb_blast_zone", pos = bp, age = 0.0, duration = 0.28})
 				for i in 10:
 					var ang := (float(i) / 10.0) * TAU + _rng.randf_range(-0.18, 0.18)
 					var spd := _rng.randf_range(55.0, 125.0)
@@ -668,11 +693,15 @@ func _step_effects(delta: float) -> bool:
 				if rsz.x > 1.0 and rsz.y > 1.0:
 					var smat := _shockwave_rect.material as ShaderMaterial
 					var origin_px: Vector2 = top_sw.pos
+					var thick := float(top_sw.get("thickness", 0.045))
+					var max_r := float(top_sw.get("max_radius", 0.30))
+					var rad := lerpf(thick, max_r, ease(sw_t, 0.58))
+					var cur_force := float(top_sw.get("force", 0.012)) * smoothstep(0.0, 0.16, sw_t)
 					smat.set_shader_parameter("center", Vector2(clampf(origin_px.x / rsz.x, 0.0, 1.0), clampf(origin_px.y / rsz.y, 0.0, 1.0)))
 					smat.set_shader_parameter("aspect", rsz.x / maxf(rsz.y, 1.0))
-					smat.set_shader_parameter("radius", lerpf(0.02, 0.42, ease(sw_t, 0.55)))
-					smat.set_shader_parameter("thickness", float(top_sw.get("thickness", 0.075)))
-					smat.set_shader_parameter("force", float(top_sw.get("force", 0.028)))
+					smat.set_shader_parameter("radius", rad)
+					smat.set_shader_parameter("thickness", thick)
+					smat.set_shader_parameter("force", cur_force)
 					smat.set_shader_parameter("alpha", (1.0 - sw_t) * (1.0 - sw_t * 0.25))
 					smat.set_shader_parameter("ring_color", top_sw.get("col", Color("ffdf85")))
 					_shockwave_rect.visible = true
@@ -774,7 +803,7 @@ func _gui_input(event: InputEvent) -> void:
 			if hc != _hover_cell:
 				_hover_cell = hc
 				queue_redraw()
-			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if sim.board.is_playable(hc) else Control.CURSOR_ARROW
+			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _can_target_supply(_armed_supply, hc) else Control.CURSOR_ARROW
 			return
 		if event is InputEventMouseButton:
 			var mb: InputEventMouseButton = event
@@ -785,13 +814,21 @@ func _gui_input(event: InputEvent) -> void:
 					return
 				if mb.button_index == MOUSE_BUTTON_LEFT:
 					var tc := _cell_at(mb.position)
-					if sim.board.is_playable(tc):
+					if _can_target_supply(_armed_supply, tc):
 						var chosen := _armed_supply
 						_armed_supply = ""
 						_hover_cell = Vector2i(-1, -1)
 						mouse_default_cursor_shape = Control.CURSOR_ARROW
 						supply_armed_changed.emit("")
 						supply_target_chosen.emit(chosen, tc)
+						accept_event()
+						return
+					if _armed_supply == "hammer" and sim.board.is_playable(tc) and sim.board.tile_at(tc) == MatchBoard.TILE_PINECONE:
+						_wobble_cell = tc
+						_wobble_t = 0.28
+						Sfx.play("invalid")
+						board_notice.emit("Pinecones cannot be smashed - clear tiles below them")
+						queue_redraw()
 						accept_event()
 						return
 					disarm_supply()
@@ -1044,25 +1081,36 @@ func _enqueue_resolution_events(res: Dictionary) -> void:
 				duration = 0.08,
 			})
 		elif etype == "shuffled":
-			_anim_queue.append({
-				type = "notice",
-				message = "Shuffling board!",
-				emitted = false,
-				age = 0.0,
-				duration = 0.02,
-			})
 			var smoves: Array = ev.get("moves", [])
 			if not smoves.is_empty():
 				_anim_queue.append({
 					type = "supply_shuffle",
 					moves = smoves,
 					post_state = ev.get("post_state", {}),
+					callout_text = "Shuffling Board!",
 					age = 0.0,
 					duration = 0.52,
 					leaf_accum = 0.0,
-					callout_shown = true,
+					callout_shown = false,
+					sfx_played = false,
 					applied = false,
 				})
+			else:
+				_anim_queue.append({
+					type = "notice",
+					message = "Shuffling board!",
+					emitted = false,
+					age = 0.0,
+					duration = 0.02,
+				})
+
+
+func _can_target_supply(supply_id: String, pos: Vector2i) -> bool:
+	if not sim or not sim.board:
+		return false
+	if supply_id == "hammer":
+		return sim.board.can_hammer(pos)
+	return sim.board.is_playable(pos)
 
 
 func play_supply_effect(supply_id: String, pos: Vector2i, res: Dictionary, pre_snapshot: Dictionary, pre_progress := {}) -> void:
@@ -1080,7 +1128,6 @@ func play_supply_effect(supply_id: String, pos: Vector2i, res: Dictionary, pre_s
 	var br := Look.board_rect
 	var ts := Look.tile_size
 	if supply_id == "shuffle":
-		Sfx.play("cascade", 0.92, -2.0)
 		var smoves: Array = []
 		var post_state := sim.board._visual_snapshot()
 		for ev: Dictionary in res.get("events", []):
@@ -1094,17 +1141,20 @@ func play_supply_effect(supply_id: String, pos: Vector2i, res: Dictionary, pre_s
 			type = "supply_shuffle",
 			moves = smoves,
 			post_state = post_state,
+			callout_text = "Fresh Breeze!",
 			age = 0.0,
 			duration = 0.56,
 			leaf_accum = 0.0,
 			callout_shown = false,
+			sfx_played = false,
 			applied = false,
 		})
 		queue_redraw()
 		return
 	var center := br.position + Vector2((pos.x + 0.5) * ts, (pos.y + 0.5) * ts)
 	if supply_id == "hammer":
-		var flip_x := -1.0 if (center.x + ts * 1.12 > Screen.view.x - 8.0) else 1.0
+		var right_limit := (Look.match3_rail_right.position.x - 6.0) if Look.match3_rail_mode else (Screen.view.x - 8.0)
+		var flip_x := -1.0 if (center.x + ts * 1.85 > right_limit) else 1.0
 		_anim_queue.append({
 			type = "supply_hammer",
 			pos = pos,
@@ -1135,12 +1185,17 @@ func play_supply_effect(supply_id: String, pos: Vector2i, res: Dictionary, pre_s
 	hud_updated.emit(int(res.moves_left), _vis_goal_status())
 	var first_ev_idx := _anim_queue.size()
 	_enqueue_resolution_events(res)
-	if supply_id in ["hammer", "bomb"] and first_ev_idx < _anim_queue.size():
-		var first_step: Dictionary = _anim_queue[first_ev_idx]
-		if str(first_step.get("type", "")) == "pop":
-			first_step["instant_crack"] = true
-			first_step["duration"] = 0.14 if supply_id == "hammer" else 0.18
-			first_step["from_supply"] = supply_id
+	if supply_id in ["hammer", "bomb"]:
+		var pop_idx := first_ev_idx
+		while pop_idx < _anim_queue.size() and str(_anim_queue[pop_idx].get("type", "")) == "pop":
+			var pstep: Dictionary = _anim_queue[pop_idx]
+			pstep["instant_crack"] = true
+			if pop_idx == first_ev_idx:
+				pstep["duration"] = 0.14 if supply_id == "hammer" else 0.18
+				pstep["from_supply"] = supply_id
+			else:
+				pstep["duration"] = 0.16
+			pop_idx += 1
 	move_committed.emit(res)
 	queue_redraw()
 
@@ -1243,7 +1298,7 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 		if org_c.x >= 0:
 			var cname := "SuperNova!" if ck == "acorn_acorn" else ("Woodland Burst!" if ck in ["line_bomb", "bomb_bomb"] else "Crossfire!")
 			_callouts.append({text = cname, pos = oc_c - Vector2(0, ts * 0.2), color = Look.HEARTH, style = "ribbon", age = 0.0, duration = 0.85})
-			_spawn_shockwave(oc_c, Color("ffe78f"), 0.032, 0.085, 0.36)
+			_spawn_shockwave(oc_c, Color("ffe78f"), 0.013, 0.048, 0.30, 0.32)
 
 	var sp_spawned: Array = step.get("spawned_specials", [])
 	for sp_ent: Variant in sp_spawned:
@@ -1254,9 +1309,9 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 			_bursts.append({pos = scenter, age = 0.0, duration = 0.30, col = Look.HEARTH, r = ts * 0.78, rot = 0.25})
 			_blasts.append({pos = sp_pos, age = 0.0, duration = 0.30, col = Color("fff2a6"), ring_scale = 1.65})
 
+	var from_bomb_sup := str(step.get("from_supply", "")) == "bomb"
 	if sp in [MatchBoard.SPECIAL_BOMB, MatchBoard.SPECIAL_ACORN] or stype == "combo":
 		Sfx.play("bomb")
-		var from_bomb_sup := str(step.get("from_supply", "")) == "bomb"
 		_shake_t = 0.20 if from_bomb_sup else 0.16
 		_shake_amp = 6.2 if from_bomb_sup else 4.5
 		if not instant_mode:
@@ -1265,13 +1320,14 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 			var borg: Vector2i = step.get("origin", Vector2i(-1, -1))
 			if borg.x >= 0:
 				var bc := br.position + Vector2((borg.x + 0.5) * ts, (borg.y + 0.5) * ts)
-				_blasts.append({pos = borg, age = -0.05, duration = 0.32, col = Look.HEARTH, ring_scale = 2.6})
-				_spawn_shockwave(bc, Look.HEARTH, 0.025, 0.072, 0.30)
+				if not from_bomb_sup:
+					_blasts.append({pos = borg, age = -0.05, duration = 0.32, col = Look.HEARTH, ring_scale = 2.6})
+				_spawn_shockwave(bc, Look.HEARTH, 0.010, 0.042, 0.26, 0.24)
 		elif sp == MatchBoard.SPECIAL_ACORN:
 			var aorg: Vector2i = step.get("origin", Vector2i(-1, -1))
 			if aorg.x >= 0:
 				var aoc := br.position + Vector2((aorg.x + 0.5) * ts, (aorg.y + 0.5) * ts)
-				_spawn_shockwave(aoc, Color("ffd859"), 0.028, 0.08, 0.32)
+				_spawn_shockwave(aoc, Color("ffd859"), 0.012, 0.046, 0.28, 0.30)
 				var abolt_i := 0
 				for tc_v: Variant in cells:
 					if tc_v is Dictionary:
@@ -1338,8 +1394,9 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 				token_count += 1
 
 		var burst_col: Color = Color("6b4928") if was_root else TILE_COLORS.get(kind, Look.HEARTH)
-		_blasts.append({pos = p, age = 0.0, duration = 0.24, col = burst_col, ring_scale = 1.0})
-		_spawn_shatter_for_cell(center, ts, kind, "roots" if was_root else kind)
+		if not from_bomb_sup:
+			_blasts.append({pos = p, age = 0.0, duration = 0.24, col = burst_col, ring_scale = 1.0})
+		_spawn_shatter_for_cell(center, ts, kind, "roots" if was_root else kind, not from_bomb_sup)
 
 	_vis_progress["cleared_by_kind"] = cur_by_kind
 	if wave_jars > 0:
@@ -1365,17 +1422,18 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 	hud_updated.emit(int(_pending_res.get("moves_left", sim.moves_left)), _vis_goal_status())
 
 
-func _spawn_shatter_for_cell(center: Vector2, ts: float, _tex_id: String, kind: String) -> void:
+func _spawn_shatter_for_cell(center: Vector2, ts: float, _tex_id: String, kind: String, with_burst := true) -> void:
 	var is_roots := (kind == "roots")
 	var col: Color = Color("6b4928") if is_roots else TILE_COLORS.get(kind, Look.HEARTH)
-	_bursts.append({
-		pos = center,
-		age = 0.0,
-		duration = 0.22 if is_roots else 0.26,
-		col = Look.SAGE if is_roots else col,
-		r = ts * (0.42 if is_roots else 0.56),
-		rot = _rng.randf_range(0.0, PI * 0.25),
-	})
+	if with_burst:
+		_bursts.append({
+			pos = center,
+			age = 0.0,
+			duration = 0.22 if is_roots else 0.26,
+			col = Look.SAGE if is_roots else col,
+			r = ts * (0.42 if is_roots else 0.56),
+			rot = _rng.randf_range(0.0, PI * 0.25),
+		})
 
 	for pi in 11:
 		var ang := (float(pi) / 11.0) * TAU + _rng.randf_range(-0.22, 0.22)
@@ -1455,14 +1513,17 @@ func _cell_at(pt: Vector2) -> Vector2i:
 	return Vector2i(int(floor((pt.x - br.position.x) / ts)), int(floor((pt.y - br.position.y) / ts)))
 
 
+func _shake_offset() -> Vector2:
+	if _shake_t <= 0.0:
+		return Vector2.ZERO
+	var k := clampf(_shake_t / 0.16, 0.0, 1.0)
+	return Vector2(sin(_pulse_t * 58.0), cos(_pulse_t * 47.0)) * (_shake_amp * k)
+
+
 func _draw() -> void:
 	if not sim or not sim.board:
 		return
-	var shake_off := Vector2.ZERO
-	if _shake_t > 0.0:
-		shake_off = Vector2(sin(_pulse_t * 58.0), cos(_pulse_t * 47.0)) * (_shake_amp * (_shake_t / 0.16))
-
-	var br := Rect2(Look.board_rect.position + shake_off, Look.board_rect.size)
+	var br := Rect2(Look.board_rect.position + _shake_offset(), Look.board_rect.size)
 	var ts := Look.tile_size
 	var st := _active_state()
 	var b := sim.board
@@ -1507,7 +1568,7 @@ func _draw() -> void:
 			var inst := bool(active_step.get("instant_crack", false))
 			for entry: Variant in active_step.get("cells", []):
 				if entry is Dictionary and not bool((entry as Dictionary).get("was_root", false)):
-					crack_map[(entry as Dictionary).pos] = 1.0 if inst else (float(active_step.age) / POP_CRACK_AT)
+					crack_map[(entry as Dictionary).pos] = 0.5 if inst else (float(active_step.age) / POP_CRACK_AT)
 		elif ast == "supply_hammer" and float(active_step.age) >= 0.21:
 			crack_map[active_step.pos] = clampf((float(active_step.age) - 0.21) / 0.05, 0.0, 1.0)
 
@@ -1580,8 +1641,6 @@ func _draw() -> void:
 				_draw_offset_cell(br, ts, st, active_step.a, off, 1.04)
 			"fall":
 				_draw_falling_moves(br, ts, st, active_step)
-			"supply_shuffle":
-				_draw_supply_shuffle_tiles(br, ts, active_step)
 	elif _pressing and _drag_cell != Vector2i(-1, -1) and _drag_offset.length() > 1.0:
 		if _drag_neighbor != Vector2i(-1, -1):
 			_draw_offset_cell(br, ts, st, _drag_neighbor, -_drag_offset, 1.0)
@@ -1629,11 +1688,7 @@ func _draw() -> void:
 		var sr := Rect2(br.position + Vector2(_selected.x * ts + 3.0, _selected.y * ts + 3.0), Vector2(ts - 6.0, ts - 6.0))
 		Shapes.rrect_line(self, sr, Look.HEARTH, 8.0, 3.5)
 
-	if _armed_supply != "":
-		var arm_pulse := 0.55 + 0.45 * sin(_pulse_t * 6.5)
-		if not shaped:
-			Shapes.rrect_line(self, br.grow(3.0), Color(Look.HEARTH, 0.72 * arm_pulse), 9.0, 3.0)
-	if _armed_supply != "" and b.is_playable(_hover_cell):
+	if _armed_supply != "" and _can_target_supply(_armed_supply, _hover_cell):
 		var pulse_r := 0.5 + 0.5 * sin(_pulse_t * 8.0)
 		var sup_tex_id := "supply_" + _armed_supply
 		if _armed_supply == "bomb":
@@ -1662,10 +1717,10 @@ func _draw() -> void:
 			if age_b >= fdur_b:
 				var fuse_u := clampf((age_b - fdur_b) / maxf(float(active_step.duration) - fdur_b, 0.01), 0.0, 1.0)
 				var warn_pulse := 0.5 + 0.5 * sin(age_b * 36.0)
-				_draw_bomb_zone(br, ts, b, bp, 0.22 + 0.28 * fuse_u + 0.12 * warn_pulse, 0.75 + 0.25 * warn_pulse)
+				_draw_bomb_zone(br, ts, b, bp, 0.22 + 0.26 * fuse_u + 0.10 * warn_pulse, 0.78 + 0.22 * warn_pulse)
 			elif b.is_playable(bp):
 				var lu := clampf(age_b / fdur_b, 0.0, 1.0)
-				_draw_bomb_zone(br, ts, b, bp, 0.10 + 0.12 * lu, 0.35 + 0.35 * lu)
+				_draw_bomb_zone(br, ts, b, bp, 0.16 + 0.16 * lu, 0.55 + 0.35 * lu)
 
 	if use_woven_frame:
 		var fw := br.size.x / (1.0 - FRAME_MARGIN_L - FRAME_MARGIN_R)
@@ -2111,10 +2166,12 @@ func _draw_bomb_zone(br: Rect2, ts: float, b: MatchBoard, center_cell: Vector2i,
 
 func _draw_supply_shuffle_tiles(br: Rect2, ts: float, active_step: Dictionary) -> void:
 	var u := clampf(float(active_step.get("age", 0.0)) / maxf(float(active_step.get("duration", 0.56)), 0.01), 0.0, 1.0)
-	var ease_u := smoothstep(0.0, 1.0, u)
-	var pull := sin(u * PI)
+	var u_pos := clampf(u / 0.88, 0.0, 1.0)
+	var ease_u := smoothstep(0.0, 1.0, u_pos)
+	var pull := sin(u_pos * PI)
 	var bc := br.get_center()
 	var half_icon := Vector2((ts - 4.0) * 0.5, (ts - 4.0) * 0.5)
+	var pad := ts * 0.35
 	for mv: Dictionary in active_step.get("moves", []):
 		var fp: Vector2i = mv.get("from", Vector2i(-1, -1))
 		var tp: Vector2i = mv.get("to", Vector2i(-1, -1))
@@ -2130,26 +2187,45 @@ func _draw_supply_shuffle_tiles(br: Rect2, ts: float, active_step: Dictionary) -
 		var a0 := v0.angle() if r0 > 1.0 else (float(fp.x - tp.x) * 0.5)
 		var a1 := v1.angle() if r1 > 1.0 else a0
 		var da := fposmod(a1 - a0, TAU)
-		if da < PI * 0.72:
+		if da < PI * 0.45:
 			da += TAU
-		var cur_r := lerpf(r0, r1, ease_u) * (1.0 - 0.40 * pull) + ts * 0.28 * pull
+		var cur_r := lerpf(r0, r1, ease_u) * (1.0 - 0.14 * pull) + ts * 0.16 * pull
 		var cur_a := a0 + da * ease_u
 		var pos_px := bc + Vector2(cos(cur_a), sin(cur_a)) * cur_r
-		var sc := 1.0 + 0.14 * pull
-		Shapes.ellipse(self, pos_px + Vector2(0.0, ts * 0.30), ts * 0.26 * sc, ts * 0.09 * sc, Color(0.10, 0.05, 0.02, 0.22 * (0.4 + 0.6 * pull)))
+		pos_px.x = clampf(pos_px.x, br.position.x + pad, br.end.x - pad)
+		pos_px.y = clampf(pos_px.y, br.position.y + pad, br.end.y - pad)
+		var sc := 1.0 + 0.12 * pull
+		Shapes.ellipse(self, pos_px + Vector2(0.0, ts * 0.30), ts * 0.26 * sc, ts * 0.09 * sc, Color(0.10, 0.05, 0.02, 0.24 * (0.4 + 0.6 * pull)))
 		var rect := Rect2(pos_px - half_icon, half_icon * 2.0).grow(-ts * 0.08)
 		_draw_piece_direct(rect, ts, kind, MatchBoard.SPECIAL_NONE, Vector2(sc, sc))
 
 
+func _bomb_origin(step: Dictionary, br: Rect2) -> Vector2:
+	return _supply_targets.get("bomb", step.get("start", br.get_center()))
+
+
 func _bomb_arc_pos(step: Dictionary, br: Rect2, ts: float) -> Vector2:
-	var p0: Vector2 = step.get("start", br.get_center())
+	var p0 := _bomb_origin(step, br)
 	var pos: Vector2i = step.get("pos", Vector2i.ZERO)
 	var p2 := br.position + Vector2((pos.x + 0.5) * ts, (pos.y + 0.5) * ts)
-	var apex_lift := clampf(p0.distance_to(p2) * 0.34, ts * 1.15, ts * 2.5)
-	var ctrl := p0.lerp(p2, 0.5) + Vector2(0.0, -apex_lift)
-	ctrl.y = maxf(ctrl.y, ts * 0.55)
+	var ctrl: Vector2
+	if p2.y < p0.y:
+		var lift := clampf(p0.distance_to(p2) * 0.28, ts * 0.95, ts * 2.1)
+		ctrl = Vector2(lerpf(p0.x, p2.x, 0.5), maxf(minf(p0.y, p2.y) - lift, ts * 0.48))
+	else:
+		var apex_lift := clampf(p0.distance_to(p2) * 0.34, ts * 1.15, ts * 2.4)
+		ctrl = p0.lerp(p2, 0.5) + Vector2(0.0, -apex_lift)
+		ctrl.y = maxf(ctrl.y, ts * 0.48)
 	var u := clampf(float(step.get("age", 0.0)) / maxf(float(step.get("flight_dur", 0.23)), 0.01), 0.0, 1.0)
 	return p0.lerp(ctrl, u).lerp(ctrl.lerp(p2, u), u)
+
+
+func _bomb_swell_scale(fuse_u: float) -> Vector2:
+	if fuse_u < 0.30:
+		var k := smoothstep(0.0, 1.0, fuse_u / 0.30)
+		return Vector2(lerpf(1.24, 1.0, k), lerpf(0.78, 1.0, k))
+	var s := (fuse_u - 0.30) / 0.70
+	return Vector2.ONE * lerpf(1.0, 1.34, s)
 
 
 func _hammer_pose(pos: Vector2i, flip_x: float, age: float, br: Rect2, ts: float, is_recoil: bool) -> Dictionary:
@@ -2162,6 +2238,19 @@ func _hammer_pose(pos: Vector2i, flip_x: float, age: float, br: Rect2, ts: float
 	var face_off := d_face.rotated(impact_rot)
 	var target_c := br.position + Vector2((pos.x + 0.5) * ts, (pos.y + 0.5) * ts)
 	var pivot_base := target_c - Vector2(face_off.x * flip_x, face_off.y)
+	var safe_top := 6.0 if Look.match3_rail_mode else (Look.match3_hud_rect.end.y + 6.0)
+
+	var cock_rot := 0.78
+	var lift_y := ts * 0.16
+	var head_top_local := Vector2((0.56 - grip_uv.x) * tex_w, (0.04 - grip_uv.y) * sz)
+	var head_left_local := Vector2((0.04 - grip_uv.x) * tex_w, (0.36 - grip_uv.y) * sz)
+	var head_corner_local := Vector2((0.04 - grip_uv.x) * tex_w, (0.04 - grip_uv.y) * sz)
+	var min_head_y := minf(head_top_local.rotated(cock_rot).y, minf(head_left_local.rotated(cock_rot).y, head_corner_local.rotated(cock_rot).y))
+	var headroom := (pivot_base.y - lift_y + min_head_y) - safe_top
+	if headroom < 0.0:
+		cock_rot = lerpf(0.78, 0.34, clampf(-headroom / (ts * 0.85), 0.0, 1.0))
+		min_head_y = minf(head_top_local.rotated(cock_rot).y, minf(head_left_local.rotated(cock_rot).y, head_corner_local.rotated(cock_rot).y))
+	var windup_pivot := Vector2(pivot_base.x + ts * 0.14 * flip_x, maxf(pivot_base.y - lift_y, safe_top - min_head_y))
 
 	var rot := 0.0
 	var sc := Vector2(flip_x, 1.0)
@@ -2171,36 +2260,38 @@ func _hammer_pose(pos: Vector2i, flip_x: float, age: float, br: Rect2, ts: float
 	var prev_rot := 0.0
 
 	if is_recoil:
-		var t := clampf(age / 0.19, 0.0, 1.0)
-		if t < 0.22:
-			var sq := 1.0 - (t / 0.22) * 0.5
-			rot = impact_rot * flip_x
-			sc = Vector2(flip_x * (1.0 + 0.12 * sq), 1.0 - 0.12 * sq)
-		else:
-			var rt := smoothstep(0.0, 1.0, (t - 0.22) / 0.78)
-			rot = lerpf(impact_rot, -0.18, rt) * flip_x
-			pivot = pivot_base + Vector2(ts * 0.12 * flip_x * rt, -ts * 0.28 * rt)
-			alpha = 1.0 - smoothstep(0.25, 1.0, t)
+		var t := clampf(age / 0.22, 0.0, 1.0)
+		var sq := sin((1.0 - clampf(t / 0.35, 0.0, 1.0)) * PI * 0.5)
+		sc = Vector2(flip_x * (1.0 + 0.14 * sq), 1.0 - 0.12 * sq)
+		var rt := smoothstep(0.0, 1.0, clampf((t - 0.15) / 0.85, 0.0, 1.0))
+		rot = lerpf(impact_rot, 0.18, rt) * flip_x
+		var reb_y := pivot_base.y - ts * 0.40 * sin(rt * PI * 0.78)
+		var min_ry := minf(head_top_local.rotated(rot * flip_x).y, head_corner_local.rotated(rot * flip_x).y)
+		reb_y = maxf(reb_y, safe_top - min_ry)
+		pivot = Vector2(pivot_base.x + ts * 0.28 * flip_x * rt, reb_y)
+		alpha = 1.0 - smoothstep(0.35, 1.0, t)
 	else:
 		if age < 0.10:
+			var pop_s := lerpf(0.68, 1.12, smoothstep(0.0, 1.0, age / 0.06)) if age < 0.06 else lerpf(1.12, 1.0, smoothstep(0.0, 1.0, (age - 0.06) / 0.04))
 			var k := ease(age / 0.10, 0.45)
-			rot = lerpf(0.05, 0.62, k) * flip_x
-			pivot = pivot_base + Vector2(ts * 0.14 * flip_x * k, -ts * 0.14 * k)
-			alpha = clampf(age / 0.05, 0.0, 1.0)
+			rot = lerpf(0.08, cock_rot, k) * flip_x
+			sc = Vector2(flip_x * pop_s, pop_s)
+			pivot = pivot_base.lerp(windup_pivot, k)
+			alpha = clampf(age / 0.04, 0.0, 1.0)
 		elif age < 0.16:
 			var breath := sin((age - 0.10) / 0.06 * PI)
-			rot = (0.62 + 0.04 * breath) * flip_x
-			pivot = pivot_base + Vector2(ts * 0.14 * flip_x, -ts * (0.14 + 0.02 * breath))
+			rot = (cock_rot + 0.04 * breath) * flip_x
+			pivot = windup_pivot + Vector2(0.0, maxf(-ts * 0.03 * breath, (safe_top - min_head_y) - windup_pivot.y))
 		else:
 			var w := clampf((age - 0.16) / 0.10, 0.0, 1.0)
 			var w_ease := w * w
-			rot = lerpf(0.62, impact_rot, w_ease) * flip_x
-			pivot = pivot_base + Vector2(ts * 0.14 * flip_x, -ts * 0.14) * (1.0 - w_ease)
-			if w > 0.20:
-				var pw := maxf(0.0, w - 0.28)
+			rot = lerpf(cock_rot, impact_rot, w_ease) * flip_x
+			pivot = windup_pivot.lerp(pivot_base, w_ease)
+			if w > 0.16:
+				var pw := maxf(0.0, w - 0.45)
 				var p_ease := pw * pw
-				prev_rot = lerpf(0.62, impact_rot, p_ease) * flip_x
-				smear = sin(w * PI) * 0.92
+				prev_rot = lerpf(cock_rot, impact_rot, p_ease) * flip_x
+				smear = sin(w * PI)
 
 	return {
 		pivot = pivot,
@@ -2210,7 +2301,7 @@ func _hammer_pose(pos: Vector2i, flip_x: float, age: float, br: Rect2, ts: float
 		alpha = alpha,
 		smear = smear,
 		local_rect = Rect2(-grip_uv.x * tex_w, -grip_uv.y * sz, tex_w, sz),
-		head_local = Vector2((0.28 - grip_uv.x) * tex_w, (0.34 - grip_uv.y) * sz),
+		head_local = Vector2((0.18 - grip_uv.x) * tex_w, (0.36 - grip_uv.y) * sz),
 		target_c = target_c,
 	}
 
@@ -2236,8 +2327,9 @@ func _draw_hammer_pose(pose: Dictionary, ts: float, draw_shadow: bool) -> void:
 		var a_prev := p_prev.angle()
 		var da := wrapf(a_now - a_prev, -PI, PI)
 		if absf(da) > 0.06:
-			Shapes.arc(self, pivot, r_smear, a_prev, a_prev + da, 14, Color(1.0, 0.94, 0.76, 0.44 * smear * alpha), ts * 0.26)
-			Shapes.arc(self, pivot, r_smear * 0.92, a_prev, a_prev + da, 14, Color(1.0, 0.98, 0.90, 0.52 * smear * alpha), ts * 0.10)
+			Shapes.arc(self, pivot, r_smear * 1.03, a_prev, a_prev + da, 14, Color(Look.HONEY, 0.36 * smear * alpha), ts * 0.34)
+			Shapes.arc(self, pivot, r_smear * 0.98, a_prev, a_prev + da, 14, Color(Look.HEARTH, 0.52 * smear * alpha), ts * 0.22)
+			Shapes.arc(self, pivot, r_smear * 0.93, a_prev, a_prev + da, 14, Color(1.0, 0.99, 0.92, 0.85 * smear * alpha), ts * 0.10)
 	_draw_tex_xform(_textures["supply_hammer"], pivot, rot, sc, pose.local_rect as Rect2, Color(1.0, 1.0, 1.0, alpha))
 
 
@@ -2245,27 +2337,34 @@ func _draw_active_tools(br: Rect2, ts: float, active_step: Dictionary) -> void:
 	if not active_step.is_empty():
 		var ast := str(active_step.get("type", ""))
 		if ast == "supply_shuffle":
+			_draw_supply_shuffle_tiles(br, ts, active_step)
 			var u := clampf(float(active_step.get("age", 0.0)) / maxf(float(active_step.get("duration", 0.56)), 0.01), 0.0, 1.0)
-			var env := clampf(u / 0.22, 0.0, 1.0) * clampf((1.0 - u) / 0.32, 0.0, 1.0)
+			var env := clampf(u / 0.20, 0.0, 1.0) * clampf((1.0 - u) / 0.28, 0.0, 1.0)
 			var bc := br.get_center()
 			var min_dim := minf(br.size.x, br.size.y)
-			for ri in 3:
-				var rad := min_dim * (0.20 + float(ri) * 0.11)
-				var base_a := u * (4.6 + float(ri) * 1.1) + float(ri) * 2.1
-				var wcol := Color(0.88, 0.96, 0.80, 0.36 * env) if ri % 2 == 0 else Color(1.0, 0.95, 0.74, 0.30 * env)
-				Shapes.arc(self, bc, rad, base_a, base_a + PI * 0.85, 16, wcol, 4.0 - float(ri) * 0.6)
-			if _textures.has("supply_shuffle"):
-				var vz := min_dim * lerpf(0.38, 0.62, sin(u * PI))
-				_draw_tex_xform(_textures["supply_shuffle"], bc, u * TAU * 0.85, Vector2.ONE, Rect2(-vz * 0.5, -vz * 0.5, vz, vz), Color(1.0, 1.0, 1.0, 0.48 * env))
+			for ri in 4:
+				var rad := min_dim * (0.16 + float(ri) * 0.095)
+				var base_a := u * (5.2 + float(ri) * 1.1) + float(ri) * 1.57
+				var wcol := Color(0.88, 0.96, 0.80, 0.42 * env) if ri % 2 == 0 else Color(1.0, 0.95, 0.74, 0.36 * env)
+				Shapes.arc(self, bc, rad, base_a, base_a + PI * 0.88, 16, wcol, 4.4 - float(ri) * 0.55)
+			for li in 6:
+				var la := u * 6.4 + float(li) * (TAU / 6.0)
+				var lrad := min_dim * (0.20 + 0.12 * float(li % 3))
+				var lpos := bc + Vector2(cos(la), sin(la)) * lrad
+				var lt := la + PI * 0.5
+				var fwd := Vector2(cos(lt), sin(lt)) * (ts * 0.16)
+				var side := Vector2(-sin(lt), cos(lt)) * (ts * 0.075)
+				var lpts := PackedVector2Array([lpos + fwd, lpos + side, lpos - fwd, lpos - side])
+				Shapes.poly_around(self, lpos, lpts, Color(Look.SAGE if li % 2 == 0 else Color("ffe89e"), 0.88 * env))
 		elif ast == "supply_hammer":
 			var pose := _hammer_pose(active_step.pos, float(active_step.get("flip_x", 1.0)), float(active_step.age), br, ts, false)
-			_draw_hammer_pose(pose, ts, float(active_step.age) >= 0.14)
+			_draw_hammer_pose(pose, ts, true)
 		elif ast == "supply_bomb" and _textures.has("supply_bomb"):
 			var age_b := float(active_step.age)
 			var dur_b := maxf(float(active_step.duration), 0.01)
 			var fdur := maxf(float(active_step.get("flight_dur", 0.23)), 0.01)
 			var bp: Vector2i = active_step.pos
-			var p0: Vector2 = active_step.get("start", br.get_center())
+			var p0 := _bomb_origin(active_step, br)
 			var p2 := br.position + Vector2((bp.x + 0.5) * ts, (bp.y + 0.5) * ts)
 			var aspect := 105.0 / 121.0
 			if age_b < fdur:
@@ -2276,27 +2375,44 @@ func _draw_active_tools(br: Rect2, ts: float, active_step: Dictionary) -> void:
 				var sz := ts * (0.64 + 0.44 * sin(fu * PI) + 0.34 * fu)
 				var w := sz * aspect
 				var tilt_dir := -1.0 if p2.x < p0.x else 1.0
-				var rot := sin(fu * PI) * 0.34 * tilt_dir
+				var rot := lerpf(-0.42, 0.26, smoothstep(0.0, 1.0, fu)) * tilt_dir
 				_draw_tex_xform(_textures["supply_bomb"], pos_px, rot, Vector2.ONE, Rect2(-w * 0.5, -sz * 0.5, w, sz))
 			else:
 				var fuse_u := clampf((age_b - fdur) / maxf(dur_b - fdur, 0.01), 0.0, 1.0)
 				Shapes.ellipse(self, p2 + Vector2(0.0, ts * 0.30), ts * lerpf(0.36, 0.46, fuse_u), ts * 0.13, Color(0.08, 0.04, 0.01, 0.34))
-				var sc := Vector2.ONE
-				if fuse_u < 0.30:
-					var k := smoothstep(0.0, 1.0, fuse_u / 0.30)
-					sc = Vector2(lerpf(1.24, 1.0, k), lerpf(0.78, 1.0, k))
-				else:
-					var s := (fuse_u - 0.30) / 0.70
-					sc = Vector2.ONE * lerpf(1.0, 1.34, s)
-				var jitter := Vector2(sin(age_b * 96.0), cos(age_b * 114.0)) * (2.8 * fuse_u)
-				var tint := Color(1.0 + 0.55 * fuse_u, 1.0 + 0.32 * fuse_u, 1.0 - 0.14 * fuse_u, 1.0)
+				var sc := _bomb_swell_scale(fuse_u)
+				var jitter := Vector2(sin(age_b * 96.0), cos(age_b * 114.0)) * (2.6 * fuse_u)
+				var tint := Color(1.0 + 0.18 * fuse_u, 1.0 + 0.08 * fuse_u, 1.0 - 0.10 * fuse_u, 1.0)
 				var w := ts * aspect
 				_draw_tex_xform(_textures["supply_bomb"], p2 + jitter, sin(age_b * 68.0) * 0.08 * fuse_u, sc, Rect2(-w * 0.5, -ts * 0.5, w, ts), tint)
 
+	var b := sim.board if sim else null
 	for tf: Dictionary in _tool_fx:
-		if str(tf.get("kind", "")) == "hammer_recoil":
+		var tkind := str(tf.get("kind", ""))
+		if tkind == "hammer_recoil":
 			var pose := _hammer_pose(tf.pos, float(tf.get("flip_x", 1.0)), float(tf.age), br, ts, true)
 			_draw_hammer_pose(pose, ts, false)
+		elif tkind == "bomb_blast_zone" and b:
+			var t := clampf(float(tf.get("age", 0.0)) / maxf(float(tf.get("duration", 0.28)), 0.01), 0.0, 1.0)
+			var fade := 1.0 - t
+			var center_cell: Vector2i = tf.pos
+			var exp_pad := ts * 0.08 * t
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var tp := center_cell + Vector2i(dx, dy)
+					if b.is_playable(tp):
+						var tr := Rect2(br.position + Vector2(tp.x * ts - 1.0 - exp_pad, tp.y * ts - 1.0 - exp_pad), Vector2(ts + 2.0 + exp_pad * 2.0, ts + 2.0 + exp_pad * 2.0))
+						Shapes.rrect(self, tr, Color(1.0, 0.56, 0.18, 0.30 * fade), 6.0)
+						for edge: Array in [
+							[Vector2i(0, -1), tr.position, Vector2(tr.end.x, tr.position.y)],
+							[Vector2i(1, 0), Vector2(tr.end.x, tr.position.y), tr.end],
+							[Vector2i(0, 1), tr.end, Vector2(tr.position.x, tr.end.y)],
+							[Vector2i(-1, 0), Vector2(tr.position.x, tr.end.y), tr.position],
+						]:
+							var nb := tp + (edge[0] as Vector2i)
+							var in_3x3 := absi(nb.x - center_cell.x) <= 1 and absi(nb.y - center_cell.y) <= 1 and b.is_playable(nb)
+							if not in_3x3:
+								Shapes.polyline(self, PackedVector2Array([edge[1], edge[2]]), Color(1.0, 0.90, 0.46, 0.88 * fade), 4.0 * (1.0 - t * 0.45))
 
 
 func _draw_icon(id: String, rect: Rect2, tint := Color.WHITE) -> void:
@@ -2332,11 +2448,11 @@ func _spawn_lightning(from_pt: Vector2, to_pt: Vector2, delay := 0.0) -> void:
 	_lightning_bolts.append({pts = pts, age = -delay, duration = 0.24})
 
 
-func _spawn_shockwave(origin_px: Vector2, col := Color("ffdf85"), force := 0.028, thickness := 0.075, dur := 0.34) -> void:
+func _spawn_shockwave(origin_px: Vector2, col := Color("ffdf85"), force := 0.012, thickness := 0.045, dur := 0.28, max_radius := 0.30) -> void:
 	if instant_mode:
 		return
 	_ensure_fx_layers()
-	_shockwaves.append({pos = origin_px, col = col, force = force, thickness = thickness, age = 0.0, duration = dur})
+	_shockwaves.append({pos = origin_px, col = col, force = force, thickness = thickness, max_radius = max_radius, age = 0.0, duration = dur})
 	while _shockwaves.size() > 2:
 		_shockwaves.pop_front()
 
@@ -2402,8 +2518,11 @@ func _spawn_material_shards(step: Dictionary, br: Rect2, ts: float) -> void:
 func _draw_fx_additive(ci: CanvasItem) -> void:
 	if not sim or not sim.board:
 		return
-	var br := Look.board_rect
+	var br := Rect2(Look.board_rect.position + _shake_offset(), Look.board_rect.size)
 	var ts := Look.tile_size
+	if _armed_supply != "" and not sim.board.has_holes():
+		var arm_pulse := 0.55 + 0.45 * sin(_pulse_t * 6.5)
+		Shapes.rrect_line(ci, br.grow(-2.0), Color(Look.HEARTH, 0.55 + 0.35 * arm_pulse), 8.0, 3.0)
 	var active_step: Dictionary = _anim_queue[0] if not _anim_queue.is_empty() else {}
 	if not active_step.is_empty() and str(active_step.get("type", "")) == "swap":
 		var u := clampf(float(active_step.get("age", 0.0)) / maxf(float(active_step.get("duration", 0.16)), 0.01), 0.0, 1.0)
@@ -2431,23 +2550,31 @@ func _draw_fx_additive(ci: CanvasItem) -> void:
 		var fdur := maxf(float(active_step.get("flight_dur", 0.23)), 0.01)
 		if age_b < fdur:
 			var bpos := _bomb_arc_pos(active_step, br, ts)
-			Shapes.glow(ci, bpos + Vector2(0.0, -ts * 0.20), ts * 0.52, Color(1.0, 0.74, 0.32, 0.55))
+			Shapes.glow(ci, bpos + Vector2(0.0, -ts * 0.22), ts * 0.44, Color(1.0, 0.72, 0.28, 0.42))
 		else:
 			var bp: Vector2i = active_step.pos
 			var bc := br.position + Vector2((bp.x + 0.5) * ts, (bp.y + 0.5) * ts)
 			var fuse_u := clampf((age_b - fdur) / maxf(float(active_step.duration) - fdur, 0.01), 0.0, 1.0)
-			Shapes.glow(ci, bc, ts * lerpf(0.65, 1.45, fuse_u), Color(1.0, 0.68, 0.28, 0.42 + 0.48 * fuse_u))
+			var sc_y := _bomb_swell_scale(fuse_u).y
+			Shapes.glow(ci, bc + Vector2(0.0, -ts * 0.30 * sc_y), ts * lerpf(0.45, 0.85, fuse_u), Color(1.0, 0.62, 0.20, 0.24 + 0.24 * fuse_u))
 	elif not active_step.is_empty() and str(active_step.get("type", "")) == "supply_shuffle":
 		var u := clampf(float(active_step.get("age", 0.0)) / maxf(float(active_step.get("duration", 0.56)), 0.01), 0.0, 1.0)
 		var env := sin(u * PI)
-		Shapes.glow(ci, br.get_center(), minf(br.size.x, br.size.y) * 0.48, Color(0.75, 0.96, 0.65, 0.28 * env))
+		Shapes.glow(ci, br.get_center(), minf(br.size.x, br.size.y) * 0.46, Color(0.75, 0.96, 0.65, 0.22 * env))
 
 	for tf: Dictionary in _tool_fx:
-		if str(tf.get("kind", "")) == "hammer_recoil" and float(tf.get("age", 0.0)) < 0.08:
+		var tkind := str(tf.get("kind", ""))
+		if tkind == "hammer_recoil" and float(tf.get("age", 0.0)) < 0.08:
 			var tp: Vector2i = tf.pos
 			var tc := br.position + Vector2((tp.x + 0.5) * ts, (tp.y + 0.5) * ts)
 			var rf := 1.0 - clampf(float(tf.get("age", 0.0)) / 0.08, 0.0, 1.0)
-			Shapes.glow(ci, tc, ts * 0.95, Color(1.0, 0.92, 0.62, 0.68 * rf))
+			Shapes.glow(ci, tc, ts * 0.88, Color(1.0, 0.92, 0.62, 0.58 * rf))
+		elif tkind == "bomb_blast_zone":
+			var bt := clampf(float(tf.get("age", 0.0)) / maxf(float(tf.get("duration", 0.28)), 0.01), 0.0, 1.0)
+			var bfade := 1.0 - bt
+			var zp: Vector2i = tf.pos
+			var zc := br.position + Vector2((zp.x + 0.5) * ts, (zp.y + 0.5) * ts)
+			Shapes.glow(ci, zc, ts * lerpf(1.35, 2.05, bt), Color(1.0, 0.72, 0.30, 0.34 * bfade))
 
 	for bm in _beams:
 		if float(bm.age) < 0.0:

@@ -430,11 +430,15 @@ func activate_special(pos: Vector2i) -> Dictionary:
 	return _finish_move(pos, pos, cascades, events, stats)
 
 
-func apply_hammer(pos: Vector2i) -> Dictionary:
+func can_hammer(pos: Vector2i) -> bool:
 	if not is_playable(pos):
-		return _empty_move_result()
-	if not has_jar(pos) and not has_roots(pos) and dirt_at(pos) <= 0 \
-			and (tile_at(pos) == "" or tile_at(pos) == TILE_PINECONE):
+		return false
+	return has_jar(pos) or has_roots(pos) or dirt_at(pos) > 0 \
+		or (tile_at(pos) != "" and tile_at(pos) != TILE_PINECONE)
+
+
+func apply_hammer(pos: Vector2i) -> Dictionary:
+	if not can_hammer(pos):
 		return _empty_move_result()
 	return _apply_direct_cells(pos, [pos], "hammer")
 

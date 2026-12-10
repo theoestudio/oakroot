@@ -1467,6 +1467,18 @@ func _burrow_perks_supplies_and_vfx() -> void:
 		and s_shaped.special_at(Vector2i(1, 1)) == MatchBoard.SPECIAL_BOMB,
 		"apply_supply_shuffle permutation moves preserve holes, blockers, and specials")
 
+	# MatchBoard.can_hammer agrees with apply_hammer across playable cells, holes, blockers, and pinecones.
+	var hchk := _blank_board(5, 5, 516, "acorn")
+	hchk.set_hole(Vector2i(0, 0), true)
+	hchk.set_tile(Vector2i(1, 1), MatchBoard.TILE_PINECONE)
+	hchk.set_jar(Vector2i(2, 2), 1)
+	hchk.set_roots(Vector2i(3, 3), true)
+	hchk.set_dirt(Vector2i(4, 4), 1)
+	check(not hchk.can_hammer(Vector2i(0, 0)) and not hchk.can_hammer(Vector2i(1, 1)) \
+		and hchk.can_hammer(Vector2i(2, 2)) and hchk.can_hammer(Vector2i(3, 3)) \
+		and hchk.can_hammer(Vector2i(4, 4)) and hchk.can_hammer(Vector2i(1, 2)),
+		"MatchBoard.can_hammer rejects holes/pinecones and accepts tiles/blockers")
+
 	var sim_rt := LevelSim.from_dict(sim.to_dict())
 	check(sim_rt.extra_moves == 6 and sim_rt.starting_specials.size() == 3,
 		"LevelSim save/restore preserves extra_moves and starting_specials")
@@ -1481,9 +1493,11 @@ func _burrow_perks_supplies_and_vfx() -> void:
 		"Match3View processes pinecone_drop events and launches drop_pinecone tokens")
 	check(m3v_src.contains("\"supply_hammer\"") and m3v_src.contains("\"supply_bomb\"") \
 		and m3v_src.contains("\"supply_shuffle\"") and m3v_src.contains("func _draw_tex_xform(") \
-		and m3h_src.contains("func get_supply_targets(") and main_src.contains("_sync_match3_hud_targets()") \
+		and m3v_src.contains("func _shake_offset(") and m3v_src.contains("func _pop_step_now(") \
+		and m3v_src.contains("bomb_blast_zone") and m3h_src.contains("func get_supply_targets(") \
+		and main_src.contains("_sync_match3_hud_targets()") and main_src.contains("if not owned:\n\t\tvar bres := burrow.buy_supply(supply_id)") \
 		and m3v_src.contains("func play_victory_finale("),
-		"Match3View animates physical hammer/bomb/shuffle tools with safe transform helper and exposes play_victory_finale")
+		"Match3View animates physical hammer/bomb/shuffle tools safely and Main defers auto-buy until confirmation")
 	check(m3v_src.contains("class _FxAdditiveLayer") and m3v_src.contains("combo_merge") and m3v_src.contains("_hitstop_t") \
 		and m3v_src.contains("shockwave.gdshader") and m3v_src.contains("_draw_shaped_frame"),
 		"Match3View includes additive FX layer, combo_merge, hitstop, shockwave shader, and shaped contours")

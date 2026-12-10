@@ -134,7 +134,28 @@ func _run_supplies_capture() -> void:
 		for sid in ["hammer", "bomb", "shuffle"]:
 			main.burrow.buy_supply(sid)
 
-	if not Look.is_portrait:
+	if Look.match3_rail_mode:
+		# Phone landscape 844x390 rail mode on Level 3.
+		var mv := await _prepare_supply_level(3)
+		var r6_pre: Dictionary = main.level_sim.board._visual_snapshot()
+		var r6_prog: Dictionary = main.level_sim.progress.duplicate(true)
+		var r6_res: Dictionary = main.level_sim.use_hammer(Vector2i(6, 3))
+		mv.play_supply_effect("hammer", Vector2i(6, 3), r6_res, r6_pre, r6_prog)
+		if mv._anim_queue.is_empty() or float(mv._anim_queue[0].get("flip_x", 1.0)) >= 0.0:
+			_fail_supplies("rail mode Col-6 hammer did not flip left away from right rail")
+			return
+		_step_view(mv, 7)
+		await _shot("rail_hammer_col6_windup")
+
+		mv = await _prepare_supply_level(3)
+		var r0_pre: Dictionary = main.level_sim.board._visual_snapshot()
+		var r0_prog: Dictionary = main.level_sim.progress.duplicate(true)
+		var r0_res: Dictionary = main.level_sim.use_hammer(Vector2i(3, 0))
+		mv.play_supply_effect("hammer", Vector2i(3, 0), r0_res, r0_pre, r0_prog)
+		_step_view(mv, 7)
+		await _shot("rail_hammer_row0_windup")
+		print("SUPPLIES_RAIL_OK")
+	elif not Look.is_portrait:
 		var mv := await _prepare_supply_level(3)
 		var sup_targets: Dictionary = main.match3_hud.get_supply_targets()
 		if not sup_targets.has("bomb") or sup_targets["bomb"] == Vector2.ZERO:
@@ -157,8 +178,8 @@ func _run_supplies_capture() -> void:
 		_step_view(mv, 7)
 		await _shot("hammer_02_swing")
 		_step_view(mv, 2)
-		if mv._hitstop_t <= 0.0 or mv._tool_fx.is_empty():
-			_fail_supplies("hammer impact did not set hitstop (%f) and tool_fx (%d)" % [mv._hitstop_t, mv._tool_fx.size()])
+		if mv._hitstop_t <= 0.0 or mv._tool_fx.is_empty() or int(mv._display_state.jar[2][3]) != 0:
+			_fail_supplies("hammer impact did not immediately break jar with hitstop and recoil")
 			return
 		await _shot("hammer_03_impact")
 		_step_view(mv, 7)
@@ -170,6 +191,19 @@ func _run_supplies_capture() -> void:
 		if resolved[0] != 1 or not mv._display_state.is_empty():
 			_fail_supplies("hammer did not resolve cleanly (resolved=%d)" % resolved[0])
 			return
+
+		# Row-0 hammer clearance capture on (3, 0).
+		mv = await _prepare_supply_level(3)
+		var hr0_pre: Dictionary = main.level_sim.board._visual_snapshot()
+		var hr0_prog: Dictionary = main.level_sim.progress.duplicate(true)
+		var hr0_res: Dictionary = main.level_sim.use_hammer(Vector2i(3, 0))
+		mv.play_supply_effect("hammer", Vector2i(3, 0), hr0_res, hr0_pre, hr0_prog)
+		_step_view(mv, 7)
+		await _shot("hammer_row0_windup")
+		for _t in 150:
+			if mv._anim_queue.is_empty() and mv._tool_fx.is_empty():
+				break
+			_step_view(mv, 1)
 
 		# 2. Ember Satchel on (2, 3) launched from HUD supply button.
 		mv = await _prepare_supply_level(3)
@@ -185,13 +219,16 @@ func _run_supplies_capture() -> void:
 		await _shot("bomb_01_launch")
 		_step_view(mv, 16)
 		await _shot("bomb_02_swell")
-		_step_view(mv, 7)
+		_step_view(mv, 6)
+		if int(mv._display_state.jar[2][3]) != 0:
+			_fail_supplies("bomb detonation did not clear 3x3 target jar on detonation")
+			return
 		await _shot("bomb_03_detonate")
 		for _t in 180:
 			if mv._anim_queue.is_empty() and mv._hitstop_t <= 0.0:
 				break
 			_step_view(mv, 1)
-		if resolved[0] != 2 or not mv._display_state.is_empty():
+		if resolved[0] != 3 or not mv._display_state.is_empty():
 			_fail_supplies("bomb did not resolve cleanly (resolved=%d)" % resolved[0])
 			return
 
@@ -213,7 +250,7 @@ func _run_supplies_capture() -> void:
 			if mv._anim_queue.is_empty():
 				break
 			_step_view(mv, 1)
-		if resolved[0] != 3 or not mv._display_state.is_empty():
+		if resolved[0] != 4 or not mv._display_state.is_empty():
 			_fail_supplies("shuffle did not resolve cleanly (resolved=%d)" % resolved[0])
 			return
 
@@ -240,7 +277,18 @@ func _run_supplies_capture() -> void:
 		_step_view(mv, 7)
 		await _shot("portrait_hammer_edge_windup")
 		_step_view(mv, 9)
+		if str(mv._display_state.grid[3][6]) != "":
+			_fail_supplies("portrait right-edge hammer did not clear target cell immediately on impact")
+			return
 		await _shot("portrait_hammer_edge_impact")
+
+		mv = await _prepare_supply_level(5)
+		var br0_pre: Dictionary = main.level_sim.board._visual_snapshot()
+		var br0_prog: Dictionary = main.level_sim.progress.duplicate(true)
+		var br0_res: Dictionary = main.level_sim.use_supply_bomb(Vector2i(3, 0))
+		mv.play_supply_effect("bomb", Vector2i(3, 0), br0_res, br0_pre, br0_prog)
+		_step_view(mv, 6)
+		await _shot("portrait_bomb_row0_launch")
 
 		mv = await _prepare_supply_level(5)
 		var bp_pre: Dictionary = main.level_sim.board._visual_snapshot()

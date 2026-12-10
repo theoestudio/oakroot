@@ -338,16 +338,15 @@ func _on_match3_supply_pressed(supply_id: String) -> void:
 			if toast_banner:
 				toast_banner.show_toast("Wait for tiles to finish settling...", 1.2)
 			return
-	if burrow.supply_count(supply_id) <= 0:
+	if supply_id != "shuffle" and match3_view._armed_supply == supply_id:
+		match3_view.arm_supply(supply_id)
+		if toast_banner and not toast_banner.has_active_unlock():
+			toast_banner.hide_banner()
+		return
+	var owned_cnt := burrow.supply_count(supply_id)
+	if owned_cnt <= 0:
 		var reason := burrow.can_buy_supply(supply_id)
-		if reason == "":
-			var bres := burrow.buy_supply(supply_id)
-			if bool(bres.ok):
-				Sfx.play("buy")
-				save_all()
-				if match3_hud:
-					match3_hud.refresh()
-		else:
+		if reason != "":
 			Sfx.play("invalid")
 			if toast_banner:
 				var need := 0
@@ -356,29 +355,46 @@ func _on_match3_supply_pressed(supply_id: String) -> void:
 						need = maxi(1, int(sdef.cost) - burrow.coins)
 				toast_banner.show_toast("Need %d more coins for that tool" % need, 2.0)
 			return
+		if supply_id == "shuffle":
+			var bres := burrow.buy_supply(supply_id)
+			if bool(bres.ok):
+				Sfx.play("buy")
+				save_all()
+				if match3_hud:
+					match3_hud.refresh()
 	if supply_id == "shuffle":
 		if not burrow.use_supply("shuffle"):
 			return
+		match3_view.disarm_supply()
 		var pre_snap := level_sim.board._visual_snapshot() if not match3_view.instant_mode else {}
 		var res := level_sim.use_supply_shuffle()
 		save_all()
 		save_level_progress()
 		if match3_hud:
 			match3_hud.refresh()
+		if toast_banner and not toast_banner.has_active_unlock():
+			toast_banner.hide_banner()
 		_sync_match3_hud_targets()
 		match3_view.play_supply_effect("shuffle", Vector2i.ZERO, res, pre_snap)
 		return
-	var was_same := match3_hud != null and match3_view._armed_supply == supply_id
 	match3_view.arm_supply(supply_id)
-	if not was_same and toast_banner:
+	if toast_banner:
 		var label := "Ember Satchel (3x3 blast)" if supply_id == "bomb" else "Acorn Hammer (smash 1 cell)"
-		toast_banner.show_toast("Tap a tile or obstacle to use %s" % label, 2.4)
+		if owned_cnt > 0:
+			toast_banner.show_toast("Tap a tile or obstacle to use %s" % label, 2.4)
+		else:
+			var cost := 0
+			for sdef in Burrow.supply_catalog():
+				if str(sdef.id) == supply_id:
+					cost = int(sdef.cost)
+			toast_banner.show_toast("Tap a tile or obstacle to buy & use %s (%dc)" % [label, cost], 2.4)
 
 
 func _on_supply_target_chosen(supply_id: String, pos: Vector2i) -> void:
 	if mode != "match3" or not level_sim or level_sim.won or level_sim.lost or not match3_view:
 		return
-	if burrow.supply_count(supply_id) <= 0:
+	var owned := burrow.supply_count(supply_id) > 0
+	if not owned and burrow.can_buy_supply(supply_id) != "":
 		return
 	var pre_snap := level_sim.board._visual_snapshot() if not match3_view.instant_mode else {}
 	var pre_progress := level_sim.progress.duplicate(true)
@@ -394,8 +410,15 @@ func _on_supply_target_chosen(supply_id: String, pos: Vector2i) -> void:
 		if toast_banner:
 			toast_banner.show_toast("Pick a tile or obstacle on the board", 2.0)
 		return
+	if not owned:
+		var bres := burrow.buy_supply(supply_id)
+		if not bool(bres.ok):
+			return
+		Sfx.play("buy")
 	burrow.use_supply(supply_id)
 	save_all()
+	if toast_banner and not toast_banner.has_active_unlock():
+		toast_banner.hide_banner()
 	if match3_hud:
 		match3_hud.refresh()
 	_sync_match3_hud_targets()
