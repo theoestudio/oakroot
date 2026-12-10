@@ -388,6 +388,7 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 	_hop_lift = 0.0
 	_is_seated = (state == "sit_read")
 
+	var is_owl := (rig_id == "little_owl")
 	var p_t := t + _phase
 	match state:
 		"waddle":
@@ -400,8 +401,13 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 			_pose_bone("torso", Vector2(0.0, step_bob * 0.8), stride * 3.5, Vector2(1.0 + step_bob * 0.02, 1.0 - step_bob * 0.02))
 			_pose_bone("head", Vector2(1.0, step_bob * 0.5), -stride * 2.5 + 1.5)
 			_pose_bone("tail", Vector2.ZERO, sin(w - 0.8) * 12.0)
-			_pose_bone("arm_back", Vector2.ZERO, stride * 18.0)
-			_pose_bone("arm_front", Vector2.ZERO, -stride * 16.0)
+			if is_owl:
+				_pose_bone("arm_back", Vector2.ZERO, -5.0 - step_bob * 5.0 + stride * 4.0)
+				_pose_bone("arm_front", Vector2.ZERO, 5.0 + step_bob * 5.0 + stride * 4.0)
+				_pose_bone("prop", Vector2(0.0, step_bob * 0.6), -stride * 7.0)
+			else:
+				_pose_bone("arm_back", Vector2.ZERO, stride * 18.0)
+				_pose_bone("arm_front", Vector2.ZERO, -stride * 16.0)
 			# Pendulum leg swing: negative angle swings hanging foot forward (+X); lift during forward swing.
 			var foot_l_y := -swing_vel * 3.0 if swing_vel > 0.0 else step_bob * 1.4
 			var foot_r_y := swing_vel * 3.0 if swing_vel < 0.0 else step_bob * 1.4
@@ -415,9 +421,14 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 			_pose_bone("torso", Vector2(-1.0, 2.0 + sway * 0.6), -4.0 + sway * 1.4, Vector2(1.03, 0.96))
 			_pose_bone("head", Vector2(1.5, 1.8 + sway * 0.5), 9.0 + sin(p_t * 1.3) * 2.5)
 			_pose_bone("tail", Vector2.ZERO, 8.0 + sway * 6.0)
-			_pose_bone("arm_back", Vector2(1.5, 1.5), -10.0)
-			_pose_bone("arm_front", Vector2(2.0, 2.5), -11.0 + sway * 2.0)
-			_pose_bone("prop", Vector2(0.0, 1.0), 6.0)
+			if is_owl:
+				_pose_bone("arm_back", Vector2(-0.5, 1.0), -6.0 - sway * 1.5)
+				_pose_bone("arm_front", Vector2(0.5, 1.0), 2.0 + sway * 1.5)
+				_pose_bone("prop", Vector2(-1.0, 2.0), 6.0)
+			else:
+				_pose_bone("arm_back", Vector2(1.5, 1.5), -10.0)
+				_pose_bone("arm_front", Vector2(2.0, 2.5), -11.0 + sway * 2.0)
+				_pose_bone("prop", Vector2(0.0, 1.0), 6.0)
 			_pose_bone("foot_l", Vector2(3.5, -3.5), -22.0)
 			_pose_bone("foot_r", Vector2(5.0, -3.0), -18.0)
 			squash = 0.03
@@ -429,18 +440,23 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 			_pose_bone("torso", Vector2(0.0, sip_lift * 1.0), -2.0 * sip_lift, Vector2(1.02, 0.98))
 			_pose_bone("head", Vector2(1.0, sip_lift * 1.2), 6.0 * sip_lift)
 			_pose_bone("tail", Vector2.ZERO, sin(p_t * 2.6) * 7.0)
-			if bones.has("arm_back"):
-				var ab: Bone2D = bones["arm_back"]
-				ab.position = rest_pos["arm_back"]
-				ab.rotation = deg_to_rad(6.0)
-			if bones.has("arm_front"):
-				var af: Bone2D = bones["arm_front"]
-				var af_rest_deg := rad_to_deg(float(rest_rot.get("arm_front", 0.0)))
-				var lift_span := 24.0 if af_rest_deg < -10.0 else 32.0
-				var base_deg := minf(af_rest_deg - 4.0, -6.0)
-				af.position = (rest_pos["arm_front"] as Vector2) + Vector2(2.0 * sip_lift, -3.5 * sip_lift)
-				af.rotation = deg_to_rad(base_deg - lift_span * sip_lift)
-			_pose_bone("prop", Vector2.ZERO, 16.0 * sip_lift)
+			if is_owl:
+				_pose_bone("arm_back", Vector2(1.0 * sip_lift, -1.5 * sip_lift), -4.0 - 20.0 * sip_lift)
+				_pose_bone("arm_front", Vector2.ZERO, 2.0 + 3.0 * sip_lift)
+				_pose_bone("prop", Vector2(2.5 * sip_lift, -17.5 * sip_lift), -6.0 * sip_lift)
+			else:
+				if bones.has("arm_back"):
+					var ab: Bone2D = bones["arm_back"]
+					ab.position = rest_pos["arm_back"]
+					ab.rotation = deg_to_rad(6.0)
+				if bones.has("arm_front"):
+					var af: Bone2D = bones["arm_front"]
+					var af_rest_deg := rad_to_deg(float(rest_rot.get("arm_front", 0.0)))
+					var lift_span := 24.0 if af_rest_deg < -10.0 else 32.0
+					var base_deg := minf(af_rest_deg - 4.0, -6.0)
+					af.position = (rest_pos["arm_front"] as Vector2) + Vector2(2.0 * sip_lift, -3.5 * sip_lift)
+					af.rotation = deg_to_rad(base_deg - lift_span * sip_lift)
+				_pose_bone("prop", Vector2.ZERO, 16.0 * sip_lift)
 			_pose_bone("foot_l", Vector2.ZERO, 0.0)
 			_pose_bone("foot_r", Vector2(1.0, 0.0), 0.0)
 			squash = 0.02 * sip_lift
@@ -452,10 +468,14 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 			_pose_bone("torso", Vector2(0.0, (1.0 - arc) * 2.5), bounce * 4.0, Vector2(0.96 + (1.0 - arc) * 0.08, 1.05 - (1.0 - arc) * 0.08))
 			_pose_bone("head", Vector2(0.0, -arc * 1.6), -bounce * 5.0)
 			_pose_bone("tail", Vector2.ZERO, sin(p_t * 11.0) * 16.0)
-			var ab_deg := (-48.0 + arc * 14.0) if rig_id == "little_owl" else (-105.0 + arc * 16.0)
-			_pose_bone("arm_back", Vector2(1.5, -3.0), ab_deg)
-			_pose_bone("arm_front", Vector2(1.5, 1.0), -22.0 + arc * 10.0)
-			_pose_bone("prop", Vector2(2.0, 2.0), bounce * 7.0)
+			if is_owl:
+				_pose_bone("arm_back", Vector2(1.0 * arc, -1.0 * arc), -16.0 - arc * 28.0)
+				_pose_bone("arm_front", Vector2(-1.0 * arc, -1.0 * arc), 14.0 + arc * 26.0)
+				_pose_bone("prop", Vector2(1.0, -arc * 1.5), bounce * 8.0)
+			else:
+				_pose_bone("arm_back", Vector2(1.5, -3.0), -105.0 + arc * 16.0)
+				_pose_bone("arm_front", Vector2(1.5, 1.0), -22.0 + arc * 10.0)
+				_pose_bone("prop", Vector2(2.0, 2.0), bounce * 7.0)
 			_pose_bone("foot_l", Vector2(0.8, -arc * 2.5), -10.0 * arc)
 			_pose_bone("foot_r", Vector2(-0.8, -arc * 2.5), 10.0 * arc)
 			squash = (1.0 - arc) * 0.08 - arc * 0.07
@@ -466,8 +486,12 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 			_pose_bone("torso", Vector2(0.0, 1.5 + breath * 1.2), 5.0, Vector2(1.04 + breath * 0.02, 0.94 - breath * 0.02))
 			_pose_bone("head", Vector2(2.0, 3.0 + breath * 0.9), 13.0 + breath * 1.8)
 			_pose_bone("tail", Vector2(-1.5, 2.0), 18.0 + breath * 3.5)
-			_pose_bone("arm_back", Vector2(-1.0, 1.5), 11.0)
-			_pose_bone("arm_front", Vector2(1.5, 1.5), 14.0)
+			if is_owl:
+				_pose_bone("arm_back", Vector2(-1.5, 1.0), 4.0 - breath * 1.2)
+				_pose_bone("arm_front", Vector2(0.8, 1.0), -3.0 + breath * 1.2)
+			else:
+				_pose_bone("arm_back", Vector2(-1.0, 1.5), 11.0)
+				_pose_bone("arm_front", Vector2(1.5, 1.5), 14.0)
 			_pose_bone("foot_l", Vector2(1.5, 1.5), -2.0)
 			_pose_bone("foot_r", Vector2(2.5, 1.0), -2.0)
 			squash = 0.04 + breath * 0.02
@@ -478,8 +502,13 @@ func step_anim(state: String, t: float, blink := false, prop_override := "") -> 
 			_pose_bone("torso", Vector2(0.0, breath * 1.1), breath * 1.4, Vector2(1.0 + breath * 0.02, 1.0 - breath * 0.02))
 			_pose_bone("head", Vector2(0.0, breath * 0.7), sin(p_t * 1.7) * 2.6)
 			_pose_bone("tail", Vector2.ZERO, sin(p_t * 3.1) * 9.0)
-			_pose_bone("arm_back", Vector2.ZERO, 6.0 + breath * 3.0)
-			_pose_bone("arm_front", Vector2.ZERO, -4.0 - breath * 3.0)
+			if is_owl:
+				_pose_bone("arm_back", Vector2.ZERO, -2.0 - breath * 2.5)
+				_pose_bone("arm_front", Vector2.ZERO, 2.0 + breath * 2.5)
+				_pose_bone("prop", Vector2(0.0, breath * 0.5), breath * 2.5)
+			else:
+				_pose_bone("arm_back", Vector2.ZERO, 6.0 + breath * 3.0)
+				_pose_bone("arm_front", Vector2.ZERO, -4.0 - breath * 3.0)
 			_pose_bone("foot_l", Vector2.ZERO, 0.0)
 			_pose_bone("foot_r", Vector2.ZERO, 0.0)
 			squash = breath * 0.025

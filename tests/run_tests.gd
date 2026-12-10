@@ -837,10 +837,50 @@ func _rig_and_decor_compositing() -> void:
 				"hedgehog near foot_r lands at or below far foot_l (%.2f >= %.2f)" % [fr_bot, fl_bot])
 		var arm_p: Dictionary = parts_map.get("arm_front", {})
 		var tea_p: Dictionary = parts_map.get("prop_teacup", {})
-		check(int(tea_p.get("z", 99)) < int(arm_p.get("z", 0)),
-			"%s prop_teacup renders behind arm_front grip so handle sits in paw (z=%d < %d)" % [
-				cid, int(tea_p.get("z", 99)), int(arm_p.get("z", 0))
-			])
+		if cid == "little_owl":
+			var cap_p: Dictionary = parts_map.get("capelet", {})
+			check(not cap_p.is_empty(), "little_owl defines separate capelet overlay part")
+			var cap_img := Image.load_from_file(ProjectSettings.globalize_path("res://art/characters/little_owl/%s" % str(cap_p.get("tex", ""))))
+			check(cap_img != null and not cap_img.is_empty() and cap_img.get_width() == tw and cap_img.get_height() == th,
+				"little_owl capelet.png matches torso.png pixel dimensions (%dx%d)" % [tw, th])
+			check(int(tpart.get("z", 1)) < int(arm_p.get("z", 0)) and int(arm_p.get("z", 0)) < int(cap_p.get("z", 0)),
+				"little_owl wing layers between torso and capelet (torso=%d < arm_front=%d < cap=%d)" % [
+					int(tpart.get("z", 1)), int(arm_p.get("z", 0)), int(cap_p.get("z", 0))
+				])
+			check(int(tea_p.get("z", 0)) > int(cap_p.get("z", 99)),
+				"little_owl prop_teacup clears capelet hem (z=%d > %d)" % [
+					int(tea_p.get("z", 0)), int(cap_p.get("z", 99))
+				])
+			var wing_img := Image.load_from_file(ProjectSettings.globalize_path("res://art/characters/little_owl/%s" % str(arm_p.get("tex", ""))))
+			check(wing_img != null and not wing_img.is_empty(), "little_owl arm_front.png loads for wing length guard")
+			if wing_img != null and not wing_img.is_empty():
+				var wh := wing_img.get_height()
+				var max_wy := 0
+				for wy in wh:
+					for wx in wing_img.get_width():
+						if wing_img.get_pixel(wx, wy).a > 0.5 and wy > max_wy:
+							max_wy = wy
+				var wb: Vector2 = bone_world.get(str(arm_p.get("bone", "arm_front")), Vector2.ZERO)
+				var woff: Array = arm_p.get("offset", [0.0, 0.0])
+				var wc := wb + Vector2(float(woff[0]), float(woff[1]))
+				var wps := bs * float(arm_p.get("scale", 1.0))
+				var wing_bot_y := wc.y + (float(max_wy) - float(wh) * 0.5) * wps
+				check(wing_bot_y < -6.0, "little_owl folded wing tip stays above talons (bot_y=%.2f < -6.0)" % wing_bot_y)
+			var hop_rig := CutoutRig.create("little_owl")
+			var max_af_rot := -99.0
+			var min_ab_rot := 99.0
+			for ht in [0.0, 0.1, 0.2, 0.3, 0.4, 0.5]:
+				hop_rig.step_anim("happy_hop", ht, false)
+				max_af_rot = maxf(max_af_rot, (hop_rig.bones["arm_front"] as Bone2D).rotation)
+				min_ab_rot = minf(min_ab_rot, (hop_rig.bones["arm_back"] as Bone2D).rotation)
+			check(max_af_rot > 0.2 and min_ab_rot < -0.2,
+				"little_owl happy_hop flaps wings symmetrically outward (af_max=%.3f, ab_min=%.3f)" % [max_af_rot, min_ab_rot])
+			hop_rig.free()
+		else:
+			check(int(tea_p.get("z", 99)) < int(arm_p.get("z", 0)),
+				"%s prop_teacup renders behind arm_front grip so handle sits in paw (z=%d < %d)" % [
+					cid, int(tea_p.get("z", 99)), int(arm_p.get("z", 0))
+				])
 		if cid == "dormouse":
 			var mug_p: Dictionary = parts_map.get("prop_mug", {})
 			check(int(mug_p.get("z", 99)) < int(arm_p.get("z", 0)),
@@ -1215,13 +1255,20 @@ func _rig_and_decor_compositing() -> void:
 		var rig_j: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/rigs/%s.json" % cid))
 		var book_z := 999
 		var arm_z := -999
+		var cap_z := -999
 		for sp: Dictionary in rig_j.get("parts", []):
 			var sname := str(sp.get("name", ""))
 			if sname == "prop_book":
 				book_z = int(sp.get("z", 0))
 			elif sname == "arm_front":
 				arm_z = int(sp.get("z", 0))
-		check(book_z < arm_z, "%s prop_book z (%d) stays behind arm_front z (%d)" % [cid, book_z, arm_z])
+			elif sname == "capelet":
+				cap_z = int(sp.get("z", 0))
+		if cid == "little_owl":
+			check(book_z > cap_z and cap_z > arm_z,
+				"little_owl prop_book renders in front of capelet and wing (book=%d > cap=%d > arm_front=%d)" % [book_z, cap_z, arm_z])
+		else:
+			check(book_z < arm_z, "%s prop_book z (%d) stays behind arm_front z (%d)" % [cid, book_z, arm_z])
 
 	var badger_torso := Image.load_from_file(ProjectSettings.globalize_path("res://art/characters/badger/torso.png"))
 	check(badger_torso != null and not badger_torso.is_empty(), "badger torso.png loads for armhole color check")
