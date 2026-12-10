@@ -432,6 +432,48 @@ func _step_anim_queue(delta: float) -> bool:
 						age = 0.0,
 						duration = 0.26,
 					})
+	elif stype == "acorn_stage":
+		if not bool(step.get("started", false)):
+			_start_acorn_stage(step)
+		var br_as := Look.board_rect
+		var ts_as := Look.tile_size
+		var age_as := float(step.age)
+		var stagger := float(step.get("stagger", 0.055))
+		var flight_dur := maxf(float(step.get("flight_dur", 0.17)), 0.01)
+		var converted: Array = step.get("converted_cells", [])
+		var landed: Array = step.get("landed", [])
+		var acorn_orig: Vector2i = step.get("acorn_origin", Vector2i(-1, -1))
+		var origin_px := br_as.position + Vector2((acorn_orig.x + 0.5) * ts_as, (acorn_orig.y + 0.5) * ts_as)
+		step.spark_accum = float(step.get("spark_accum", 0.0)) + delta
+		var emit_sparks := false
+		if float(step.spark_accum) >= 0.020:
+			step.spark_accum = fmod(float(step.spark_accum), 0.020)
+			emit_sparks = true
+		var spark_count := 0
+		for i in converted.size():
+			var c: Dictionary = converted[i]
+			var cp: Vector2i = c.pos
+			var launch_t := float(i) * stagger
+			var land_t := launch_t + flight_dur
+			var target_px := br_as.position + Vector2((cp.x + 0.5) * ts_as, (cp.y + 0.5) * ts_as)
+			if i < landed.size() and not bool(landed[i]) and age_as >= land_t:
+				landed[i] = true
+				_apply_acorn_stage_cell(c, target_px, ts_as, i)
+			elif emit_sparks and spark_count < 6 and age_as >= launch_t and age_as < land_t:
+				spark_count += 1
+				var u := clampf((age_as - launch_t) / flight_dur, 0.0, 1.0)
+				var opos := _acorn_orb_pos(br_as, origin_px, target_px, u, ts_as, i)
+				_particles.append({
+					pos = opos + Vector2(_rng.randf_range(-3.0, 3.0), _rng.randf_range(-3.0, 3.0)),
+					vel = Vector2(_rng.randf_range(-28.0, 28.0), _rng.randf_range(-42.0, 12.0)),
+					r = ts_as * _rng.randf_range(0.055, 0.095),
+					color = Color("fff0a0") if (i + spark_count) % 2 == 0 else Look.HEARTH,
+					shape = "star" if (i + spark_count) % 2 == 0 else "dot",
+					rot = _rng.randf_range(0.0, TAU),
+					rot_vel = _rng.randf_range(-7.0, 7.0),
+					age = 0.0,
+					duration = 0.24,
+				})
 	elif stype == "supply_shuffle":
 		if not bool(step.get("sfx_played", false)):
 			step.sfx_played = true
@@ -502,7 +544,11 @@ func _step_anim_queue(delta: float) -> bool:
 		var finished_type := stype
 		_finish_step(step)
 		_anim_queue.pop_front()
-		if finished_type in ["supply_hammer", "supply_bomb"] and not _anim_queue.is_empty():
+		if finished_type == "combo_merge" and not _anim_queue.is_empty():
+			var next_stage: Dictionary = _anim_queue[0]
+			if str(next_stage.get("type", "")) == "acorn_stage":
+				_start_acorn_stage(next_stage)
+		if finished_type in ["supply_hammer", "supply_bomb", "acorn_stage", "pop"] and not _anim_queue.is_empty():
 			var next_step: Dictionary = _anim_queue[0]
 			if str(next_step.get("type", "")) == "pop" and bool(next_step.get("instant_crack", false)):
 				_pop_step_now(next_step)
@@ -537,6 +583,20 @@ func _finish_step(step: Dictionary) -> void:
 			_pop_step_now(step)
 		"combo_merge":
 			pass
+		"acorn_stage":
+			if not bool(step.get("started", false)):
+				_start_acorn_stage(step)
+			var br_as := Look.board_rect
+			var ts_as := Look.tile_size
+			var converted: Array = step.get("converted_cells", [])
+			var landed: Array = step.get("landed", [])
+			for i in converted.size():
+				if i < landed.size() and not bool(landed[i]):
+					landed[i] = true
+					var c: Dictionary = converted[i]
+					var cp: Vector2i = c.pos
+					var target_px := br_as.position + Vector2((cp.x + 0.5) * ts_as, (cp.y + 0.5) * ts_as)
+					_apply_acorn_stage_cell(c, target_px, ts_as, i)
 		"fall":
 			var b_rows := sim.board.rows if sim and sim.board else 7
 			for entry: Dictionary in step.get("entries", []):
@@ -718,10 +778,21 @@ func _step_effects(delta: float) -> bool:
 		dirty = true
 	_blasts = alive_blasts
 
+	var br_beams := Rect2(Look.board_rect.position + _shake_offset(), Look.board_rect.size)
+	var ts_beams := Look.tile_size
 	var alive_beams: Array[Dictionary] = []
 	for bm in _beams:
 		bm.age = float(bm.age) + delta
-		if float(bm.age) < float(bm.duration):
+		var dur_bm := maxf(float(bm.duration), 0.01)
+		if float(bm.age) >= 0.0 and float(bm.age) < dur_bm:
+			var t_bm := clampf(float(bm.age) / dur_bm, 0.0, 1.0)
+			var travel_bm := clampf(t_bm * 2.1, 0.0, 1.0)
+			if travel_bm < 1.0:
+				bm.spark_accum = float(bm.get("spark_accum", 0.0)) + delta
+				if float(bm.spark_accum) >= 0.018:
+					bm.spark_accum = fmod(float(bm.spark_accum), 0.018)
+					_emit_beam_sparks(bm, br_beams, ts_beams, travel_bm)
+		if float(bm.age) < dur_bm:
 			alive_beams.append(bm)
 		dirty = true
 	_beams = alive_beams
@@ -1040,20 +1111,82 @@ func _build_fall_step(moves: Array, state: Dictionary, grav := G_CELLS, quiet :=
 
 
 func _enqueue_resolution_events(res: Dictionary) -> void:
+	var in_acorn_special_chain := false
 	for ev: Dictionary in res.get("events", []):
 		var etype := str(ev.get("type", ""))
+		var is_staged_acorn := false
+		var conv_cells: Array = []
 		if etype == "combo":
+			var ckind := str(ev.get("kind", ""))
+			conv_cells = ev.get("converted_cells", [])
+			is_staged_acorn = (ckind == "acorn_special" and not conv_cells.is_empty())
+			in_acorn_special_chain = is_staged_acorn
 			_anim_queue.append({
 				type = "combo_merge",
 				a = ev.get("a", Vector2i(-1, -1)),
 				b = ev.get("b", Vector2i(-1, -1)),
-				combo_kind = str(ev.get("kind", "")),
+				combo_kind = ckind,
 				age = 0.0,
-				duration = 0.17,
+				duration = 0.15 if is_staged_acorn else 0.17,
 			})
+			if is_staged_acorn:
+				var acorn_orig: Vector2i = ev.get("acorn_origin", ev.get("b", Vector2i(-1, -1)))
+				var ev_a: Vector2i = ev.get("a", Vector2i(-1, -1))
+				var ev_b: Vector2i = ev.get("b", Vector2i(-1, -1))
+				var other_p: Vector2i = ev.get("other_pos", ev_a if acorn_orig == ev_b else ev_b)
+				var post_snap: Dictionary = ev.get("post_state", {})
+				var start_state := post_snap.duplicate(true)
+				if not start_state.is_empty():
+					var sp_rows: Array = start_state.get("special", [])
+					for c_v: Variant in conv_cells:
+						if c_v is Dictionary:
+							var cp: Vector2i = (c_v as Dictionary).pos
+							if cp.y >= 0 and cp.y < sp_rows.size():
+								var sp_row: Array = sp_rows[cp.y]
+								if cp.x >= 0 and cp.x < sp_row.size():
+									sp_row[cp.x] = MatchBoard.SPECIAL_NONE
+				var stagger := 0.055
+				var flight_dur := 0.17
+				var hold_dur := 0.24
+				var total_dur := float(conv_cells.size() - 1) * stagger + flight_dur + hold_dur
+				var landed_arr: Array[bool] = []
+				landed_arr.resize(conv_cells.size())
+				landed_arr.fill(false)
+				_anim_queue.append({
+					type = "acorn_stage",
+					acorn_origin = acorn_orig,
+					other_pos = other_p,
+					converted_cells = conv_cells,
+					converted_sp = str((conv_cells[0] as Dictionary).get("sp", "")),
+					origin = ev.get("origin", ev.get("b", Vector2i(-1, -1))),
+					cells = ev.get("cleared_tiles", []),
+					jars_broken = ev.get("jars_broken", []),
+					start_state = start_state,
+					post_state = post_snap,
+					started = false,
+					stagger = stagger,
+					flight_dur = flight_dur,
+					hold_dur = hold_dur,
+					landed = landed_arr,
+					spark_accum = 0.0,
+					age = 0.0,
+					duration = total_dur,
+				})
+				continue
+		elif etype != "blasted":
+			in_acorn_special_chain = false
 		if etype in ["matched", "combo", "blasted"]:
 			var spawned: Array = ev.get("spawned_specials", [])
 			var dur := 0.24 if not spawned.is_empty() or etype == "combo" else 0.21
+			var inst_crack := false
+			var conv_sp := ""
+			if etype == "combo" and is_staged_acorn:
+				dur = 0.14
+				inst_crack = true
+				conv_sp = str((conv_cells[0] as Dictionary).get("sp", ""))
+			elif etype == "blasted" and in_acorn_special_chain:
+				dur = 0.15
+				inst_crack = true
 			_anim_queue.append({
 				type = "pop",
 				wave_type = etype,
@@ -1063,6 +1196,8 @@ func _enqueue_resolution_events(res: Dictionary) -> void:
 				origin = ev.get("origin", ev.get("b", Vector2i(-1, -1))),
 				special = str(ev.get("special", "")),
 				combo_kind = str(ev.get("kind", "")),
+				converted_sp = conv_sp,
+				instant_crack = inst_crack,
 				jars_broken = ev.get("jars_broken", []),
 				post_state = ev.get("post_state", {}),
 				popped = false,
@@ -1280,11 +1415,11 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 		var org_c: Vector2i = step.get("origin", Vector2i(-1, -1))
 		var oc_c := br.position + Vector2((org_c.x + 0.5) * ts, (org_c.y + 0.5) * ts)
 		if org_c.x >= 0 and ck in ["line_line", "line_bomb"]:
-			_beams.append({origin = oc_c, dir = MatchBoard.SPECIAL_LINE_H, wide = (ck == "line_bomb"), age = 0.0, duration = 0.34})
-			_beams.append({origin = oc_c, dir = MatchBoard.SPECIAL_LINE_V, wide = (ck == "line_bomb"), age = 0.0, duration = 0.34})
+			_beams.append({origin = oc_c, origin_cell = org_c, dir = MatchBoard.SPECIAL_LINE_H, wide = (ck == "line_bomb"), age = 0.0, duration = 0.34, spark_accum = 0.0})
+			_beams.append({origin = oc_c, origin_cell = org_c, dir = MatchBoard.SPECIAL_LINE_V, wide = (ck == "line_bomb"), age = 0.0, duration = 0.34, spark_accum = 0.0})
 			_spawn_rocket_smoke_wave(br, ts, org_c, MatchBoard.SPECIAL_LINE_H, ck == "line_bomb")
 			_spawn_rocket_smoke_wave(br, ts, org_c, MatchBoard.SPECIAL_LINE_V, ck == "line_bomb")
-		elif org_c.x >= 0 and ck in ["acorn_color", "acorn_special", "acorn_acorn"]:
+		elif org_c.x >= 0 and ck in ["acorn_color", "acorn_acorn"]:
 			var bolt_i := 0
 			for tc_v: Variant in cells:
 				if tc_v is Dictionary:
@@ -1297,7 +1432,10 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 						bolt_i += 1
 		if org_c.x >= 0:
 			var cname := "SuperNova!" if ck == "acorn_acorn" else ("Woodland Burst!" if ck in ["line_bomb", "bomb_bomb"] else "Crossfire!")
-			_callouts.append({text = cname, pos = oc_c - Vector2(0, ts * 0.2), color = Look.HEARTH, style = "ribbon", age = 0.0, duration = 0.85})
+			if ck == "acorn_special":
+				cname = "Golden Storm!" if str(step.get("converted_sp", "")) == MatchBoard.SPECIAL_BOMB else "Acorn Volley!"
+			var cdur := 1.25 if ck == "acorn_special" else 0.85
+			_callouts.append({text = cname, pos = oc_c - Vector2(0, ts * 0.2), color = Look.HEARTH, style = "ribbon", age = 0.0, duration = cdur})
 			_spawn_shockwave(oc_c, Color("ffe78f"), 0.013, 0.048, 0.30, 0.32)
 
 	var sp_spawned: Array = step.get("spawned_specials", [])
@@ -1345,7 +1483,7 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 		var org: Vector2i = step.get("origin", Vector2i(-1, -1))
 		if org.x >= 0:
 			var oc := br.position + Vector2((org.x + 0.5) * ts, (org.y + 0.5) * ts)
-			_beams.append({origin = oc, dir = sp, wide = false, age = 0.0, duration = 0.32})
+			_beams.append({origin = oc, origin_cell = org, dir = sp, wide = false, age = 0.0, duration = 0.32, spark_accum = 0.0})
 			_spawn_rocket_smoke_wave(br, ts, org, sp, false)
 	elif sp == "hammer":
 		pass
@@ -1897,7 +2035,7 @@ func _draw_cell_piece(cell_rect: Rect2, ts: float, st: Dictionary, p: Vector2i, 
 	else:
 		var kind := str(st.grid[p.y][p.x])
 		var sp := str(st.special[p.y][p.x])
-		if kind != "":
+		if kind != "" or sp != "":
 			var icon_rect := _scaled_aniso(cell_rect.grow(-ts * 0.08), anim_scale)
 			_draw_piece_direct(icon_rect, ts, kind, sp, Vector2.ONE, tint)
 
@@ -1964,6 +2102,52 @@ func _draw_fx(br: Rect2, ts: float, active_step := {}) -> void:
 			Shapes.glow(self, orb_b, ts * 0.38, Color(Color("fff2a6"), 0.75))
 			Shapes.ring(self, pb, ts * lerpf(0.75, 0.22, ease_u), 3.0, Color(Look.HEARTH, 0.45 + 0.5 * u))
 
+	if not active_step.is_empty() and str(active_step.get("type", "")) == "acorn_stage":
+		var age_as := float(active_step.get("age", 0.0))
+		var stagger := float(active_step.get("stagger", 0.055))
+		var flight_dur := maxf(float(active_step.get("flight_dur", 0.17)), 0.01)
+		var hold_dur := maxf(float(active_step.get("hold_dur", 0.24)), 0.01)
+		var converted: Array = active_step.get("converted_cells", [])
+		var acorn_orig: Vector2i = active_step.get("acorn_origin", Vector2i(-1, -1))
+		var origin_px := br.position + Vector2((acorn_orig.x + 0.5) * ts, (acorn_orig.y + 0.5) * ts)
+		var last_launch := maxf(float(converted.size() - 1), 0.0) * stagger
+		var final_land_t := last_launch + flight_dur
+		var launch_env := clampf(1.0 - maxf(0.0, age_as - last_launch) / flight_dur, 0.0, 1.0)
+		if launch_env > 0.01:
+			var pulse_o := 0.5 + 0.5 * sin(age_as * 28.0)
+			Shapes.glow(self, origin_px, ts * (0.58 + 0.12 * pulse_o), Color(Look.HEARTH, 0.48 * launch_env))
+			Shapes.ring(self, origin_px, ts * (0.42 + 0.08 * pulse_o), 2.5, Color(1.0, 0.94, 0.62, 0.72 * launch_env))
+		for i in converted.size():
+			var launch_t := float(i) * stagger
+			var land_t := launch_t + flight_dur
+			if age_as >= launch_t and age_as < land_t:
+				var u_orb := clampf((age_as - launch_t) / flight_dur, 0.0, 1.0)
+				var cp: Vector2i = (converted[i] as Dictionary).pos
+				var target_px := br.position + Vector2((cp.x + 0.5) * ts, (cp.y + 0.5) * ts)
+				var opos := _acorn_orb_pos(br, origin_px, target_px, u_orb, ts, i)
+				if u_orb > 0.03:
+					var trail := PackedVector2Array()
+					var u0 := maxf(u_orb - 0.28, 0.0)
+					for k in 5:
+						var uk := lerpf(u0, u_orb, float(k) / 4.0)
+						trail.append(_acorn_orb_pos(br, origin_px, target_px, uk, ts, i))
+					if trail[0].distance_squared_to(opos) > 1.0:
+						Shapes.polyline(self, trail, Color(Look.HEARTH, 0.52), ts * 0.13)
+						Shapes.polyline(self, trail, Color(1.0, 0.96, 0.78, 0.78), ts * 0.055)
+				Shapes.glow(self, opos, ts * 0.34, Color(Look.HEARTH, 0.78))
+				Shapes.disc(self, opos, ts * 0.145, Color(1.0, 0.88, 0.42, 0.96))
+				Shapes.disc(self, opos, ts * 0.075, Color(1.0, 0.98, 0.88, 0.98))
+		if age_as >= final_land_t:
+			var hold_u := clampf((age_as - final_land_t) / hold_dur, 0.0, 1.0)
+			var pulse := 0.5 + 0.5 * sin(hold_u * TAU * 2.0)
+			for c_v: Variant in converted:
+				if c_v is Dictionary:
+					var cp: Vector2i = (c_v as Dictionary).pos
+					var cen := br.position + Vector2((cp.x + 0.5) * ts, (cp.y + 0.5) * ts)
+					Shapes.ring(self, cen, ts * (0.41 + 0.06 * pulse), 4.4, Color(0.55, 0.30, 0.04, 0.72 + 0.20 * pulse))
+					Shapes.ring(self, cen, ts * (0.41 + 0.06 * pulse), 2.5, Color(1.0, 0.74, 0.08, 0.90 + 0.10 * pulse))
+					Shapes.ring(self, cen, ts * (0.29 + 0.04 * pulse), 1.4, Color(1.0, 0.88, 0.38, 0.75 + 0.20 * pulse))
+
 	# Match-4 / Match-5 pre-crack convergence pull lines & orbs toward booster birth site.
 	if not active_step.is_empty() and str(active_step.get("type", "")) == "pop" and not bool(active_step.get("popped", false)):
 		var sp_list: Array = active_step.get("spawned_specials", [])
@@ -1981,32 +2165,53 @@ func _draw_fx(br: Rect2, ts: float, active_step := {}) -> void:
 					Shapes.disc(self, orb_c, ts * 0.09, Color(1.0, 0.98, 0.88, 0.92))
 
 	for bm in _beams:
+		if float(bm.age) < 0.0:
+			continue
 		var t := clampf(float(bm.age) / maxf(float(bm.duration), 0.01), 0.0, 1.0)
 		var fade := 1.0 - t
-		var outer_col := Color(Look.HEARTH, fade * 0.68)
-		var core_col := Color(1.0, 0.97, 0.84, fade * 0.92)
-		var oc: Vector2 = bm.origin
+		var outer_col := Color(Look.HEARTH, fade * 0.64)
+		var core_col := Color(1.0, 0.97, 0.84, fade * 0.90)
 		var is_wide := bool(bm.get("wide", false))
-		var half_w := ts * (0.42 if is_wide else 0.19) * (0.65 + 0.35 * fade)
+		var sc := 1.22 if is_wide else 1.0
+		var tail_inset := ts * 0.16 * sc
+		var half_w := ts * (0.25 if is_wide else 0.19) * (0.65 + 0.35 * fade)
 		var travel := clampf(t * 2.1, 0.0, 1.0)
+		var fade_zone := ts * 0.55
+		var lanes := _beam_lanes(bm, br, ts)
 		if str(bm.dir) == MatchBoard.SPECIAL_LINE_H:
-			var left_x := lerpf(oc.x, br.position.x - ts * 0.3, travel)
-			var right_x := lerpf(oc.x, br.end.x + ts * 0.3, travel)
-			Shapes.rrect(self, Rect2(left_x, oc.y - half_w, right_x - left_x, half_w * 2.0), outer_col, 8.0)
-			Shapes.rrect(self, Rect2(left_x, oc.y - half_w * 0.38, right_x - left_x, half_w * 0.76), core_col, 4.0)
-			for rx in [left_x, right_x]:
-				var nose := Vector2(rx, oc.y)
-				Shapes.glow(self, nose, ts * 0.34 * fade, Color(Look.HEARTH, 0.75 * fade))
-				Shapes.disc(self, nose, ts * 0.14 * (0.4 + 0.6 * fade), Color(1.0, 0.98, 0.90, 0.95 * fade))
+			for lane: Dictionary in lanes:
+				var lane_y := float(lane.center)
+				var orig_x := float(lane.origin_ax)
+				var left_end := float(lane.min_px)
+				var right_end := float(lane.max_px)
+				var left_x := lerpf(orig_x, left_end, travel)
+				var right_x := lerpf(orig_x, right_end, travel)
+				var span_x0 := left_x + tail_inset
+				var span_x1 := right_x - tail_inset
+				if span_x1 - span_x0 > 4.0:
+					Shapes.rrect(self, Rect2(span_x0, lane_y - half_w, span_x1 - span_x0, half_w * 2.0), outer_col, 8.0)
+					Shapes.rrect(self, Rect2(span_x0, lane_y - half_w * 0.38, span_x1 - span_x0, half_w * 0.76), core_col, 4.0)
+				var left_fade := fade * clampf((left_x - left_end) / fade_zone, 0.0, 1.0)
+				var right_fade := fade * clampf((right_end - right_x) / fade_zone, 0.0, 1.0)
+				_draw_rocket_sprite(Vector2(left_x, lane_y), Vector2(-1.0, 0.0), ts, is_wide, left_fade)
+				_draw_rocket_sprite(Vector2(right_x, lane_y), Vector2(1.0, 0.0), ts, is_wide, right_fade)
 		else:
-			var top_y := lerpf(oc.y, br.position.y - ts * 0.3, travel)
-			var bot_y := lerpf(oc.y, br.end.y + ts * 0.3, travel)
-			Shapes.rrect(self, Rect2(oc.x - half_w, top_y, half_w * 2.0, bot_y - top_y), outer_col, 8.0)
-			Shapes.rrect(self, Rect2(oc.x - half_w * 0.38, top_y, half_w * 0.76, bot_y - top_y), core_col, 4.0)
-			for ry in [top_y, bot_y]:
-				var nose := Vector2(oc.x, ry)
-				Shapes.glow(self, nose, ts * 0.34 * fade, Color(Look.HEARTH, 0.75 * fade))
-				Shapes.disc(self, nose, ts * 0.14 * (0.4 + 0.6 * fade), Color(1.0, 0.98, 0.90, 0.95 * fade))
+			for lane: Dictionary in lanes:
+				var lane_x := float(lane.center)
+				var orig_y := float(lane.origin_ax)
+				var top_end := float(lane.min_px)
+				var bot_end := float(lane.max_px)
+				var top_y := lerpf(orig_y, top_end, travel)
+				var bot_y := lerpf(orig_y, bot_end, travel)
+				var span_y0 := top_y + tail_inset
+				var span_y1 := bot_y - tail_inset
+				if span_y1 - span_y0 > 4.0:
+					Shapes.rrect(self, Rect2(lane_x - half_w, span_y0, half_w * 2.0, span_y1 - span_y0), outer_col, 8.0)
+					Shapes.rrect(self, Rect2(lane_x - half_w * 0.38, span_y0, half_w * 0.76, span_y1 - span_y0), core_col, 4.0)
+				var top_fade := fade * clampf((top_y - top_end) / fade_zone, 0.0, 1.0)
+				var bot_fade := fade * clampf((bot_end - bot_y) / fade_zone, 0.0, 1.0)
+				_draw_rocket_sprite(Vector2(lane_x, top_y), Vector2(0.0, -1.0), ts, is_wide, top_fade)
+				_draw_rocket_sprite(Vector2(lane_x, bot_y), Vector2(0.0, 1.0), ts, is_wide, bot_fade)
 
 	for lt in _lightning_bolts:
 		if float(lt.age) < 0.0:
@@ -2457,23 +2662,357 @@ func _spawn_shockwave(origin_px: Vector2, col := Color("ffdf85"), force := 0.012
 		_shockwaves.pop_front()
 
 
+func _start_acorn_stage(step: Dictionary) -> void:
+	if bool(step.get("started", false)):
+		return
+	step.started = true
+	var pre_dirt: Array = _display_state.get("dirt", [])
+	var start_st: Dictionary = step.get("start_state", {})
+	if not start_st.is_empty():
+		_display_state = start_st
+	_trigger_pop_shatter({
+		wave_type = "combo",
+		cascade = 1,
+		cells = step.get("cells", []),
+		spawned_specials = [],
+		origin = step.get("origin", step.get("acorn_origin", Vector2i(-1, -1))),
+		special = "",
+		combo_kind = "acorn_special",
+		converted_sp = str(step.get("converted_sp", "")),
+		jars_broken = step.get("jars_broken", []),
+		post_state = step.get("post_state", {}),
+		pre_dirt = pre_dirt,
+	})
+
+
+func _apply_acorn_stage_cell(c: Dictionary, target_px: Vector2, ts: float, idx: int) -> void:
+	var cp: Vector2i = c.pos
+	var sp_kind := str(c.get("sp", ""))
+	if not _display_state.is_empty():
+		var sp_rows: Array = _display_state.get("special", [])
+		if cp.y >= 0 and cp.y < sp_rows.size():
+			var sp_row: Array = sp_rows[cp.y]
+			if cp.x >= 0 and cp.x < sp_row.size():
+				sp_row[cp.x] = sp_kind
+	_booster_births[cp] = 0.0
+	_bursts.append({pos = target_px, age = 0.0, duration = 0.14, col = Look.HEARTH, r = ts * 0.60, rot = float(idx) * 0.35})
+	_blasts.append({pos = cp, age = 0.0, duration = 0.14, col = Color("ffcf56"), ring_scale = 1.35})
+	for k in 5:
+		var ang := (float(k) / 5.0) * TAU + _rng.randf_range(-0.25, 0.25)
+		_particles.append({
+			pos = target_px,
+			vel = Vector2(cos(ang), sin(ang)) * _rng.randf_range(45.0, 110.0) + Vector2(0.0, -30.0),
+			r = ts * _rng.randf_range(0.055, 0.095),
+			color = Color("fff2a6") if k % 2 == 0 else Look.HEARTH,
+			shape = "star" if k % 2 == 0 else "dot",
+			rot = _rng.randf_range(0.0, TAU),
+			rot_vel = _rng.randf_range(-7.0, 7.0),
+			age = 0.0,
+			duration = 0.24,
+		})
+	Sfx.play("cascade", minf(1.0 + float(idx) * 0.06, 1.48), -3.0)
+
+
+func _acorn_orb_pos(br: Rect2, origin_px: Vector2, target_px: Vector2, u: float, ts: float, idx: int) -> Vector2:
+	var dir := target_px - origin_px
+	var dist := dir.length()
+	if dist < 1.0:
+		return target_px
+	var perp := Vector2(-dir.y, dir.x) / dist
+	var side := 1.0 if idx % 2 == 0 else -1.0
+	var arc_h := clampf(dist * 0.24, ts * 0.42, ts * 1.40) * side
+	var ctrl := origin_px.lerp(target_px, 0.5) + perp * arc_h + Vector2(0.0, -ts * 0.28)
+	var pad := ts * 0.25
+	ctrl.x = clampf(ctrl.x, br.position.x - pad, br.end.x + pad)
+	ctrl.y = clampf(ctrl.y, br.position.y - pad, br.end.y + pad)
+	var eu := smoothstep(0.0, 1.0, clampf(u, 0.0, 1.0))
+	return origin_px.lerp(ctrl, eu).lerp(ctrl.lerp(target_px, eu), eu)
+
+
+func _beam_origin(bm: Dictionary, br: Rect2, ts: float) -> Vector2:
+	if bm.has("origin_cell"):
+		var cell: Vector2i = bm.origin_cell
+		if cell.x >= 0 and cell.y >= 0:
+			return br.position + Vector2((cell.x + 0.5) * ts, (cell.y + 0.5) * ts)
+	return (bm.origin as Vector2) + _shake_offset()
+
+
+func _beam_safe_bounds(ts: float, is_wide: bool) -> Rect2:
+	var nose_reach := ts * (0.37 if is_wide else 0.31)
+	var view_sz := Look.view_size if Look.view_size.x > 0.0 else Screen.view
+	var min_x := (Look.match3_rail_left.end.x + 4.0 if Look.match3_rail_mode else 4.0) + nose_reach
+	var max_x := (Look.match3_rail_right.position.x - 4.0 if Look.match3_rail_mode else view_sz.x - 4.0) - nose_reach
+	var min_y := (4.0 if Look.match3_rail_mode else Look.match3_hud_rect.end.y + 4.0) + nose_reach
+	var max_y := (view_sz.y - 4.0 if Look.match3_rail_mode else Look.match3_bottom_rect.position.y - 4.0) - nose_reach
+	return Rect2(min_x, min_y, maxf(max_x - min_x, 1.0), maxf(max_y - min_y, 1.0))
+
+
+func _beam_lanes(bm: Dictionary, br: Rect2, ts: float) -> Array[Dictionary]:
+	var oc := _beam_origin(bm, br, ts)
+	var is_horiz := str(bm.get("dir", "")) == MatchBoard.SPECIAL_LINE_H
+	var is_wide := bool(bm.get("wide", false))
+	var b := sim.board if sim else null
+	var rows := b.rows if b else 7
+	var cols := b.cols if b else 7
+	var cell: Vector2i = bm.get("origin_cell", Vector2i(-1, -1))
+	if cell.x < 0 or cell.y < 0:
+		cell = Vector2i(
+			clampi(int(floor((oc.x - br.position.x) / maxf(ts, 1.0))), 0, cols - 1),
+			clampi(int(floor((oc.y - br.position.y) / maxf(ts, 1.0))), 0, rows - 1)
+		)
+	var safe := _beam_safe_bounds(ts, is_wide)
+	var offsets: Array[int] = [0]
+	if is_wide:
+		offsets = [-1, 0, 1]
+	var lanes: Array[Dictionary] = []
+	for d: int in offsets:
+		if is_horiz:
+			var ry := cell.y + d
+			if ry < 0 or ry >= rows:
+				continue
+			var first_c := cols
+			var last_c := -1
+			if b != null:
+				for c in cols:
+					if b.is_playable(Vector2i(c, ry)):
+						first_c = mini(first_c, c)
+						last_c = maxi(last_c, c)
+			else:
+				first_c = 0
+				last_c = cols - 1
+			if last_c < first_c:
+				continue
+			var lane_y := oc.y + float(d) * ts
+			var raw_min := br.position.x + float(first_c) * ts - ts * 0.22
+			var raw_max := br.position.x + float(last_c + 1) * ts + ts * 0.22
+			var min_px := maxf(raw_min, safe.position.x)
+			var max_px := minf(raw_max, safe.end.x)
+			if min_px > max_px:
+				var mid := (min_px + max_px) * 0.5
+				min_px = mid
+				max_px = mid
+			lanes.append({center = lane_y, origin_ax = clampf(oc.x, min_px, max_px), min_px = min_px, max_px = max_px})
+		else:
+			var cx := cell.x + d
+			if cx < 0 or cx >= cols:
+				continue
+			var first_r := rows
+			var last_r := -1
+			if b != null:
+				for r in rows:
+					if b.is_playable(Vector2i(cx, r)):
+						first_r = mini(first_r, r)
+						last_r = maxi(last_r, r)
+			else:
+				first_r = 0
+				last_r = rows - 1
+			if last_r < first_r:
+				continue
+			var lane_x := oc.x + float(d) * ts
+			var raw_min := br.position.y + float(first_r) * ts - ts * 0.22
+			var raw_max := br.position.y + float(last_r + 1) * ts + ts * 0.22
+			var min_px := maxf(raw_min, safe.position.y)
+			var max_px := minf(raw_max, safe.end.y)
+			if min_px > max_px:
+				var mid := (min_px + max_px) * 0.5
+				min_px = mid
+				max_px = mid
+			lanes.append({center = lane_x, origin_ax = clampf(oc.y, min_px, max_px), min_px = min_px, max_px = max_px})
+	if lanes.is_empty():
+		var ax := oc.x if is_horiz else oc.y
+		var ctr := oc.y if is_horiz else oc.x
+		var fb_min := maxf((br.position.x if is_horiz else br.position.y) - ts * 0.22, safe.position.x if is_horiz else safe.position.y)
+		var fb_max := minf((br.end.x if is_horiz else br.end.y) + ts * 0.22, safe.end.x if is_horiz else safe.end.y)
+		lanes.append({center = ctr, origin_ax = clampf(ax, fb_min, fb_max), min_px = fb_min, max_px = fb_max})
+	return lanes
+
+
+func _emit_beam_sparks(bm: Dictionary, br: Rect2, ts: float, travel: float) -> void:
+	var is_horiz := str(bm.get("dir", "")) == MatchBoard.SPECIAL_LINE_H
+	var is_wide := bool(bm.get("wide", false))
+	var sc := 1.22 if is_wide else 1.0
+	var lanes := _beam_lanes(bm, br, ts)
+	for lane: Dictionary in lanes:
+		var ctr := float(lane.center)
+		var orig_ax := float(lane.origin_ax)
+		var p_min := lerpf(orig_ax, float(lane.min_px), travel)
+		var p_max := lerpf(orig_ax, float(lane.max_px), travel)
+		if is_horiz:
+			_append_rocket_spark(Vector2(p_min, ctr), Vector2(-1.0, 0.0), ts, sc)
+			_append_rocket_spark(Vector2(p_max, ctr), Vector2(1.0, 0.0), ts, sc)
+		else:
+			_append_rocket_spark(Vector2(ctr, p_min), Vector2(0.0, -1.0), ts, sc)
+			_append_rocket_spark(Vector2(ctr, p_max), Vector2(0.0, 1.0), ts, sc)
+
+
+func _append_rocket_spark(head_pos: Vector2, fwd: Vector2, ts: float, sc: float) -> void:
+	var side := Vector2(-fwd.y, fwd.x)
+	var tail_pos := head_pos - fwd * (ts * 0.24 * sc)
+	var pick := _rng.randf()
+	var col := Color("fff2b2") if pick < 0.32 else (Color("ffb838") if pick < 0.72 else Color("ff6524"))
+	_particles.append({
+		pos = tail_pos + side * _rng.randf_range(-ts * 0.09, ts * 0.09),
+		vel = -fwd * _rng.randf_range(70.0, 145.0) + side * _rng.randf_range(-38.0, 38.0) + Vector2(0.0, -24.0),
+		r = ts * _rng.randf_range(0.045, 0.088) * sc,
+		color = col,
+		shape = "star" if pick < 0.42 else "dot",
+		rot = _rng.randf_range(0.0, TAU),
+		rot_vel = _rng.randf_range(-9.0, 9.0),
+		age = 0.0,
+		duration = _rng.randf_range(0.18, 0.28),
+	})
+
+
+func _draw_rocket_sprite(pos: Vector2, dir_vec: Vector2, ts: float, is_wide: bool, fade: float) -> void:
+	if fade <= 0.01 or dir_vec.length_squared() < 0.001:
+		return
+	var fwd := dir_vec.normalized()
+	var side := Vector2(-fwd.y, fwd.x)
+	var lit_sign := 1.0 if side.dot(Vector2(-0.55, -0.835)) >= 0.0 else -1.0
+	var hi_side := side * lit_sign
+	var sh_side := -hi_side
+	var sc := 1.22 if is_wide else 1.0
+	var r_body := ts * 0.125 * sc
+	var tail_c := pos - fwd * (ts * 0.18 * sc)
+	var collar_c := pos + fwd * (ts * 0.08 * sc)
+	var nose_base_c := collar_c + fwd * (ts * 0.025 * sc)
+	var nose_tip := collar_c + fwd * (ts * 0.21 * sc)
+	var outline_col := Color(Look.OUTLINE, 0.94 * fade)
+
+	# 1. Trailing flame plume behind tail.
+	var flick := 0.88 + 0.18 * sin(_pulse_t * 48.0 + pos.x * 0.11 + pos.y * 0.11)
+	var flame_len := ts * (0.46 if is_wide else 0.38) * sc * flick
+	var flame_w := r_body * 0.96
+	Shapes.glow(self, tail_c - fwd * (flame_len * 0.38), ts * 0.34 * sc, Color(1.0, 0.56, 0.16, 0.52 * fade))
+	Shapes.poly(self, PackedVector2Array([
+		tail_c + fwd * 1.5,
+		tail_c - fwd * (flame_len * 0.24) + side * flame_w,
+		tail_c - fwd * flame_len,
+		tail_c - fwd * (flame_len * 0.24) - side * flame_w,
+	]), Color(1.0, 0.42, 0.14, 0.78 * fade))
+	Shapes.poly(self, PackedVector2Array([
+		tail_c + fwd * 1.0,
+		tail_c - fwd * (flame_len * 0.18) + side * (flame_w * 0.62),
+		tail_c - fwd * (flame_len * 0.70),
+		tail_c - fwd * (flame_len * 0.18) - side * (flame_w * 0.62),
+	]), Color(1.0, 0.80, 0.24, 0.92 * fade))
+	Shapes.poly(self, PackedVector2Array([
+		tail_c + fwd * 0.5,
+		tail_c - fwd * (flame_len * 0.11) + side * (flame_w * 0.32),
+		tail_c - fwd * (flame_len * 0.40),
+		tail_c - fwd * (flame_len * 0.11) - side * (flame_w * 0.32),
+	]), Color(1.0, 0.97, 0.82, 0.96 * fade))
+
+	# 2. Twin crimson/amber tail fins.
+	for s: float in [-1.0, 1.0]:
+		var fin_root_f := tail_c + fwd * (ts * 0.12 * sc) + side * (s * r_body * 0.72)
+		var fin_tip_b := tail_c - fwd * (ts * 0.07 * sc) + side * (s * r_body * 1.66)
+		var fin_tail_b := tail_c - fwd * (ts * 0.10 * sc) + side * (s * r_body * 1.18)
+		var fin_root_b := tail_c - fwd * (ts * 0.01 * sc) + side * (s * r_body * 0.72)
+		Shapes.poly(self, PackedVector2Array([fin_root_f, fin_tip_b, fin_tail_b, fin_root_b]), Color(0.725, 0.235, 0.196, fade))
+		Shapes.poly(self, PackedVector2Array([
+			fin_root_f,
+			fin_tip_b,
+			fin_tip_b.lerp(fin_tail_b, 0.55),
+			fin_root_f.lerp(fin_root_b, 0.42),
+		]), Color(Look.HEARTH, 0.92 * fade))
+		Shapes.polyline(self, PackedVector2Array([fin_root_f, fin_tip_b, fin_tail_b, fin_root_b, fin_root_f]), outline_col, 1.8)
+
+	# 3. Wood-cream barrel with consistent screen-space top-left key lighting.
+	var b0 := tail_c + hi_side * r_body
+	var b1 := collar_c + hi_side * r_body
+	var b2 := collar_c + sh_side * r_body
+	var b3 := tail_c + sh_side * r_body
+	Shapes.poly(self, PackedVector2Array([b0, b1, b2, b3]), Color(0.922, 0.835, 0.682, fade))
+	Shapes.poly(self, PackedVector2Array([
+		tail_c + hi_side * (r_body * 0.88),
+		collar_c + hi_side * (r_body * 0.88),
+		collar_c + hi_side * (r_body * 0.22),
+		tail_c + hi_side * (r_body * 0.22),
+	]), Color(0.984, 0.945, 0.863, 0.80 * fade))
+	Shapes.poly(self, PackedVector2Array([
+		tail_c + sh_side * (r_body * 0.34),
+		collar_c + sh_side * (r_body * 0.34),
+		b2,
+		b3,
+	]), Color(0.769, 0.616, 0.424, 0.84 * fade))
+	var stripe_a := tail_c.lerp(collar_c, 0.32)
+	var stripe_b := tail_c.lerp(collar_c, 0.48)
+	Shapes.poly(self, PackedVector2Array([
+		stripe_a + hi_side * r_body,
+		stripe_b + hi_side * r_body,
+		stripe_b + sh_side * r_body,
+		stripe_a + sh_side * r_body,
+	]), Color(Look.BERRY, 0.90 * fade))
+	Shapes.polyline(self, PackedVector2Array([b0, b1, b2, b3, b0]), outline_col, 1.9)
+
+	# 4. Brass collar ring/band.
+	var col_half_w := ts * 0.032 * sc
+	var r_collar := r_body * 1.14
+	var c_back := collar_c - fwd * col_half_w
+	var c_front := collar_c + fwd * col_half_w
+	var c0 := c_back + hi_side * r_collar
+	var c1 := c_front + hi_side * r_collar
+	var c2 := c_front + sh_side * r_collar
+	var c3 := c_back + sh_side * r_collar
+	Shapes.poly(self, PackedVector2Array([c0, c1, c2, c3]), Color(Look.HONEY, fade))
+	Shapes.poly(self, PackedVector2Array([
+		c_back + hi_side * (r_collar * 0.65),
+		c_front + hi_side * (r_collar * 0.65),
+		c_front + sh_side * (r_collar * 0.20),
+		c_back + sh_side * (r_collar * 0.20),
+	]), Color(0.949, 0.757, 0.353, fade))
+	Shapes.polyline(self, PackedVector2Array([c0, c1, c2, c3, c0]), outline_col, 1.7)
+
+	# 5. Pointed mahogany/oak nosecone.
+	var n_top := nose_base_c + hi_side * (r_body * 1.06)
+	var n_bot := nose_base_c + sh_side * (r_body * 1.06)
+	Shapes.poly(self, PackedVector2Array([n_top, nose_tip, n_bot]), Color(0.431, 0.204, 0.106, fade))
+	Shapes.poly(self, PackedVector2Array([n_top, nose_tip, nose_base_c]), Color(0.612, 0.322, 0.173, 0.92 * fade))
+	Shapes.poly(self, PackedVector2Array([
+		nose_base_c + hi_side * (r_body * 0.56),
+		nose_tip,
+		nose_base_c + hi_side * (r_body * 0.18),
+	]), Color(0.851, 0.541, 0.290, 0.74 * fade))
+	Shapes.polyline(self, PackedVector2Array([n_top, nose_tip, n_bot, n_top]), outline_col, 1.9)
+	Shapes.disc(self, nose_tip, ts * 0.032 * sc, Color(1.0, 0.96, 0.80, 0.88 * fade))
+
+
 func _spawn_rocket_smoke_wave(br: Rect2, ts: float, org: Vector2i, dir_sp: String, wide: bool) -> void:
-	var b_rows := sim.board.rows if sim and sim.board else 7
-	var b_cols := sim.board.cols if sim and sim.board else 7
+	var b := sim.board if sim else null
+	var b_rows := b.rows if b else 7
+	var b_cols := b.cols if b else 7
+	var offsets: Array[int] = [0]
+	if wide:
+		offsets = [-1, 0, 1]
 	if dir_sp == MatchBoard.SPECIAL_LINE_H:
-		for c in b_cols:
-			var dist := absi(c - org.x)
-			var dly := float(dist) * 0.020
-			var pt := br.position + Vector2((c + 0.5) * ts, (org.y + 0.5) * ts)
-			_blasts.append({pos = Vector2i(c, org.y), age = -dly, duration = 0.20, col = Look.HEARTH, ring_scale = 1.25 if wide else 0.95})
-			_smoke_puffs.append({pos = pt, vel = Vector2(_rng.randf_range(-14.0, 14.0), _rng.randf_range(-28.0, -8.0)), r = ts * (0.28 if wide else 0.20), col = Color("f6ead4", 0.52), age = -dly, duration = 0.32})
+		for d: int in offsets:
+			var ry := org.y + d
+			if ry < 0 or ry >= b_rows:
+				continue
+			for c in b_cols:
+				if b != null and not b.is_playable(Vector2i(c, ry)):
+					continue
+				var dist := absi(c - org.x)
+				var dly := float(dist) * 0.020
+				var pt := br.position + Vector2((c + 0.5) * ts, (ry + 0.5) * ts)
+				if d == 0:
+					_blasts.append({pos = Vector2i(c, ry), age = -dly, duration = 0.20, col = Look.HEARTH, ring_scale = 1.25 if wide else 0.95})
+				_smoke_puffs.append({pos = pt, vel = Vector2(_rng.randf_range(-14.0, 14.0), _rng.randf_range(-28.0, -8.0)), r = ts * (0.24 if wide else 0.20), col = Color("f6ead4", 0.46 if d != 0 else 0.52), age = -dly, duration = 0.32})
 	else:
-		for r in b_rows:
-			var dist := absi(r - org.y)
-			var dly := float(dist) * 0.020
-			var pt := br.position + Vector2((org.x + 0.5) * ts, (r + 0.5) * ts)
-			_blasts.append({pos = Vector2i(org.x, r), age = -dly, duration = 0.20, col = Look.HEARTH, ring_scale = 1.25 if wide else 0.95})
-			_smoke_puffs.append({pos = pt, vel = Vector2(_rng.randf_range(-14.0, 14.0), _rng.randf_range(-28.0, -8.0)), r = ts * (0.28 if wide else 0.20), col = Color("f6ead4", 0.52), age = -dly, duration = 0.32})
+		for d: int in offsets:
+			var cx := org.x + d
+			if cx < 0 or cx >= b_cols:
+				continue
+			for r in b_rows:
+				if b != null and not b.is_playable(Vector2i(cx, r)):
+					continue
+				var dist := absi(r - org.y)
+				var dly := float(dist) * 0.020
+				var pt := br.position + Vector2((cx + 0.5) * ts, (r + 0.5) * ts)
+				if d == 0:
+					_blasts.append({pos = Vector2i(cx, r), age = -dly, duration = 0.20, col = Look.HEARTH, ring_scale = 1.25 if wide else 0.95})
+				_smoke_puffs.append({pos = pt, vel = Vector2(_rng.randf_range(-14.0, 14.0), _rng.randf_range(-28.0, -8.0)), r = ts * (0.24 if wide else 0.20), col = Color("f6ead4", 0.46 if d != 0 else 0.52), age = -dly, duration = 0.32})
 
 
 func _spawn_material_shards(step: Dictionary, br: Rect2, ts: float) -> void:
@@ -2540,6 +3079,40 @@ func _draw_fx_additive(ci: CanvasItem) -> void:
 		if cb.x >= 0:
 			var pb := br.position + Vector2((cb.x + 0.5) * ts, (cb.y + 0.5) * ts)
 			Shapes.glow(ci, pb, ts * lerpf(0.35, 1.15, u), Color(1.0, 0.93, 0.68, 0.52 * u))
+	elif not active_step.is_empty() and str(active_step.get("type", "")) == "acorn_stage":
+		var age_as := float(active_step.get("age", 0.0))
+		var stagger := float(active_step.get("stagger", 0.055))
+		var flight_dur := maxf(float(active_step.get("flight_dur", 0.17)), 0.01)
+		var hold_dur := maxf(float(active_step.get("hold_dur", 0.24)), 0.01)
+		var converted: Array = active_step.get("converted_cells", [])
+		var acorn_orig: Vector2i = active_step.get("acorn_origin", Vector2i(-1, -1))
+		var origin_px := br.position + Vector2((acorn_orig.x + 0.5) * ts, (acorn_orig.y + 0.5) * ts)
+		var last_launch := maxf(float(converted.size() - 1), 0.0) * stagger
+		var final_land_t := last_launch + flight_dur
+		var launch_env := clampf(1.0 - maxf(0.0, age_as - last_launch) / flight_dur, 0.0, 1.0)
+		if launch_env > 0.01:
+			Shapes.glow(ci, origin_px, ts * 0.72, Color(1.0, 0.92, 0.56, 0.45 * launch_env))
+		for i in converted.size():
+			var launch_t := float(i) * stagger
+			var land_t := launch_t + flight_dur
+			if age_as >= launch_t and age_as < land_t:
+				var u_orb := clampf((age_as - launch_t) / flight_dur, 0.0, 1.0)
+				var cp: Vector2i = (converted[i] as Dictionary).pos
+				var target_px := br.position + Vector2((cp.x + 0.5) * ts, (cp.y + 0.5) * ts)
+				var opos := _acorn_orb_pos(br, origin_px, target_px, u_orb, ts, i)
+				Shapes.glow(ci, opos, ts * 0.44, Color(1.0, 0.88, 0.42, 0.52))
+				if u_orb > 0.08:
+					var tail_pt := _acorn_orb_pos(br, origin_px, target_px, maxf(u_orb - 0.12, 0.0), ts, i)
+					Shapes.glow(ci, tail_pt, ts * 0.26, Color(1.0, 0.80, 0.34, 0.34))
+		if age_as >= final_land_t:
+			var hold_u := clampf((age_as - final_land_t) / hold_dur, 0.0, 1.0)
+			var pulse := 0.5 + 0.5 * sin(hold_u * TAU * 2.0)
+			for c_v: Variant in converted:
+				if c_v is Dictionary:
+					var cp: Vector2i = (c_v as Dictionary).pos
+					var cen := br.position + Vector2((cp.x + 0.5) * ts, (cp.y + 0.5) * ts)
+					Shapes.glow(ci, cen, ts * (0.44 + 0.08 * pulse), Color(1.0, 0.80, 0.24, 0.16 + 0.08 * pulse))
+					Shapes.ring(ci, cen, ts * (0.41 + 0.06 * pulse), 2.2, Color(1.0, 0.85, 0.30, 0.18 + 0.10 * pulse))
 	elif not active_step.is_empty() and str(active_step.get("type", "")) == "supply_hammer":
 		var hp: Vector2i = active_step.pos
 		var hc := br.position + Vector2((hp.x + 0.5) * ts, (hp.y + 0.5) * ts)
@@ -2581,22 +3154,53 @@ func _draw_fx_additive(ci: CanvasItem) -> void:
 			continue
 		var t := clampf(float(bm.age) / maxf(float(bm.duration), 0.01), 0.0, 1.0)
 		var fade := 1.0 - t
-		var oc: Vector2 = bm.origin
 		var is_wide := bool(bm.get("wide", false))
-		var half_w := ts * (0.46 if is_wide else 0.22) * (0.65 + 0.35 * fade)
+		var sc := 1.22 if is_wide else 1.0
+		var tail_inset := ts * 0.20 * sc
+		var half_w := ts * (0.26 if is_wide else 0.21) * (0.65 + 0.35 * fade)
 		var travel := clampf(t * 2.1, 0.0, 1.0)
+		var fade_zone := ts * 0.55
+		var lanes := _beam_lanes(bm, br, ts)
 		if str(bm.dir) == MatchBoard.SPECIAL_LINE_H:
-			var left_x := lerpf(oc.x, br.position.x - ts * 0.3, travel)
-			var right_x := lerpf(oc.x, br.end.x + ts * 0.3, travel)
-			Shapes.rrect(ci, Rect2(left_x, oc.y - half_w * 0.55, right_x - left_x, half_w * 1.1), Color(1.0, 0.94, 0.68, 0.52 * fade), 6.0)
-			for rx in [left_x, right_x]:
-				Shapes.glow(ci, Vector2(rx, oc.y), ts * 0.45 * fade, Color(1.0, 0.92, 0.62, 0.62 * fade))
+			for lane: Dictionary in lanes:
+				var lane_y := float(lane.center)
+				var orig_x := float(lane.origin_ax)
+				var left_end := float(lane.min_px)
+				var right_end := float(lane.max_px)
+				var left_x := lerpf(orig_x, left_end, travel)
+				var right_x := lerpf(orig_x, right_end, travel)
+				var span_x0 := left_x + tail_inset
+				var span_x1 := right_x - tail_inset
+				if span_x1 - span_x0 > 4.0:
+					Shapes.rrect(ci, Rect2(span_x0, lane_y - half_w * 0.52, span_x1 - span_x0, half_w * 1.04), Color(1.0, 0.94, 0.68, 0.34 * fade), 6.0)
+				var left_fade := fade * clampf((left_x - left_end) / fade_zone, 0.0, 1.0)
+				var right_fade := fade * clampf((right_end - right_x) / fade_zone, 0.0, 1.0)
+				var lpos := Vector2(left_x, lane_y)
+				var rpos := Vector2(right_x, lane_y)
+				Shapes.glow(ci, lpos + Vector2(ts * 0.30 * sc, 0.0), ts * 0.44 * sc, Color(1.0, 0.66, 0.22, 0.56 * left_fade))
+				Shapes.glow(ci, lpos - Vector2(ts * 0.26 * sc, 0.0), ts * 0.22 * sc, Color(1.0, 0.94, 0.66, 0.42 * left_fade))
+				Shapes.glow(ci, rpos - Vector2(ts * 0.30 * sc, 0.0), ts * 0.44 * sc, Color(1.0, 0.66, 0.22, 0.56 * right_fade))
+				Shapes.glow(ci, rpos + Vector2(ts * 0.26 * sc, 0.0), ts * 0.22 * sc, Color(1.0, 0.94, 0.66, 0.42 * right_fade))
 		else:
-			var top_y := lerpf(oc.y, br.position.y - ts * 0.3, travel)
-			var bot_y := lerpf(oc.y, br.end.y + ts * 0.3, travel)
-			Shapes.rrect(ci, Rect2(oc.x - half_w * 0.55, top_y, half_w * 1.1, bot_y - top_y), Color(1.0, 0.94, 0.68, 0.52 * fade), 6.0)
-			for ry in [top_y, bot_y]:
-				Shapes.glow(ci, Vector2(oc.x, ry), ts * 0.45 * fade, Color(1.0, 0.92, 0.62, 0.62 * fade))
+			for lane: Dictionary in lanes:
+				var lane_x := float(lane.center)
+				var orig_y := float(lane.origin_ax)
+				var top_end := float(lane.min_px)
+				var bot_end := float(lane.max_px)
+				var top_y := lerpf(orig_y, top_end, travel)
+				var bot_y := lerpf(orig_y, bot_end, travel)
+				var span_y0 := top_y + tail_inset
+				var span_y1 := bot_y - tail_inset
+				if span_y1 - span_y0 > 4.0:
+					Shapes.rrect(ci, Rect2(lane_x - half_w * 0.52, span_y0, half_w * 1.04, span_y1 - span_y0), Color(1.0, 0.94, 0.68, 0.34 * fade), 6.0)
+				var top_fade := fade * clampf((top_y - top_end) / fade_zone, 0.0, 1.0)
+				var bot_fade := fade * clampf((bot_end - bot_y) / fade_zone, 0.0, 1.0)
+				var tpos := Vector2(lane_x, top_y)
+				var bpos := Vector2(lane_x, bot_y)
+				Shapes.glow(ci, tpos + Vector2(0.0, ts * 0.30 * sc), ts * 0.44 * sc, Color(1.0, 0.66, 0.22, 0.56 * top_fade))
+				Shapes.glow(ci, tpos - Vector2(0.0, ts * 0.26 * sc), ts * 0.22 * sc, Color(1.0, 0.94, 0.66, 0.42 * top_fade))
+				Shapes.glow(ci, bpos - Vector2(0.0, ts * 0.30 * sc), ts * 0.44 * sc, Color(1.0, 0.66, 0.22, 0.56 * bot_fade))
+				Shapes.glow(ci, bpos + Vector2(0.0, ts * 0.26 * sc), ts * 0.22 * sc, Color(1.0, 0.94, 0.66, 0.42 * bot_fade))
 
 	for lt in _lightning_bolts:
 		if float(lt.age) < 0.0:
@@ -2791,7 +3395,7 @@ func _step_victory(delta: float) -> bool:
 					_bursts.append({pos = dc, age = 0.0, duration = 0.28, col = Look.BERRY, r = ts * 1.1, rot = 0.3})
 				else:
 					Sfx.play("line", 1.1, -3.0)
-					_beams.append({origin = dc, dir = dsp, wide = false, age = 0.0, duration = 0.26})
+					_beams.append({origin = dc, origin_cell = dp, dir = dsp, wide = false, age = 0.0, duration = 0.26, spark_accum = 0.0})
 					_bursts.append({pos = dc, age = 0.0, duration = 0.24, col = Look.HEARTH, r = ts * 0.72, rot = 0.15})
 				_spawn_shatter_for_cell(dc, ts, "honeycomb", "honeycomb")
 			elif didx >= sp_list.size() and float(st.t) >= 0.32:

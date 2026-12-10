@@ -328,10 +328,127 @@ func _match_specials_and_blockers() -> void:
 	bas.set_special(Vector2i(2, 2), MatchBoard.SPECIAL_ACORN)
 	var ras := bas.swap(Vector2i(2, 2), Vector2i(1, 2))
 	var blast_count := 0
+	var combo_as: Dictionary = {}
 	for ev: Dictionary in ras.events:
 		if ev.type == "blasted":
 			blast_count += 1
+		elif ev.type == "combo" and ev.kind == "acorn_special":
+			combo_as = ev
+	var conv_as: Array = combo_as.get("converted_cells", [])
 	check(ras.ok and blast_count >= 2, "golden_acorn + special detonates converted specials (%d blasts)" % blast_count)
+	check(not combo_as.is_empty() and combo_as.get("acorn_origin", Vector2i(-1, -1)) == Vector2i(1, 2) \
+		and conv_as.size() == 2 and conv_as[0].pos == Vector2i(0, 4) and conv_as[1].pos == Vector2i(4, 0) \
+		and conv_as[0].sp == MatchBoard.SPECIAL_BOMB and conv_as[0].tile == "button",
+		"acorn_special combo records acorn_origin and converted_cells sorted by distance")
+
+	# Multi-target acorn_special + line_h preserves distance sort across all converted cells and blast order.
+	var bas2 := _blank_board(7, 7, 1062, "lavender")
+	bas2.set_tile(Vector2i(0, 0), "lavender")
+	bas2.set_tile(Vector2i(4, 3), "lavender")
+	bas2.set_tile(Vector2i(6, 6), "lavender")
+	bas2.set_tile(Vector2i(2, 3), "lavender")
+	bas2.set_special(Vector2i(2, 3), MatchBoard.SPECIAL_LINE_H)
+	bas2.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_ACORN)
+	var ras2 := bas2.swap(Vector2i(3, 3), Vector2i(2, 3))
+	var c2: Dictionary = {}
+	var blast_origins: Array[Vector2i] = []
+	for ev: Dictionary in ras2.events:
+		if ev.type == "combo" and ev.kind == "acorn_special":
+			c2 = ev
+		elif ev.type == "blasted":
+			blast_origins.append(ev.origin)
+	var conv2: Array = c2.get("converted_cells", [])
+	var dist_sorted := conv2.size() == 3
+	var orig2: Vector2i = c2.get("acorn_origin", Vector2i(-1, -1))
+	for i in range(1, conv2.size()):
+		var prev_d := ((conv2[i - 1].pos as Vector2i) - orig2).length_squared()
+		var cur_d := ((conv2[i].pos as Vector2i) - orig2).length_squared()
+		if cur_d < prev_d:
+			dist_sorted = false
+	check(ras2.ok and orig2 == Vector2i(2, 3) and dist_sorted and blast_origins.size() >= 3 \
+		and blast_origins[0] == conv2[0].pos and blast_origins[1] == conv2[1].pos and blast_origins[2] == conv2[2].pos,
+		"acorn_special distance sort matches orb fan-out and chain detonation sequence")
+
+	# Overlapping same-row and same-3x3 acorn_special targets preserve queued boosters until their own blast.
+	var bov := _blank_board(7, 7, 1063, "lavender")
+	bov.set_tile(Vector2i(4, 3), "lavender")
+	bov.set_tile(Vector2i(6, 3), "lavender")
+	bov.set_tile(Vector2i(2, 3), "lavender")
+	bov.set_special(Vector2i(2, 3), MatchBoard.SPECIAL_LINE_H)
+	bov.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_ACORN)
+	var rov := bov.swap(Vector2i(3, 3), Vector2i(2, 3))
+	var ov_blasts: Array[Dictionary] = []
+	for ev: Dictionary in rov.events:
+		if ev.type == "blasted":
+			ov_blasts.append(ev)
+	var ov_mid_kept: bool = ov_blasts.size() >= 2 \
+		and ov_blasts[0].origin == Vector2i(4, 3) \
+		and ov_blasts[1].origin == Vector2i(6, 3) \
+		and str(ov_blasts[0].post_state.special[3][6]) == MatchBoard.SPECIAL_LINE_H \
+		and str(ov_blasts[0].post_state.grid[3][6]) == "lavender" \
+		and not (ov_blasts[0].cleared_tiles as Array).any(func(ct: Dictionary) -> bool: return ct.pos == Vector2i(6, 3)) \
+		and str(ov_blasts[1].post_state.special[3][6]) == "" \
+		and str(ov_blasts[1].post_state.grid[3][6]) == ""
+	check(rov.ok and ov_mid_kept, "overlapping same-row acorn_special preserves later queued line_h until its own blast")
+
+	var bov_b := _blank_board(5, 5, 1064, "lavender")
+	bov_b.set_tile(Vector2i(2, 1), "lavender")
+	bov_b.set_tile(Vector2i(3, 2), "lavender")
+	bov_b.set_tile(Vector2i(1, 2), "lavender")
+	bov_b.set_special(Vector2i(1, 2), MatchBoard.SPECIAL_BOMB)
+	bov_b.set_special(Vector2i(2, 2), MatchBoard.SPECIAL_ACORN)
+	var rov_b := bov_b.swap(Vector2i(2, 2), Vector2i(1, 2))
+	var ovb_blasts: Array[Dictionary] = []
+	for ev: Dictionary in rov_b.events:
+		if ev.type == "blasted":
+			ovb_blasts.append(ev)
+	var ovb_mid_kept: bool = ovb_blasts.size() >= 2 \
+		and ovb_blasts[0].origin == Vector2i(2, 1) \
+		and ovb_blasts[1].origin == Vector2i(3, 2) \
+		and str(ovb_blasts[0].post_state.special[2][3]) == MatchBoard.SPECIAL_BOMB \
+		and str(ovb_blasts[0].post_state.grid[2][3]) == "lavender" \
+		and str(ovb_blasts[1].post_state.special[2][3]) == ""
+	check(rov_b.ok and ovb_mid_kept, "overlapping 3x3 acorn_special preserves later queued ember_bomb until its own blast")
+
+	# Empty target_kind fallback with holes + jam jars must never convert holes or jars.
+	var bemp := MatchBoard.create(5, 5, 1065)
+	for r in bemp.rows:
+		for c in bemp.cols:
+			bemp.grid[r][c] = ""
+			bemp.special[r][c] = MatchBoard.SPECIAL_NONE
+	bemp.set_hole(Vector2i(0, 0), true)
+	bemp.set_jar(Vector2i(0, 1), 1)
+	bemp.set_tile(Vector2i(1, 2), MatchBoard.TILE_PINECONE)
+	bemp.set_special(Vector2i(1, 2), MatchBoard.SPECIAL_BOMB)
+	bemp.set_special(Vector2i(2, 2), MatchBoard.SPECIAL_ACORN)
+	var remp_sp := bemp.swap(Vector2i(2, 2), Vector2i(1, 2))
+	var emp_sp_combo: Dictionary = {}
+	for ev: Dictionary in remp_sp.events:
+		if ev.type == "combo" and ev.kind == "acorn_special":
+			emp_sp_combo = ev
+	var emp_post: Dictionary = emp_sp_combo.get("post_state", {})
+	check(remp_sp.ok and not emp_sp_combo.is_empty() and (emp_sp_combo.get("converted_cells", []) as Array).is_empty() \
+		and (emp_sp_combo.get("cells", []) as Array).size() == 2 \
+		and bool(emp_post.holes[0][0]) and int(emp_post.jar[1][0]) == 1 \
+		and str(emp_post.special[0][0]) == MatchBoard.SPECIAL_NONE and str(emp_post.special[1][0]) == MatchBoard.SPECIAL_NONE,
+		"acorn_special empty target_kind fallback leaves holes and jam jars untouched")
+
+	var bemp_c := MatchBoard.create(5, 5, 1066)
+	for r in bemp_c.rows:
+		for c in bemp_c.cols:
+			bemp_c.grid[r][c] = ""
+			bemp_c.special[r][c] = MatchBoard.SPECIAL_NONE
+	bemp_c.set_hole(Vector2i(0, 0), true)
+	bemp_c.set_jar(Vector2i(0, 1), 1)
+	bemp_c.set_tile(Vector2i(1, 2), MatchBoard.TILE_PINECONE)
+	bemp_c.set_special(Vector2i(2, 2), MatchBoard.SPECIAL_ACORN)
+	var evs_emp_c: Array[Dictionary] = []
+	var st_emp_c := bemp_c._new_move_stats()
+	bemp_c._resolve_combo_swap(Vector2i(2, 2), Vector2i(1, 2), 1, evs_emp_c, st_emp_c)
+	check(st_emp_c.jars_broken == 0 and bemp_c.has_jar(Vector2i(0, 1)) and bemp_c.is_hole(Vector2i(0, 0)) \
+		and bemp_c.special_at(Vector2i(0, 0)) == MatchBoard.SPECIAL_NONE and bemp_c.special_at(Vector2i(0, 1)) == MatchBoard.SPECIAL_NONE \
+		and evs_emp_c.size() == 1 and evs_emp_c[0].kind == "acorn_color" and (evs_emp_c[0].cells as Array).size() == 2,
+		"acorn_color empty target_kind fallback leaves holes and jam jars untouched")
 
 	# Colorless powerups: line_h/line_v/ember_bomb never auto-match by hidden base color,
 	# swap freely with any adjacent non-matching tile, and fire in place via activate_special.
@@ -1501,6 +1618,11 @@ func _burrow_perks_supplies_and_vfx() -> void:
 	check(m3v_src.contains("class _FxAdditiveLayer") and m3v_src.contains("combo_merge") and m3v_src.contains("_hitstop_t") \
 		and m3v_src.contains("shockwave.gdshader") and m3v_src.contains("_draw_shaped_frame"),
 		"Match3View includes additive FX layer, combo_merge, hitstop, shockwave shader, and shaped contours")
+	check(m3v_src.contains("func _draw_rocket_sprite(") and m3v_src.contains("\"acorn_stage\"") \
+		and m3v_src.contains("func _beam_lanes(") and m3v_src.contains("func _acorn_orb_pos(") \
+		and m3v_src.contains("func _start_acorn_stage(") and m3v_src.contains("func _beam_safe_bounds(") \
+		and m3v_src.contains("if kind != \"\" or sp != \"\":"),
+		"Match3View includes twin directional rocket sprites, 3-lane formation, safe bounds, and staged acorn_stage combos")
 	var bv_src := FileAccess.get_file_as_string("res://scripts/view/burrow_view.gd")
 	check(bv_src.contains("_broom_arcs") and bv_src.contains("_flying_coins") and bv_src.contains("func animate_decor_drop("),
 		"BurrowView includes broom sweep arcs, flying coins, and furniture drop polish")

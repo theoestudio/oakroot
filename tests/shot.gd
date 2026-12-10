@@ -59,6 +59,9 @@ func _run() -> void:
 	elif args.size() > 1 and args[1] == "supplies":
 		await _run_supplies_capture()
 		return
+	elif args.size() > 1 and args[1] == "rockets":
+		await _run_rockets_capture()
+		return
 
 	# Grant coins and furnish Oak Root Kitchen with starter pieces so the room looks lived-in.
 	main.burrow.coins = 500
@@ -298,6 +301,376 @@ func _run_supplies_capture() -> void:
 		_step_view(mv, 22)
 		await _shot("portrait_bomb_swell")
 		print("SUPPLIES_PORTRAIT_OK")
+
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
+	get_tree().quit()
+
+
+func _fail_rockets(msg: String) -> void:
+	printerr("ROCKETS_RUNTIME_FAIL: %s" % msg)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
+	get_tree().quit(1)
+
+
+func _reset_rockets_board(b: MatchBoard) -> void:
+	var pool := ["acorn", "blackberry", "button", "teacup"]
+	for r in b.rows:
+		for c in b.cols:
+			var p := Vector2i(c, r)
+			if b.is_hole(p):
+				continue
+			b.set_jar(p, 0)
+			b.set_roots(p, false)
+			b.set_dirt(p, 0)
+			b.set_special(p, MatchBoard.SPECIAL_NONE)
+			b.set_tile(p, pool[(c + r * 2) % pool.size()])
+
+
+func _prepare_rockets_board(lvl: int) -> Node:
+	var mv := await _prepare_supply_level(lvl)
+	_reset_rockets_board(main.level_sim.board)
+	mv.queue_redraw()
+	if mv._fx_add:
+		mv._fx_add.queue_redraw()
+	await get_tree().process_frame
+	return mv
+
+
+func _run_rockets_capture() -> void:
+	if Look.match3_rail_mode:
+		var mv := await _prepare_rockets_board(1)
+		var b: MatchBoard = main.level_sim.board
+		b.set_special(Vector2i(2, 3), MatchBoard.SPECIAL_LINE_H)
+		b.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_BOMB)
+		mv._try_swap(Vector2i(2, 3), Vector2i(3, 3), 0.0)
+		for _t in 60:
+			_step_view(mv, 1)
+			if mv._beams.size() == 2:
+				break
+		if mv._beams.size() != 2:
+			_fail_rockets("rail mode line_bomb did not spawn 2 cross beams")
+			return
+		var rail_safe: Rect2 = mv._beam_safe_bounds(Look.tile_size, true)
+		for bm: Dictionary in mv._beams:
+			for lane: Dictionary in mv._beam_lanes(bm, Look.board_rect, Look.tile_size):
+				var s_min := rail_safe.position.x if str(bm.dir) == MatchBoard.SPECIAL_LINE_H else rail_safe.position.y
+				var s_max := rail_safe.end.x if str(bm.dir) == MatchBoard.SPECIAL_LINE_H else rail_safe.end.y
+				if float(lane.min_px) < s_min - 0.5 or float(lane.max_px) > s_max + 0.5:
+					_fail_rockets("rail mode beam lane exceeded safe rail/viewport bounds")
+					return
+		_step_view(mv, 5)
+		await _shot("rail_rocket_cross")
+		print("ROCKETS_RAIL_OK")
+	elif not Look.is_portrait:
+		# 1. Single line_h mid-flight opposing twin rockets (avoid goal tokens on row 3 so rockets read cleanly).
+		var mv := await _prepare_rockets_board(1)
+		var b1: MatchBoard = main.level_sim.board
+		for c in b1.cols:
+			b1.set_tile(Vector2i(c, 3), "lavender" if c % 2 == 0 else "honeycomb")
+		b1.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_LINE_H)
+		if not b1.find_matches().is_empty():
+			_fail_rockets("crafted line_h board has unexpected pre-matches")
+			return
+		mv._try_activate(Vector2i(3, 3))
+		for _t in 30:
+			_step_view(mv, 1)
+			if not mv._beams.is_empty():
+				break
+		if mv._beams.size() != 1 or str(mv._beams[0].dir) != MatchBoard.SPECIAL_LINE_H or bool(mv._beams[0].wide):
+			_fail_rockets("line_h activation did not spawn single line_h beam")
+			return
+		_step_view(mv, 5)
+		if mv._particles.is_empty():
+			_fail_rockets("line_h mid-flight rockets did not spawn trailing ember particles")
+			return
+		await _shot("rocket_01_line_h_mid")
+		for _t in 120:
+			if mv._anim_queue.is_empty() and mv._beams.is_empty():
+				break
+			_step_view(mv, 1)
+		if not mv._display_state.is_empty():
+			_fail_rockets("line_h did not settle cleanly")
+			return
+
+		# 2. line_bomb 3-lane cross rockets + flames.
+		mv = await _prepare_rockets_board(1)
+		var b2: MatchBoard = main.level_sim.board
+		b2.set_special(Vector2i(2, 3), MatchBoard.SPECIAL_LINE_H)
+		b2.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_BOMB)
+		mv._try_swap(Vector2i(2, 3), Vector2i(3, 3), 0.0)
+		for _t in 60:
+			_step_view(mv, 1)
+			if mv._beams.size() == 2:
+				break
+		if mv._beams.size() != 2 or not bool(mv._beams[0].wide) or not bool(mv._beams[1].wide):
+			_fail_rockets("line_bomb combo did not spawn 2 wide cross beams")
+			return
+		_step_view(mv, 5)
+		if mv._particles.is_empty():
+			_fail_rockets("line_bomb cross rockets did not spawn trailing sparks")
+			return
+		await _shot("rocket_02_line_bomb_cross")
+		for _t in 150:
+			if mv._anim_queue.is_empty() and mv._beams.is_empty():
+				break
+			_step_view(mv, 1)
+
+		# 3. Staged acorn_special combo (Golden Acorn + line_h).
+		mv = await _prepare_rockets_board(1)
+		var b3: MatchBoard = main.level_sim.board
+		var targets := [
+			Vector2i(2, 0),
+			Vector2i(5, 1),
+			Vector2i(1, 2),
+			Vector2i(5, 4),
+			Vector2i(0, 5),
+			Vector2i(4, 6),
+		]
+		for tp in targets:
+			b3.set_tile(tp, "honeycomb")
+		b3.set_tile(Vector2i(2, 3), "honeycomb")
+		b3.set_special(Vector2i(2, 3), MatchBoard.SPECIAL_LINE_H)
+		b3.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_ACORN)
+		if not b3.find_matches().is_empty():
+			_fail_rockets("crafted acorn_special board has unexpected pre-matches")
+			return
+		mv._try_swap(Vector2i(3, 3), Vector2i(2, 3), 0.0)
+		for _t in 40:
+			_step_view(mv, 1)
+			if not mv._anim_queue.is_empty() and str(mv._anim_queue[0].type) == "acorn_stage":
+				break
+		if mv._anim_queue.is_empty() or str(mv._anim_queue[0].type) != "acorn_stage":
+			_fail_rockets("acorn_special did not enqueue acorn_stage step")
+			return
+		if mv._anim_queue.size() < 2 or str(mv._anim_queue[1].get("wave_type", "")) != "blasted" \
+				or not bool(mv._anim_queue[1].get("instant_crack", false)):
+			_fail_rockets("acorn_stage is not directly followed by instant_crack blasted step (ring-vanish gap)")
+			return
+		var stage_step: Dictionary = mv._anim_queue[0]
+		var conv_cells: Array = stage_step.get("converted_cells", [])
+		if conv_cells.size() != targets.size():
+			_fail_rockets("acorn_stage converted_cells count mismatch (%d vs %d)" % [conv_cells.size(), targets.size()])
+			return
+		if str(mv._display_state.grid[3][2]) != "" or str(mv._display_state.special[3][2]) != "" \
+				or str(mv._display_state.grid[3][3]) != "" or str(mv._display_state.special[3][3]) != "":
+			_fail_rockets("acorn_origin / other_pos were not cleared when acorn_stage began")
+			return
+		var far_cell: Vector2i = (conv_cells[conv_cells.size() - 1] as Dictionary).pos
+		if str(mv._display_state.special[far_cell.y][far_cell.x]) != "":
+			_fail_rockets("acorn_stage converted farthest cell prematurely before orb arrival")
+			return
+		_step_view(mv, 12)
+		if str(mv._anim_queue[0].type) != "acorn_stage" or mv._particles.is_empty():
+			_fail_rockets("acorn_stage orbs flight did not stay active with golden spark trail")
+			return
+		if str(mv._display_state.special[far_cell.y][far_cell.x]) != "":
+			_fail_rockets("farthest cell flipped before its orb landed")
+			return
+		await _shot("acorn_01_orbs_flight")
+
+		# Step into 0.24s dramatic hold pause after all orbs and landing bursts settle.
+		for _t in 60:
+			if mv._anim_queue.is_empty() or str(mv._anim_queue[0].type) != "acorn_stage":
+				break
+			var st_cur: Dictionary = mv._anim_queue[0]
+			if float(st_cur.age) >= float(st_cur.duration) - 0.08:
+				break
+			_step_view(mv, 1)
+		if mv._anim_queue.is_empty() or str(mv._anim_queue[0].type) != "acorn_stage":
+			_fail_rockets("acorn_stage exited hold pause too early")
+			return
+		if str(mv._display_state.grid[3][2]) != "" or str(mv._display_state.grid[3][3]) != "":
+			_fail_rockets("acorn_origin / other_pos reappeared during armed pause")
+			return
+		for c_v: Variant in conv_cells:
+			var cp: Vector2i = (c_v as Dictionary).pos
+			if str(mv._display_state.special[cp.y][cp.x]) != MatchBoard.SPECIAL_LINE_H:
+				_fail_rockets("converted cell %s did not hold SPECIAL_LINE_H during armed pause" % cp)
+				return
+		await _shot("acorn_02_armed_pause")
+
+		# Step into chain blast phase.
+		for _t in 60:
+			_step_view(mv, 1)
+			if mv._beams.size() >= 2:
+				break
+		_step_view(mv, 2)
+		if mv._beams.is_empty() or not mv._lightning_bolts.is_empty():
+			_fail_rockets("acorn_special chain blast missing beams or emitted redundant lightning")
+			return
+		if not mv._callouts.any(func(co: Dictionary) -> bool: return str(co.text) == "Acorn Volley!"):
+			_fail_rockets("acorn_special combo did not show Acorn Volley! ribbon callout")
+			return
+		await _shot("acorn_03_chain_blast")
+		for _t in 220:
+			if mv._anim_queue.is_empty() and mv._beams.is_empty():
+				break
+			_step_view(mv, 1)
+		if not mv._display_state.is_empty():
+			_fail_rockets("acorn_special did not clear _display_state after chain finish")
+			return
+
+		# 4. Overlapping same-row acorn_special targets keep waiting booster intact until its own blast.
+		mv = await _prepare_rockets_board(1)
+		var b_ov: MatchBoard = main.level_sim.board
+		b_ov.set_tile(Vector2i(4, 3), "honeycomb")
+		b_ov.set_tile(Vector2i(6, 3), "honeycomb")
+		b_ov.set_tile(Vector2i(2, 3), "honeycomb")
+		b_ov.set_special(Vector2i(2, 3), MatchBoard.SPECIAL_LINE_H)
+		b_ov.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_ACORN)
+		mv._try_swap(Vector2i(3, 3), Vector2i(2, 3), 0.0)
+		for _t in 80:
+			_step_view(mv, 1)
+			if not mv._beams.is_empty():
+				break
+		if mv._beams.size() != 1 or str(mv._display_state.special[3][6]) != MatchBoard.SPECIAL_LINE_H \
+				or str(mv._display_state.grid[3][6]) != "honeycomb":
+			_fail_rockets("overlapping same-row acorn_special erased queued booster at (6, 3) before its blast")
+			return
+		for _t in 150:
+			if mv._anim_queue.is_empty() and mv._beams.is_empty():
+				break
+			_step_view(mv, 1)
+
+		# 5. Shaped-board edge row/col line_bomb clamps to playable lanes and preserves origin_cell across relayout.
+		mv = await _prepare_rockets_board(5)
+		var b_sh: MatchBoard = main.level_sim.board
+		b_sh.set_special(Vector2i(3, 0), MatchBoard.SPECIAL_LINE_V)
+		b_sh.set_special(Vector2i(3, 1), MatchBoard.SPECIAL_BOMB)
+		mv._try_swap(Vector2i(3, 0), Vector2i(3, 1), 0.0)
+		for _t in 60:
+			_step_view(mv, 1)
+			if mv._beams.size() == 2:
+				break
+		if mv._beams.size() != 2:
+			_fail_rockets("shaped Level 5 edge line_bomb did not spawn 2 cross beams")
+			return
+		var sh_h_lanes: Array[Dictionary] = mv._beam_lanes(mv._beams[0], Look.board_rect, Look.tile_size)
+		if sh_h_lanes.size() != 3:
+			_fail_rockets("shaped Level 5 (3, 1) line_bomb should have 3 horizontal lanes (rows 0, 1, 2)")
+			return
+		var row0_min := Look.board_rect.position.x + 2.0 * Look.tile_size - Look.tile_size * 0.25
+		var row0_max := Look.board_rect.position.x + 5.0 * Look.tile_size + Look.tile_size * 0.25
+		if float(sh_h_lanes[0].min_px) < row0_min or float(sh_h_lanes[0].max_px) > row0_max:
+			_fail_rockets("shaped Level 5 row 0 beam extended over corner holes (%.1f..%.1f)" % [float(sh_h_lanes[0].min_px), float(sh_h_lanes[0].max_px)])
+			return
+		var test_br := Rect2(Look.board_rect.position + Vector2(32.0, 18.0), Look.board_rect.size * 0.8)
+		var orig_before: Vector2 = mv._beam_origin(mv._beams[0], Look.board_rect, Look.tile_size)
+		var orig_after: Vector2 = mv._beam_origin(mv._beams[0], test_br, Look.tile_size * 0.8)
+		if orig_before.is_equal_approx(orig_after):
+			_fail_rockets("beam origin_cell did not adapt to resized board_rect")
+			return
+		_step_view(mv, 5)
+		await _shot("rocket_03_shaped_edge")
+		for _t in 150:
+			if mv._anim_queue.is_empty() and mv._beams.is_empty():
+				break
+			_step_view(mv, 1)
+
+		# 6. Mid-acorn_stage flush_pending() cleanup check.
+		mv = await _prepare_rockets_board(1)
+		var b4: MatchBoard = main.level_sim.board
+		for tp in targets:
+			b4.set_tile(tp, "honeycomb")
+		b4.set_tile(Vector2i(2, 3), "honeycomb")
+		b4.set_special(Vector2i(2, 3), MatchBoard.SPECIAL_LINE_H)
+		b4.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_ACORN)
+		mv._try_swap(Vector2i(3, 3), Vector2i(2, 3), 0.0)
+		for _t in 40:
+			_step_view(mv, 1)
+			if not mv._anim_queue.is_empty() and str(mv._anim_queue[0].type) == "acorn_stage":
+				break
+		_step_view(mv, 6)
+		mv.flush_pending()
+		if not mv._anim_queue.is_empty() or not mv._display_state.is_empty() \
+				or not mv._beams.is_empty() or not mv._particles.is_empty():
+			_fail_rockets("flush_pending mid-acorn_stage left stale animation state")
+			return
+
+		# 7. instant_mode skip check on acorn_special.
+		mv = await _prepare_rockets_board(1)
+		var b5: MatchBoard = main.level_sim.board
+		for tp in targets:
+			b5.set_tile(tp, "honeycomb")
+		b5.set_tile(Vector2i(2, 3), "honeycomb")
+		b5.set_special(Vector2i(2, 3), MatchBoard.SPECIAL_LINE_H)
+		b5.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_ACORN)
+		mv.instant_mode = true
+		mv._try_swap(Vector2i(3, 3), Vector2i(2, 3), 0.0)
+		if not mv._anim_queue.is_empty() or not mv._beams.is_empty() or not mv._display_state.is_empty():
+			_fail_rockets("instant_mode acorn_special did not settle immediately")
+			return
+		mv.instant_mode = false
+
+		print("ROCKETS_RUNTIME_OK")
+	else:
+		# Portrait 390x844 captures.
+		var mv := await _prepare_rockets_board(5)
+		var bp: MatchBoard = main.level_sim.board
+		bp.set_special(Vector2i(2, 3), MatchBoard.SPECIAL_LINE_H)
+		bp.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_BOMB)
+		mv._try_swap(Vector2i(2, 3), Vector2i(3, 3), 0.0)
+		for _t in 60:
+			_step_view(mv, 1)
+			if mv._beams.size() == 2:
+				break
+		if mv._beams.size() != 2:
+			_fail_rockets("portrait line_bomb did not spawn 2 cross beams")
+			return
+		var port_safe: Rect2 = mv._beam_safe_bounds(Look.tile_size, true)
+		for bm: Dictionary in mv._beams:
+			for lane: Dictionary in mv._beam_lanes(bm, Look.board_rect, Look.tile_size):
+				var s_min := port_safe.position.x if str(bm.dir) == MatchBoard.SPECIAL_LINE_H else port_safe.position.y
+				var s_max := port_safe.end.x if str(bm.dir) == MatchBoard.SPECIAL_LINE_H else port_safe.end.y
+				if float(lane.min_px) < s_min - 0.5 or float(lane.max_px) > s_max + 0.5:
+					_fail_rockets("portrait beam lane exceeded safe HUD/viewport bounds")
+					return
+		_step_view(mv, 5)
+		await _shot("portrait_rocket_cross")
+
+		mv = await _prepare_rockets_board(1)
+		var ba: MatchBoard = main.level_sim.board
+		var p_targets := [
+			Vector2i(1, 1),
+			Vector2i(5, 1),
+			Vector2i(0, 3),
+			Vector2i(6, 4),
+			Vector2i(2, 5),
+			Vector2i(4, 6),
+		]
+		for tp in p_targets:
+			ba.set_tile(tp, "lavender")
+		ba.set_tile(Vector2i(2, 3), "lavender")
+		ba.set_special(Vector2i(2, 3), MatchBoard.SPECIAL_BOMB)
+		ba.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_ACORN)
+		mv._try_swap(Vector2i(3, 3), Vector2i(2, 3), 0.0)
+		for _t in 40:
+			_step_view(mv, 1)
+			if not mv._anim_queue.is_empty() and str(mv._anim_queue[0].type) == "acorn_stage":
+				break
+		if mv._anim_queue.is_empty() or str(mv._anim_queue[0].type) != "acorn_stage":
+			_fail_rockets("portrait acorn_special did not enqueue acorn_stage")
+			return
+		var conv_p: Array = mv._anim_queue[0].get("converted_cells", [])
+		for _t in 60:
+			if mv._anim_queue.is_empty() or str(mv._anim_queue[0].type) != "acorn_stage":
+				break
+			var st_cur: Dictionary = mv._anim_queue[0]
+			if float(st_cur.age) >= float(st_cur.duration) - 0.08:
+				break
+			_step_view(mv, 1)
+		if str(mv._display_state.grid[3][2]) != "" or str(mv._display_state.grid[3][3]) != "":
+			_fail_rockets("portrait acorn_origin / other_pos still visible during armed pause")
+			return
+		for c_v: Variant in conv_p:
+			var cp: Vector2i = (c_v as Dictionary).pos
+			if str(mv._display_state.special[cp.y][cp.x]) != MatchBoard.SPECIAL_BOMB:
+				_fail_rockets("portrait acorn_stage cell %s did not hold SPECIAL_BOMB" % cp)
+				return
+		await _shot("portrait_acorn_armed")
+		print("ROCKETS_PORTRAIT_OK")
 
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))

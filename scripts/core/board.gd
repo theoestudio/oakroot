@@ -594,6 +594,9 @@ func _resolve_combo_swap(a: Vector2i, b: Vector2i, cascade: int, events: Array[D
 	var blast_queue: Array[Dictionary] = []
 	var combo_kind := ""
 	var initial_cells: Array[Vector2i] = []
+	var converted_cells: Array[Dictionary] = []
+	var acorn_origin := Vector2i(-1, -1)
+	var other_origin := Vector2i(-1, -1)
 
 	if sa == SPECIAL_ACORN and sb == SPECIAL_ACORN:
 		combo_kind = "acorn_acorn"
@@ -610,34 +613,49 @@ func _resolve_combo_swap(a: Vector2i, b: Vector2i, cascade: int, events: Array[D
 			target_kind = _most_common_tile()
 		if other_sp != SPECIAL_NONE:
 			combo_kind = "acorn_special"
+			acorn_origin = acorn_pos
+			other_origin = other_pos
 			initial_cells.append(acorn_pos)
 			initial_cells.append(other_pos)
-			for r in rows:
-				for c in cols:
-					if grid[r][c] == target_kind and special[r][c] == SPECIAL_NONE:
-						var cp := Vector2i(c, r)
-						if cp != acorn_pos and cp != other_pos:
-							special[r][c] = other_sp
-							blast_queue.append({pos = cp, sp = other_sp, tile = target_kind})
-							detonated[cp] = true
+			if target_kind != "":
+				for r in rows:
+					for c in cols:
+						if not holes[r][c] and jar[r][c] == 0 and grid[r][c] == target_kind and special[r][c] == SPECIAL_NONE:
+							var cp := Vector2i(c, r)
+							if cp != acorn_pos and cp != other_pos:
+								special[r][c] = other_sp
+								converted_cells.append({pos = cp, sp = other_sp, tile = target_kind})
+								detonated[cp] = true
+			converted_cells.sort_custom(func(c1: Dictionary, c2: Dictionary) -> bool:
+				var p1: Vector2i = c1.pos
+				var p2: Vector2i = c2.pos
+				var d1 := (p1 - acorn_pos).length_squared()
+				var d2 := (p2 - acorn_pos).length_squared()
+				if d1 != d2:
+					return d1 < d2
+				return p1.y < p2.y or (p1.y == p2.y and p1.x < p2.x)
+			)
+			for conv: Dictionary in converted_cells:
+				blast_queue.append({pos = conv.pos, sp = conv.sp, tile = conv.tile})
 			special[acorn_pos.y][acorn_pos.x] = SPECIAL_NONE
 			special[other_pos.y][other_pos.x] = SPECIAL_NONE
 		else:
 			combo_kind = "acorn_color"
 			initial_cells.append(acorn_pos)
 			special[acorn_pos.y][acorn_pos.x] = SPECIAL_NONE
-			var adj_jars := {}
-			for r in rows:
-				for c in cols:
-					if grid[r][c] == target_kind and special[r][c] == SPECIAL_NONE:
-						var cp := Vector2i(c, r)
-						initial_cells.append(cp)
-						for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-							var np: Vector2i = cp + d
-							if has_jar(np):
-								adj_jars[np] = true
-			for jp: Vector2i in adj_jars.keys():
-				initial_cells.append(jp)
+			if target_kind != "":
+				var adj_jars := {}
+				for r in rows:
+					for c in cols:
+						if not holes[r][c] and jar[r][c] == 0 and grid[r][c] == target_kind and special[r][c] == SPECIAL_NONE:
+							var cp := Vector2i(c, r)
+							initial_cells.append(cp)
+							for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+								var np: Vector2i = cp + d
+								if has_jar(np):
+									adj_jars[np] = true
+				for jp: Vector2i in adj_jars.keys():
+					initial_cells.append(jp)
 	elif sa in [SPECIAL_LINE_H, SPECIAL_LINE_V] and sb in [SPECIAL_LINE_H, SPECIAL_LINE_V]:
 		combo_kind = "line_line"
 		special[a.y][a.x] = SPECIAL_NONE
@@ -664,7 +682,7 @@ func _resolve_combo_swap(a: Vector2i, b: Vector2i, cascade: int, events: Array[D
 
 	var pre_cleared := _capture_cells_visual(initial_cells)
 	var hit_cells := _apply_blast_cells(initial_cells, detonated, protected, blast_queue, stats)
-	events.append({
+	var combo_ev := {
 		type = "combo",
 		cascade = cascade,
 		a = a,
@@ -673,7 +691,12 @@ func _resolve_combo_swap(a: Vector2i, b: Vector2i, cascade: int, events: Array[D
 		cells = hit_cells,
 		cleared_tiles = pre_cleared,
 		post_state = _visual_snapshot(),
-	})
+	}
+	if combo_kind == "acorn_special":
+		combo_ev["acorn_origin"] = acorn_origin
+		combo_ev["other_pos"] = other_origin
+		combo_ev["converted_cells"] = converted_cells
+	events.append(combo_ev)
 	_resolve_blast_queue(cascade, blast_queue, detonated, protected, events, stats)
 
 
@@ -782,12 +805,14 @@ func _resolve_blast_queue(cascade: int, blast_queue: Array[Dictionary], detonate
 				if target_kind != "":
 					for r in rows:
 						for c in cols:
-							if grid[r][c] == target_kind and special[r][c] == SPECIAL_NONE:
+							if not holes[r][c] and jar[r][c] == 0 and grid[r][c] == target_kind and special[r][c] == SPECIAL_NONE:
 								targets.append(Vector2i(c, r))
 				targets.append(origin)
 		var pre_targets: Array[Vector2i] = []
 		for tp in targets:
 			if is_playable(tp) and not protected.has(tp):
+				if tp != origin and special_at(tp) != SPECIAL_NONE and detonated.has(tp) and not has_jar(tp) and not has_roots(tp):
+					continue
 				pre_targets.append(tp)
 		var pre_cleared := _capture_cells_visual(pre_targets)
 		if is_playable(origin) and not protected.has(origin):
@@ -823,7 +848,9 @@ func _apply_blast_cells(cells: Array[Vector2i], detonated: Dictionary, protected
 			stats.roots_cleared += 1
 			continue
 		var sp := special_at(p)
-		if sp != SPECIAL_NONE and not detonated.has(p):
+		if sp != SPECIAL_NONE:
+			if detonated.has(p):
+				continue
 			blast_queue.append({pos = p, sp = sp, tile = tile_at(p)})
 			detonated[p] = true
 			special[p.y][p.x] = SPECIAL_NONE
