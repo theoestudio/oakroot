@@ -1733,6 +1733,135 @@ func _burrow_perks_supplies_and_vfx() -> void:
 		and main_src.contains("burrow_hud.expect_flying_coins(earned)"),
 		"Main wires BurrowView coin arrivals, transient FX resets, and pre-award expectations into BurrowHud")
 
+	# Decor reveal sweep + critter hop/turn reaction guards.
+	var ba_src := FileAccess.get_file_as_string("res://scripts/view/burrow_actor.gd")
+	var light_src := FileAccess.get_file_as_string("res://scripts/view/light.gd")
+	var room_switch_idx := bv_src.find("if rid != _active_room_id:")
+	var room_switch_end := bv_src.find("var critters :=", room_switch_idx) if room_switch_idx >= 0 else -1
+	var room_switch_block := bv_src.substr(room_switch_idx, room_switch_end - room_switch_idx) if (room_switch_idx >= 0 and room_switch_end > room_switch_idx) else ""
+	check(bv_src.contains("var _decor_sweeps: Array[Dictionary]") \
+		and bv_src.contains("func _queue_decor_sweep(") \
+		and bv_src.contains("func _draw_decor_sweep(") \
+		and bv_src.contains("func _decor_slot_rect(") \
+		and bv_src.contains("BurrowLight.decor_contour_radius(") \
+		and bv_src.contains("_sweep_fx.size() < 120") \
+		and light_src.contains("if age < 0.0:\n\t\t\tcontinue") \
+		and room_switch_block.contains("_decor_sweeps.clear()") \
+		and room_switch_block.contains("_decor_drops.clear()"),
+		"BurrowView implements _decor_sweeps golden contour sweep, sparkle caps, negative-age heart skip, and room-switch clears")
+	check(ba_src.contains("func react_decor(") \
+		and ba_src.contains("func _is_seated_pose(") \
+		and ba_src.contains("var decor_delay_t") \
+		and ba_src.contains("var decor_react_t") \
+		and ba_src.contains("var decor_target_x") \
+		and ba_src.contains("var _decor_seated"),
+		"BurrowActor exposes react_decor, _is_seated_pose, and decor reaction timing/facing fields")
+
+	var table_slot_r := BurrowLight.decor_contour_radius({"symmetric_round": true}, Rect2(0, 0, 174, 126))
+	var shelf_slot_r := BurrowLight.decor_contour_radius({}, Rect2(0, 0, 174, 126))
+	check(table_slot_r > 20.0 and is_equal_approx(shelf_slot_r, 20.0),
+		"BurrowLight.decor_contour_radius removes 20px cap on round_like decor (round=%.1f, rect=%.1f)" % [table_slot_r, shelf_slot_r])
+
+	var dr_b := Burrow.create(gd.burrow)
+	dr_b.coins = 5000
+	dr_b.buy("kitchen_hearth")
+	dr_b.buy("kitchen_rug")
+	dr_b.buy("kitchen_shelf")
+	dr_b.buy("kitchen_table")
+	dr_b.buy("library_chair")
+	dr_b.active_room = "trunk_library"
+	var dr_claimed := {}
+	var dr_actor := BurrowActor.create("badger", gd, dr_b)
+	dr_actor.place_initial("trunk_library", gd, dr_b, dr_claimed, 0)
+	check(dr_actor.state == "sit_read" and dr_actor.facing == -1,
+		"BurrowActor starts seated in library_chair facing left for decor reaction check")
+	dr_actor.react_decor(0.85, 0.08)
+	check(dr_actor.decor_delay_t > 0.0 and dr_actor.decor_react_t == 0.0 and dr_actor.state == "sit_read",
+		"BurrowActor.react_decor honors positive stagger delay before hopping")
+	dr_actor.step(0.05, gd, dr_b, dr_claimed)
+	check(dr_actor.state == "sit_read" and dr_actor.decor_delay_t > 0.0,
+		"BurrowActor remains seated while decor_delay_t counts down")
+	dr_actor.step(0.05, gd, dr_b, dr_claimed)
+	var prop_book_node := dr_actor.rig.parts.get("prop_book") as CanvasItem
+	check(dr_actor.decor_delay_t == 0.0 and dr_actor.decor_react_t > 1.2 \
+		and dr_actor.state == "happy_hop" and dr_actor.facing == 1 \
+		and dr_actor._decor_seated and prop_book_node != null and prop_book_node.visible,
+		"BurrowActor faces decor, plays happy_hop, and preserves book prop when seated")
+	for _di in 16:
+		dr_actor.step(0.1, gd, dr_b, dr_claimed)
+	check(dr_actor.decor_react_t == 0.0 and dr_actor.state == "sit_read" and dr_actor.facing == -1,
+		"BurrowActor restores sit_read and original anchor facing when decor_react_t expires")
+
+	# Moving actor resumes waddle after decor reaction expires, and tea_t / pet_t retain higher priority.
+	dr_actor.target_pos = Vector2(0.32, 0.80)
+	dr_actor.target_state = "idle"
+	dr_actor.state = "waddle"
+	dr_actor.react_decor(0.90, 0.0)
+	check(dr_actor.state == "happy_hop" and dr_actor.facing == 1,
+		"Walking BurrowActor immediately faces decor and plays happy_hop on zero-delay react_decor")
+	for _wi in 15:
+		dr_actor.step(0.1, gd, dr_b, dr_claimed)
+	check(dr_actor.decor_react_t == 0.0 and dr_actor.state == "waddle",
+		"BurrowActor resumes waddle toward target_pos after decor_react_t expires")
+
+	dr_actor.target_pos = dr_actor.norm_pos
+	dr_actor.tea_t = 2.0
+	dr_actor.state = "sip_tea"
+	dr_actor.facing = -1
+	dr_actor.react_decor(0.95, 0.0)
+	dr_actor.step(0.1, gd, dr_b, dr_claimed)
+	check(dr_actor.tea_t > 0.0 and dr_actor.state == "sip_tea" and dr_actor.facing == -1,
+		"tea_t keeps priority over react_decor without snapping facing or interrupting sip_tea")
+
+	dr_actor.tea_t = 0.0
+	dr_actor.react_pet()
+	dr_actor.facing = -1
+	dr_actor.react_decor(0.95, 0.0)
+	dr_actor.step(0.1, gd, dr_b, dr_claimed)
+	check(dr_actor.pet_t > 0.0 and dr_actor.state == "happy_hop" and dr_actor.facing == -1,
+		"pet_t keeps priority over react_decor facing override")
+
+	# Staggered react_decor during pet_t transitions to decor_react_t cleanly when pet_t finishes, keeping book prop.
+	dr_actor.pet_t = 0.0
+	dr_actor.decor_react_t = 0.0
+	dr_actor.decor_delay_t = 0.0
+	dr_actor.norm_pos = dr_actor.target_pos
+	dr_actor.target_state = "sit_read"
+	dr_actor.target_facing = -1
+	dr_actor.state = "sit_read"
+	dr_actor.facing = -1
+	dr_actor.react_pet()
+	dr_actor.pet_t = 0.20
+	dr_actor.react_decor(0.95, 0.08)
+	dr_actor.step(0.10, gd, dr_b, dr_claimed)
+	check(dr_actor.pet_t > 0.0 and dr_actor.decor_delay_t == 0.0 and dr_actor.decor_react_t > 1.2 \
+		and dr_actor._decor_seated and dr_actor.facing == -1,
+		"decor_delay_t expiring during pet_t primes decor_react_t and preserves seated state without overriding pet_t")
+	dr_actor.step(0.15, gd, dr_b, dr_claimed)
+	var book_after_pet := dr_actor.rig.parts.get("prop_book") as CanvasItem
+	check(dr_actor.pet_t == 0.0 and dr_actor.decor_react_t > 0.0 and dr_actor.state == "happy_hop" \
+		and dr_actor.facing == 1 and book_after_pet != null and book_after_pet.visible,
+		"actor transitions cleanly from pet_t to decor_react_t facing decor with book prop preserved")
+
+	# Re-triggering react_decor and react_pet while already seated-hopping keeps book prop across sub-delay ticks and restores target_facing.
+	dr_actor.react_decor(0.95, 0.05)
+	dr_actor.step(0.02, gd, dr_b, dr_claimed)
+	var book_subdelay := dr_actor.rig.parts.get("prop_book") as CanvasItem
+	check(dr_actor.decor_delay_t > 0.0 and dr_actor._decor_seated and dr_actor._is_seated_pose() \
+		and book_subdelay != null and book_subdelay.visible,
+		"delayed react_decor while seated-hopping keeps book prop visible during sub-delay ticks")
+	dr_actor.step(0.04, gd, dr_b, dr_claimed)
+	dr_actor.react_pet()
+	var book_repet := dr_actor.rig.parts.get("prop_book") as CanvasItem
+	dr_actor.step(0.05, gd, dr_b, dr_claimed)
+	check(dr_actor._pet_seated and book_repet != null and book_repet.visible,
+		"react_pet interrupting seated decor hop keeps book prop visible")
+	for _pi in 14:
+		dr_actor.step(0.1, gd, dr_b, dr_claimed)
+	check(dr_actor.pet_t == 0.0 and dr_actor.decor_react_t == 0.0 and dr_actor.state == "sit_read" and dr_actor.facing == -1,
+		"pet_t expiring after interrupting decor hop restores sit_read and target_facing")
+	dr_actor.free()
+
 
 func _shaped_boards() -> void:
 	# 1. Hole mask queries + dynamic top/bottom rows.

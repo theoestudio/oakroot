@@ -132,9 +132,13 @@ static func draw_room_atmosphere(ci: CanvasItem, rid: String, rinfo: Dictionary,
 	var heart_tex := Look.ui_icon("icon_comfort")
 	for h in hearts:
 		var age := float(h.age)
+		if age < 0.0:
+			continue
 		var dur := maxf(float(h.duration), 0.01)
 		var t := clampf(age / dur, 0.0, 1.0)
-		var pos: Vector2 = (h.pos as Vector2) + Vector2(sin(t * 7.0 + float(h.phase)) * 8.0, -44.0 * t)
+		var rise := float(h.get("rise", 44.0))
+		var sway := float(h.get("sway", 8.0))
+		var pos: Vector2 = (h.pos as Vector2) + Vector2(sin(t * 7.0 + float(h.phase)) * sway, -rise * t)
 		var alpha := (1.0 - t) * minf(t * 5.0, 1.0)
 		var sz := float(h.size) * (0.85 + 0.35 * sin(t * PI))
 		if heart_tex:
@@ -149,3 +153,11 @@ static func draw_room_atmosphere(ci: CanvasItem, rid: String, rinfo: Dictionary,
 				pos + Vector2(r * 1.32, 0.0),
 				pos + Vector2(0.0, r * 1.45),
 			]), c)
+
+
+static func decor_contour_radius(slot: Dictionary, rect: Rect2) -> float:
+	var round_like := bool(slot.get("symmetric_round", false)) or str(slot.get("rug_shape", "")) == "oval"
+	var min_side := minf(rect.size.x, rect.size.y)
+	var frac := 0.42 if round_like else 0.24
+	var max_r := min_side * 0.46 if round_like else 20.0
+	return minf(clampf(min_side * frac, 3.0, max_r), min_side * 0.46)

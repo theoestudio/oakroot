@@ -78,6 +78,7 @@ var _coin_target := Vector2.ZERO
 var _broom_arcs: Array[Dictionary] = []
 var _flying_coins: Array[Dictionary] = []
 var _decor_drops: Dictionary = {}
+var _decor_sweeps: Array[Dictionary] = []
 
 var data: GameData
 var burrow: Burrow
@@ -197,6 +198,13 @@ func _sync_critters() -> void:
 	var rid := burrow.active_room
 	if rid != _active_room_id:
 		flush_coins()
+		_decor_sweeps.clear()
+		_decor_drops.clear()
+		_hearts.clear()
+		_popups.clear()
+		_sweep_fx.clear()
+		_broom_arcs.clear()
+		_critter_pos.clear()
 		for n: Node in _actor_nodes.values():
 			n.queue_free()
 		_actor_nodes.clear()
@@ -386,13 +394,74 @@ func _process(delta: float) -> void:
 	_hearts = alive_hearts
 
 	var alive_fx: Array[Dictionary] = []
+	var br_fx := Look.burrow_rect
 	for p in _sweep_fx:
 		p.age = float(p.age) + delta
 		if float(p.age) < float(p.duration):
-			p.pos = (p.pos as Vector2) + (p.vel as Vector2) * delta
-			p.vel = (p.vel as Vector2) * exp(-3.5 * delta)
+			if float(p.age) >= 0.0:
+				p.pos = (p.pos as Vector2) + (p.vel as Vector2) * delta
+				p.vel = (p.vel as Vector2) * exp(-3.5 * delta)
+				if bool(p.get("clamp_br", false)) and br_fx.size.x > 0.0 and br_fx.size.y > 0.0:
+					p.pos = (p.pos as Vector2).clamp(br_fx.position + Vector2(5.0, 5.0), br_fx.end - Vector2(5.0, 5.0))
 			alive_fx.append(p)
 	_sweep_fx = alive_fx
+
+	var alive_sweeps: Array[Dictionary] = []
+	for sw in _decor_sweeps:
+		if str(sw.get("room_id", "")) != rid:
+			continue
+		sw.age = float(sw.age) + delta
+		var sw_dur := maxf(float(sw.get("duration", 0.90)), 0.01)
+		if float(sw.age) < sw_dur:
+			var sw_u := clampf(float(sw.age) / sw_dur, 0.0, 1.0)
+			if sw_u < 0.80 and br_fx.size.x > 0.0 and br_fx.size.y > 0.0:
+				sw.sparkle_accum = float(sw.get("sparkle_accum", 0.0)) + delta
+				var sw_sc := clampf(br_fx.size.y / 440.0, 0.65, 1.20)
+				if float(sw.sparkle_accum) >= 0.028:
+					sw.sparkle_accum = fmod(float(sw.sparkle_accum), 0.028)
+					if _sweep_fx.size() < 120:
+						var s_rect := _decor_slot_rect(str(sw.iid), br_fx)
+						if s_rect.size.x > 0.0:
+							var contour := _decor_contour_points(s_rect, _decor_contour_radius(str(sw.iid), s_rect))
+							var head_s := _decor_sweep_head_s(sw_u)
+							var pt := _sample_closed_contour(contour, head_s)
+							var sidx := int(sw.get("sparkle_idx", 0))
+							sw.sparkle_idx = sidx + 1
+							var jit := Vector2(cos(float(sidx) * 2.3), sin(float(sidx) * 2.3)) * (3.0 * sw_sc)
+							var sp_pos := (pt + jit).clamp(br_fx.position + Vector2(6.0, 6.0), br_fx.end - Vector2(6.0, 6.0))
+							_sweep_fx.append({
+								pos = sp_pos,
+								vel = Vector2(sin(float(sidx) * 1.7) * 18.0, -18.0 - float(sidx % 3) * 7.0),
+								size = (3.4 + float(sidx % 3) * 0.9) * sw_sc,
+								color = [Color(1.0, 0.96, 0.72), Look.HEARTH, Color("ffd978"), Color("fff8e2")][sidx % 4],
+								sparkle = true,
+								clamp_br = true,
+								age = 0.0,
+								duration = 0.36 + float(sidx % 3) * 0.08,
+							})
+			alive_sweeps.append(sw)
+	_decor_sweeps = alive_sweeps
+
+	var need_fallback_redraw := false
+	for cid: String in _critter_pos.keys():
+		if _actor_nodes.has(cid):
+			continue
+		var fst: Dictionary = _critter_pos[cid]
+		var dly := float(fst.get("decor_delay_t", 0.0))
+		if dly > 0.0:
+			dly = maxf(0.0, dly - delta)
+			fst["decor_delay_t"] = dly
+			if dly <= 0.0:
+				var tx := float(fst.get("decor_target_x", 0.5))
+				fst["dir"] = 1 if tx >= float(fst.get("x", 0.5)) else -1
+				fst["hop_t"] = 1.35
+				need_fallback_redraw = true
+		var fht := float(fst.get("hop_t", 0.0))
+		if fht > 0.0:
+			fst["hop_t"] = maxf(0.0, fht - delta)
+			need_fallback_redraw = true
+	if need_fallback_redraw:
+		queue_redraw()
 
 	if _clean_shimmer_t > 0.0:
 		_clean_shimmer_t = maxf(_clean_shimmer_t - delta, 0.0)
@@ -565,12 +634,117 @@ func trigger_tea_celebration() -> void:
 func celebrate_decor(iid: String, item_name := "") -> void:
 	if not burrow or not data:
 		return
+	var rid := burrow.active_room
+	if rid != _active_room_id:
+		_sync_critters()
 	var br := Look.burrow_rect
-	var rinfo: Dictionary = data.room_slots.get("rooms", {}).get(burrow.active_room, {})
+	var rinfo: Dictionary = data.room_slots.get("rooms", {}).get(rid, {})
 	var slot: Dictionary = rinfo.get("slots", {}).get(iid, {})
-	var pt := br.position + Vector2(float(slot.get("x", 0.5)) * br.size.x, float(slot.get("y", 0.5)) * br.size.y)
-	add_hearts(pt + Vector2(0.0, -18.0), 4)
-	add_popup(pt + Vector2(0.0, -34.0), item_name if item_name != "" else "Placed!", Color("ffd978"))
+	var decor_norm_x := float(slot.get("x", 0.5))
+	var decor_norm_y := float(slot.get("y", 0.5))
+	_queue_decor_sweep(iid)
+
+	var sc := clampf(br.size.y / 440.0, 0.58, 1.1) if br.size.y > 0.0 else 1.0
+	var slot_rect := _decor_slot_rect(iid, br) if not slot.is_empty() else Rect2()
+	var anchor_pt := br.position + Vector2(decor_norm_x * br.size.x, decor_norm_y * br.size.y)
+	var heart_base := Vector2(slot_rect.get_center().x, slot_rect.position.y + minf(slot_rect.size.y * 0.44, 38.0 * sc)) if slot_rect.size.x > 0.0 else (anchor_pt + Vector2(0.0, 4.0 * sc))
+	var rim_span := maxf(16.0 * sc, slot_rect.size.x * 0.34) if slot_rect.size.x > 0.0 else (18.0 * sc)
+	var rim_offs := [-1.0, 1.0, -0.58]
+	for ti in 3:
+		var th_pos := heart_base + Vector2(rim_offs[ti] * rim_span, (8.0 * sc) if ti == 2 else 0.0)
+		if br.size.x > 0.0 and br.size.y > 0.0:
+			th_pos = th_pos.clamp(br.position + Vector2(12.0, 14.0), br.end - Vector2(12.0, 12.0))
+		_hearts.append({
+			pos = th_pos,
+			size = (13.0 + float(ti % 2) * 2.5) * sc,
+			phase = float(ti) * 1.9,
+			age = -float(ti) * 0.06,
+			duration = 0.88,
+			rise = 16.0 * sc,
+			sway = 5.0 * sc,
+		})
+	var pop_pt := Vector2(slot_rect.get_center().x if slot_rect.size.x > 0.0 else anchor_pt.x, (slot_rect.position.y - 16.0 * sc) if slot_rect.size.x > 0.0 else (anchor_pt.y - 34.0 * sc))
+	if br.size.x > 0.0 and br.size.y > 0.0:
+		pop_pt = pop_pt.clamp(br.position + Vector2(24.0, 18.0), br.end - Vector2(24.0, 18.0))
+	add_popup(pop_pt, item_name if item_name != "" else "Placed!", Color("ffd978"))
+
+	var decor_norm := Vector2(decor_norm_x, decor_norm_y)
+	var candidates: Array[Dictionary] = []
+	for cid in burrow.unlocked_critters(rid):
+		var cnorm := Vector2.ZERO
+		if _actor_nodes.has(cid) and _actor_nodes[cid] is BurrowActor:
+			cnorm = (_actor_nodes[cid] as BurrowActor).norm_pos
+		elif _critter_pos.has(cid):
+			var st: Dictionary = _critter_pos[cid]
+			cnorm = Vector2(float(st.get("x", 0.5)), float(st.get("y", 0.8)))
+		else:
+			continue
+		candidates.append({cid = cid, dist = cnorm.distance_to(decor_norm)})
+
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if not is_equal_approx(float(a.dist), float(b.dist)):
+			return float(a.dist) < float(b.dist)
+		return str(a.cid) < str(b.cid)
+	)
+
+	var reacting := 0
+	for cand in candidates:
+		if reacting > 0 and (reacting >= 3 or float(cand.dist) > 0.65):
+			break
+		var cid := str(cand.cid)
+		var delay := float(reacting) * 0.08
+		if _actor_nodes.has(cid) and _actor_nodes[cid] is BurrowActor:
+			(_actor_nodes[cid] as BurrowActor).react_decor(decor_norm_x, delay)
+		elif _critter_pos.has(cid):
+			var fst: Dictionary = _critter_pos[cid]
+			fst["decor_target_x"] = decor_norm_x
+			if delay > 0.0:
+				fst["decor_delay_t"] = delay
+			else:
+				fst["decor_delay_t"] = 0.0
+				fst["dir"] = 1 if decor_norm_x >= float(fst.get("x", 0.5)) else -1
+				fst["hop_t"] = 1.35
+
+		if br.size.x > 0.0 and br.size.y > 0.0:
+			var actor_node := _actor_nodes.get(cid) as BurrowActor
+			var cur_hop := actor_node.rig._hop_lift if (actor_node and actor_node.rig) else 0.0
+			var actor_sy := actor_node.scale.y if actor_node else sc
+			var star_sc := clampf(br.size.y / 440.0, 0.56, 1.05)
+			var hop_headroom := maxf(0.0, (15.0 - cur_hop) * actor_sy)
+			var star_top_clear := hop_headroom + 14.0 * star_sc
+			var head_pt := _critter_head_top_pos(cid, br)
+			var heart_anchor := head_pt + Vector2(0.0, -star_top_clear - 8.0 * sc)
+			var side_x := 15.0 * sc
+			for hi in 2:
+				var h_spread := -side_x if hi == 0 else side_x
+				var hp := (heart_anchor + Vector2(h_spread, -float(hi) * 4.0 * sc)).clamp(br.position + Vector2(12.0 * sc, 14.0 * sc), br.end - Vector2(12.0 * sc, 12.0 * sc))
+				_hearts.append({
+					pos = hp,
+					size = (13.0 + float(hi) * 2.0) * sc,
+					phase = float(reacting) * 1.3 + float(hi) * 1.9,
+					age = -delay - float(hi) * 0.09,
+					duration = 0.88,
+					rise = 28.0 * sc,
+					sway = 5.0 * sc,
+				})
+			for si in 3:
+				var sang := -PI * 0.5 + (float(si) - 1.0) * 0.78
+				var sp_pos := (heart_anchor + Vector2(cos(sang) * 18.0 * sc, sin(sang) * 8.0 * sc)).clamp(br.position + Vector2(8.0, 8.0), br.end - Vector2(8.0, 8.0))
+				_sweep_fx.append({
+					pos = sp_pos,
+					vel = Vector2(cos(sang) * 20.0 * sc, (-22.0 - float(si) * 5.0) * sc),
+					size = randf_range(2.8, 4.4) * sc,
+					color = [Color(1.0, 0.94, 0.62), Look.HEARTH, Color("ffd978")][si % 3],
+					sparkle = true,
+					clamp_br = true,
+					age = -delay - float(si) * 0.05,
+					duration = 0.52,
+				})
+		reacting += 1
+
+	queue_redraw()
+	if _front_layer:
+		_front_layer.queue_redraw()
 
 
 func trigger_upkeep_celebration(coins_earned: int, spawn_coins := true) -> void:
@@ -692,12 +866,39 @@ func flush_coins() -> void:
 		_front_layer.queue_redraw()
 
 
+func _queue_decor_sweep(iid: String) -> void:
+	if iid == "" or not burrow or not data:
+		return
+	var rid := burrow.active_room
+	if rid != _active_room_id:
+		_sync_critters()
+	var slots: Dictionary = data.room_slots.get("rooms", {}).get(rid, {}).get("slots", {})
+	if not slots.has(iid):
+		return
+	for sw: Dictionary in _decor_sweeps:
+		if str(sw.get("iid", "")) == iid and str(sw.get("room_id", "")) == rid:
+			return
+	_decor_sweeps.append({
+		iid = iid,
+		room_id = rid,
+		age = 0.0,
+		duration = 0.90,
+		sparkle_accum = 0.0,
+		sparkle_idx = 0,
+	})
+
+
 func animate_decor_drop(iid: String) -> void:
 	if iid == "":
 		return
+	if burrow and burrow.active_room != _active_room_id:
+		_sync_critters()
 	_decor_drops[iid] = {age = 0.0, duration = 0.52, puffed = false}
+	_queue_decor_sweep(iid)
 	_apply_decor_drop_transforms()
 	queue_redraw()
+	if _front_layer:
+		_front_layer.queue_redraw()
 
 
 func _decor_drop_state(iid: String) -> Dictionary:
@@ -813,15 +1014,23 @@ func add_popup(pos: Vector2, text: String, col := Color("ffd978"), ribbon := fal
 		_front_layer.queue_redraw()
 
 
-func add_hearts(pos: Vector2, count := 3) -> void:
+func add_hearts(pos: Vector2, count := 3, rise_px := -1.0, size_mult := 1.0) -> void:
+	var br := Look.burrow_rect
+	var sc := clampf(br.size.y / 440.0, 0.58, 1.1) if br.size.y > 0.0 else 1.0
+	var rise := rise_px if rise_px >= 0.0 else 44.0 * sc
 	for i in count:
-		var spread := (float(i) - float(count - 1) * 0.5) * 18.0
+		var spread := (float(i) - float(count - 1) * 0.5) * 18.0 * sc
+		var hp := pos + Vector2(spread, -float(i % 2) * 8.0 * sc)
+		if br.size.x > 0.0 and br.size.y > 0.0:
+			hp = hp.clamp(br.position + Vector2(12.0, 14.0), br.end - Vector2(12.0, 12.0))
 		_hearts.append({
-			pos = pos + Vector2(spread, -float(i % 2) * 8.0),
-			size = 18.0 + float(i % 2) * 4.0,
+			pos = hp,
+			size = (18.0 + float(i % 2) * 4.0) * sc * size_mult,
 			phase = float(i) * 1.7,
 			age = -float(i) * 0.07,
 			duration = 0.95,
+			rise = rise,
+			sway = 8.0 * sc,
 		})
 	if _front_layer:
 		_front_layer.queue_redraw()
@@ -839,10 +1048,31 @@ func _critter_head_top_pos(cid: String, br: Rect2) -> Vector2:
 	if _actor_nodes.has(cid):
 		var actor: BurrowActor = _actor_nodes[cid] as BurrowActor
 		if actor and actor.rig and actor.rig.bones.has("head") and actor.rig.bones.has("torso"):
+			var root_b: Bone2D = actor.rig.bones.get("root") as Bone2D
 			var torso_b: Bone2D = actor.rig.bones["torso"]
 			var head_b: Bone2D = actor.rig.bones["head"]
-			var head_y := (torso_b.position.y + head_b.position.y - 38.0) * actor.scale.y
-			return actor.position + Vector2(0.0, head_y)
+			var root_pos := root_b.position if root_b else Vector2.ZERO
+			var dir_x := actor.rig.skeleton.scale.x if actor.rig.skeleton else float(actor.facing)
+			var face_cx := 2.0
+			var face_top := -34.0
+			var active_face := actor.rig.active_in_group("face")
+			if active_face != "" and actor.rig.parts.has(active_face) and actor.rig.parts[active_face] is Sprite2D:
+				var sp := actor.rig.parts[active_face] as Sprite2D
+				face_cx = sp.position.x
+				if sp.texture:
+					face_top = sp.position.y - float(sp.texture.get_height()) * sp.scale.y * 0.5
+				else:
+					face_top = sp.position.y - 22.0
+			var star_sc := clampf(br.size.y / 440.0, 0.56, 1.05) if br.size.y > 0.0 else 1.0
+			var head_x := (root_pos.x + torso_b.position.x + head_b.position.x + face_cx) * dir_x * actor.scale.x
+			var ear_top_y := (root_pos.y + torso_b.position.y + head_b.position.y + face_top) * actor.scale.y
+			var clear_px := 12.4 * star_sc + 7.5 * star_sc
+			var out := actor.position + actor.rig.position * actor.scale + Vector2(head_x, ear_top_y - clear_px)
+			if br.size.x > 0.0 and br.size.y > 0.0:
+				var pad_x := 12.0 * star_sc
+				var pad_y := 14.0 * star_sc
+				out = out.clamp(br.position + Vector2(pad_x, pad_y), br.end - Vector2(pad_x, pad_y))
+			return out
 		if _actor_nodes[cid] is Node2D:
 			var nd: Node2D = _actor_nodes[cid]
 			return nd.position + Vector2(0.0, -96.0 * nd.scale.y)
@@ -901,20 +1131,21 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 	BurrowLight.draw_room_atmosphere(ci, rid, rinfo, br, burrow, _clock_t, _hearts)
 
 	var now_u := Burrow.now_unix()
+	var star_sc := clampf(br.size.y / 440.0, 0.56, 1.05) if br.size.y > 0.0 else 1.0
 	for cid in burrow.unlocked_critters(rid):
 		if burrow.pet_cooldown_left(cid, now_u) <= 0.0:
 			var sc := _critter_head_top_pos(cid, br)
 			var ph := _clock_t * 3.2 + float(cid.length()) * 1.1
-			var bob := sin(ph) * 2.5
+			var bob := sin(ph) * 2.5 * star_sc
 			var pulse := 0.5 + 0.5 * sin(ph * 1.4)
 			var pos := sc + Vector2(0.0, bob)
-			Shapes.glow(ci, pos, 12.0 + 3.0 * pulse, Color(Look.HEARTH, 0.28 + 0.14 * pulse))
-			var star_r := 6.2 + 1.5 * pulse
+			Shapes.glow(ci, pos, (12.0 + 3.0 * pulse) * star_sc, Color(Look.HEARTH, 0.28 + 0.14 * pulse))
+			var star_r := (6.2 + 1.5 * pulse) * star_sc
 			var out_pts := PackedVector2Array()
 			var pts := PackedVector2Array()
 			for k in 8:
 				var ang := (float(k) / 8.0) * TAU
-				var out_rad := (star_r + 2.2) if k % 2 == 0 else (star_r * 0.34 + 1.8)
+				var out_rad := (star_r + 2.2 * star_sc) if k % 2 == 0 else (star_r * 0.34 + 1.8 * star_sc)
 				var rad := star_r if k % 2 == 0 else star_r * 0.34
 				out_pts.append(pos + Vector2(cos(ang), sin(ang)) * out_rad)
 				pts.append(pos + Vector2(cos(ang), sin(ang)) * rad)
@@ -931,6 +1162,10 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 			var sp: Dictionary = spots[i]
 			var pt := br.position + Vector2(float(sp.x) * br.size.x, float(sp.y) * br.size.y)
 			_draw_upkeep_spot(ci, pt, str(sp.kind), br, i == _hovered_spot_idx, i)
+
+	for sw in _decor_sweeps:
+		if str(sw.get("room_id", "")) == rid:
+			_draw_decor_sweep(ci, sw, br)
 
 	for fx in _sweep_fx:
 		if float(fx.age) < 0.0:
@@ -1003,9 +1238,10 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 	Shapes.rrect_line(ci, br.grow(2.5), Look.BARK, 11.5, 4.5)
 	Shapes.rrect_line(ci, br.grow(4.5), Look.OUTLINE, 12.0, 2.0)
 
+	var pop_sc := clampf(br.size.y / 440.0, 0.58, 1.1) if br.size.y > 0.0 else 1.0
 	for pop in _popups:
 		var t := clampf(float(pop.age) / maxf(float(pop.duration), 0.01), 0.0, 1.0)
-		var pos: Vector2 = (pop.pos as Vector2) + Vector2(0.0, -32.0 * t)
+		var pos: Vector2 = (pop.pos as Vector2) + Vector2(0.0, -30.0 * pop_sc * t)
 		var alpha := (minf(t * 8.0, 1.0)) * (1.0 if t < 0.55 else clampf(1.0 - (t - 0.55) / 0.45, 0.0, 1.0))
 		var pop_scale := 1.0
 		if t < 0.14:
@@ -1013,13 +1249,199 @@ func _draw_front_layer(ci: CanvasItem) -> void:
 		elif t < 0.26:
 			pop_scale = lerpf(1.07, 1.0, (t - 0.14) / 0.12)
 		var ptxt := str(pop.text)
-		var margin_x := minf(110.0, br.size.x * 0.26)
+		var pop_fsize := maxi(12, roundi(18.0 * clampf(br.size.y / 380.0, 0.64, 1.0)))
+		var margin_x := clampf(Look.font_bold().get_string_size(ptxt, HORIZONTAL_ALIGNMENT_LEFT, -1, pop_fsize).x * 0.5 + maxf(12.0, float(pop_fsize) * 0.9), 36.0, br.size.x * 0.46)
 		var clamp_x := clampf(pos.x, br.position.x + margin_x, br.end.x - margin_x)
-		var draw_pos := Vector2(clamp_x, pos.y)
+		var clamp_y := clampf(pos.y, br.position.y + maxf(16.0, float(pop_fsize) * 1.15), br.end.y - 14.0)
+		var draw_pos := Vector2(clamp_x, clamp_y)
 		if bool(pop.get("ribbon", false)):
-			Look.draw_parchment_ribbon(ci, draw_pos, ptxt, 18, alpha, true, br.size.x - 24.0, pop_scale)
+			Look.draw_parchment_ribbon(ci, draw_pos, ptxt, clampi(pop_fsize - 1, 12, 18), alpha, true, br.size.x - 24.0, pop_scale)
 		else:
-			Look.draw_callout_text(ci, draw_pos, ptxt, pop.color as Color, 19, alpha, true, pop_scale)
+			Look.draw_callout_text(ci, draw_pos, ptxt, pop.color as Color, pop_fsize, alpha, true, pop_scale)
+
+
+func _decor_slot_rect(iid: String, br: Rect2) -> Rect2:
+	if br.size.x <= 0.0 or br.size.y <= 0.0 or not data:
+		return Rect2()
+	var rid := burrow.active_room if burrow else _active_room_id
+	var slot: Dictionary = data.room_slots.get("rooms", {}).get(rid, {}).get("slots", {}).get(iid, {})
+	if slot.is_empty():
+		return Rect2()
+	var rect := Rect2()
+	if _decor_nodes.has(iid) and is_instance_valid(_decor_nodes[iid]):
+		var dn := _decor_nodes[iid] as _DecorNode
+		if dn and dn.local_rect.size.x > 0.0 and dn.local_rect.size.y > 0.0:
+			rect = Rect2(dn.position + dn.local_rect.position * dn.scale, dn.local_rect.size * dn.scale)
+			var fkey := iid + "__front"
+			if _decor_nodes.has(fkey) and is_instance_valid(_decor_nodes[fkey]):
+				var fn := _decor_nodes[fkey] as _DecorNode
+				if fn and fn.local_rect.size.x > 0.0 and fn.local_rect.size.y > 0.0:
+					rect = rect.merge(Rect2(fn.position + fn.local_rect.position * fn.scale, fn.local_rect.size * fn.scale))
+	if rect.size.x <= 0.0:
+		var st := _decor_drop_state(iid)
+		var center := br.position + Vector2(float(slot.get("x", 0.5)) * br.size.x, float(slot.get("y", 0.5)) * br.size.y + float(st.get("y_off", 0.0)))
+		var base_w := float(slot.get("w", 0.14)) * br.size.x
+		var tex := _decor_texture(iid)
+		var base_h := base_w * (float(tex.get_height()) / maxf(float(tex.get_width()), 1.0)) if tex else base_w * 0.52
+		var w := base_w * float(st.get("sx", 1.0))
+		var h := base_h * float(st.get("sy", 1.0))
+		rect = Rect2(center - Vector2(w * 0.5, h * 0.5), Vector2(w, h))
+	var pad := clampf(minf(rect.size.x, rect.size.y) * 0.06, 3.0, 7.0)
+	var padded := rect.grow(pad)
+	var safe_br := br.grow(-3.0)
+	if safe_br.size.x <= 0.0 or safe_br.size.y <= 0.0:
+		return padded
+	var clipped := padded.intersection(safe_br)
+	return clipped if clipped.size.x > 2.0 and clipped.size.y > 2.0 else safe_br
+
+
+static func _decor_sweep_head_s(t: float) -> float:
+	var move_u := clampf(t / 0.78, 0.0, 1.0)
+	return (1.0 - pow(1.0 - move_u, 1.75)) * 1.18
+
+
+func _decor_contour_radius(iid: String, rect: Rect2) -> float:
+	var rid := burrow.active_room if burrow else _active_room_id
+	var slot: Dictionary = data.room_slots.get("rooms", {}).get(rid, {}).get("slots", {}).get(iid, {}) if data else {}
+	return BurrowLight.decor_contour_radius(slot, rect)
+
+
+static func _decor_contour_points(rect: Rect2, corner_r: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	if rect.size.x <= 1.0 or rect.size.y <= 1.0:
+		return pts
+	var r := clampf(corner_r, 1.0, minf(rect.size.x, rect.size.y) * 0.46)
+	var cx := rect.get_center().x
+	var x0 := rect.position.x
+	var y0 := rect.position.y
+	var x1 := rect.end.x
+	var y1 := rect.end.y
+	const ARC_STEPS := 7
+	pts.append(Vector2(cx, y0))
+	var c_tr := Vector2(x1 - r, y0 + r)
+	for i in ARC_STEPS + 1:
+		var a := -PI * 0.5 + (PI * 0.5) * (float(i) / float(ARC_STEPS))
+		pts.append(c_tr + Vector2(cos(a), sin(a)) * r)
+	var c_br := Vector2(x1 - r, y1 - r)
+	for i in ARC_STEPS + 1:
+		var a := (PI * 0.5) * (float(i) / float(ARC_STEPS))
+		pts.append(c_br + Vector2(cos(a), sin(a)) * r)
+	var c_bl := Vector2(x0 + r, y1 - r)
+	for i in ARC_STEPS + 1:
+		var a := PI * 0.5 + (PI * 0.5) * (float(i) / float(ARC_STEPS))
+		pts.append(c_bl + Vector2(cos(a), sin(a)) * r)
+	var c_tl := Vector2(x0 + r, y0 + r)
+	for i in ARC_STEPS + 1:
+		var a := PI + (PI * 0.5) * (float(i) / float(ARC_STEPS))
+		pts.append(c_tl + Vector2(cos(a), sin(a)) * r)
+	pts.append(Vector2(cx, y0))
+	return pts
+
+
+static func _contour_cum_lengths(pts: PackedVector2Array) -> PackedFloat32Array:
+	var cum := PackedFloat32Array()
+	var n := pts.size()
+	if n == 0:
+		return cum
+	cum.resize(n)
+	cum[0] = 0.0
+	for i in range(1, n):
+		cum[i] = cum[i - 1] + pts[i - 1].distance_to(pts[i])
+	return cum
+
+
+static func _sample_closed_contour(pts: PackedVector2Array, s: float, cum: PackedFloat32Array = PackedFloat32Array()) -> Vector2:
+	if pts.is_empty():
+		return Vector2.ZERO
+	if pts.size() == 1:
+		return pts[0]
+	var lens := cum if cum.size() == pts.size() else _contour_cum_lengths(pts)
+	var total := lens[lens.size() - 1]
+	if total <= 0.001:
+		return pts[0]
+	var target := fposmod(s, 1.0) * total
+	for i in range(1, lens.size()):
+		if target <= lens[i] or i == lens.size() - 1:
+			var span := maxf(lens[i] - lens[i - 1], 0.0001)
+			var frac := clampf((target - lens[i - 1]) / span, 0.0, 1.0)
+			return pts[i - 1].lerp(pts[i], frac)
+	return pts[0]
+
+
+static func _contour_slice(pts: PackedVector2Array, cum: PackedFloat32Array, s0: float, s1: float, samples := 8) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if pts.size() < 2 or s1 <= s0:
+		return out
+	for i in samples + 1:
+		var u := lerpf(s0, s1, float(i) / float(samples))
+		out.append(_sample_closed_contour(pts, u, cum))
+	return out
+
+
+func _draw_decor_sweep(ci: CanvasItem, sw: Dictionary, br: Rect2) -> void:
+	var iid := str(sw.get("iid", ""))
+	var rect := _decor_slot_rect(iid, br)
+	if rect.size.x <= 2.0 or rect.size.y <= 2.0:
+		return
+	var dur := maxf(float(sw.get("duration", 0.90)), 0.01)
+	var t := clampf(float(sw.get("age", 0.0)) / dur, 0.0, 1.0)
+	var sc := clampf(br.size.y / 440.0, 0.65, 1.25)
+
+	var aura_in := smoothstep(0.0, 0.20, t)
+	var aura_out := 1.0 - smoothstep(0.28, 1.0, t)
+	var aura_k := aura_in * aura_out
+	var center := rect.get_center()
+	var max_rx := maxf(8.0, minf(center.x - br.position.x, br.end.x - center.x) - 2.0)
+	var max_ry := maxf(8.0, minf(center.y - br.position.y, br.end.y - center.y) - 2.0)
+	var glow_rx := minf(rect.size.x * 0.78 + 18.0 * sc, max_rx)
+	var glow_ry := minf(rect.size.y * 0.76 + 16.0 * sc, max_ry)
+	if aura_k > 0.01:
+		Shapes.glow_ellipse(ci, center, glow_rx, glow_ry, Color(Look.HEARTH, 0.34 * aura_k))
+		Shapes.glow_ellipse(ci, center, glow_rx * 0.62, glow_ry * 0.62, Color(1.0, 0.94, 0.64, 0.28 * aura_k))
+		var cr_rim := _decor_contour_radius(iid, rect)
+		Shapes.rrect_line(ci, rect, Color(1.0, 0.88, 0.44, 0.36 * aura_k), cr_rim, 2.2 * sc)
+
+	var ribbon_fade := 1.0 - smoothstep(0.68, 0.98, t)
+	if ribbon_fade <= 0.01:
+		return
+	var cr := _decor_contour_radius(iid, rect)
+	var contour := _decor_contour_points(rect, cr)
+	var cum := _contour_cum_lengths(contour)
+	var head_s := _decor_sweep_head_s(t)
+	var trail_len := lerpf(0.08, 0.40, smoothstep(0.0, 0.22, t)) * (1.0 - smoothstep(0.62, 0.92, t))
+	var tail_s := maxf(0.0, head_s - trail_len)
+	if head_s > tail_s + 0.01:
+		const BANDS := 4
+		for bi in BANDS:
+			var f0 := float(bi) / float(BANDS)
+			var f1 := float(bi + 1) / float(BANDS)
+			var seg_s0 := lerpf(tail_s, head_s, f0)
+			var seg_s1 := lerpf(tail_s, head_s, f1)
+			var seg_pts := _contour_slice(contour, cum, seg_s0, seg_s1, 6)
+			if seg_pts.size() < 2:
+				continue
+			var w_k := lerpf(0.38, 1.0, f1)
+			var a_k := lerpf(0.18, 1.0, f1) * ribbon_fade
+			Shapes.polyline(ci, seg_pts, Color(Look.HEARTH, 0.42 * a_k), (6.5 * w_k) * sc)
+			Shapes.polyline(ci, seg_pts, Color("ffd978", 0.84 * a_k), (3.4 * w_k) * sc)
+			Shapes.polyline(ci, seg_pts, Color(1.0, 0.97, 0.84, 0.96 * a_k), (1.5 * w_k) * sc)
+
+	var head_pt := _sample_closed_contour(contour, head_s, cum)
+	var tip_max_r := maxf(3.0, minf(
+		minf(head_pt.x - br.position.x, br.end.x - head_pt.x),
+		minf(head_pt.y - br.position.y, br.end.y - head_pt.y)
+	) - 1.5)
+	Shapes.glow(ci, head_pt, minf(16.0 * sc, tip_max_r), Color(Look.HEARTH, 0.56 * ribbon_fade))
+	Shapes.disc(ci, head_pt, minf(4.4 * sc, tip_max_r * 0.5), Color("ffd978", 0.96 * ribbon_fade))
+	Shapes.disc(ci, head_pt, minf(2.2 * sc, tip_max_r * 0.35), Color(1.0, 0.98, 0.90, ribbon_fade))
+	var star_r := minf(8.0 * sc, tip_max_r * 0.85) * (0.85 + 0.15 * sin(t * 16.0))
+	if star_r >= 2.5:
+		var star_pts := PackedVector2Array()
+		for k in 8:
+			var ang := (float(k) / 8.0) * TAU + t * 4.5
+			var rad := star_r if k % 2 == 0 else star_r * 0.32
+			star_pts.append(head_pt + Vector2(cos(ang), sin(ang)) * rad)
+		Shapes.poly_around(ci, head_pt, star_pts, Color(1.0, 0.97, 0.82, 0.95 * ribbon_fade))
 
 
 func _draw_upkeep_spot(ci: CanvasItem, pt: Vector2, kind: String, br: Rect2, hovered: bool, idx: int) -> void:

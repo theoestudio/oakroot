@@ -24,10 +24,14 @@ var state_t := 0.0
 var wait_t := 4.0
 var pet_t := 0.0
 var tea_t := 0.0
+var decor_delay_t := 0.0
+var decor_react_t := 0.0
+var decor_target_x := 0.5
 
 var _blink_timer := 3.0
 var _blink_left := 0.0
 var _pet_seated := false
+var _decor_seated := false
 var _rng := RandomNumberGenerator.new()
 
 
@@ -158,19 +162,73 @@ func step(delta: float, p_data: GameData, p_burrow: Burrow, claimed_anchors: Dic
 
 	if pet_t > 0.0:
 		pet_t = maxf(0.0, pet_t - delta)
+		if decor_delay_t > 0.0:
+			decor_delay_t = maxf(0.0, decor_delay_t - delta)
+			if decor_delay_t <= 0.0:
+				_decor_seated = _decor_seated or _is_seated_pose()
+				decor_react_t = 1.35
+		elif decor_react_t > 0.0:
+			decor_react_t = maxf(0.0, decor_react_t - delta)
 		state = "happy_hop"
 		if pet_t <= 0.0:
-			state = "waddle" if norm_pos.distance_to(target_pos) > 0.006 else target_state
+			_pet_seated = false
+			if decor_react_t > 0.0:
+				facing = 1 if decor_target_x >= norm_pos.x else -1
+				state = "happy_hop"
+			else:
+				_decor_seated = false
+				state = "waddle" if norm_pos.distance_to(target_pos) > 0.006 else target_state
+				if state == target_state and target_facing != 0:
+					facing = target_facing
 	elif tea_t > 0.0:
 		tea_t = maxf(0.0, tea_t - delta)
+		if decor_delay_t > 0.0:
+			decor_delay_t = maxf(0.0, decor_delay_t - delta)
+			if decor_delay_t <= 0.0:
+				_decor_seated = _decor_seated or _is_seated_pose()
+				decor_react_t = 1.35
+		elif decor_react_t > 0.0:
+			decor_react_t = maxf(0.0, decor_react_t - delta)
 		if _move_toward_target(delta):
 			state = "waddle"
 		else:
 			state = "sip_tea"
 		if tea_t <= 0.0:
+			decor_delay_t = 0.0
+			decor_react_t = 0.0
+			_decor_seated = false
 			target_state = "idle"
 			state = "idle"
 			wait_t = _rng.randf_range(4.0, 7.0)
+	elif decor_delay_t > 0.0 or decor_react_t > 0.0:
+		var decor_just_started := false
+		if decor_delay_t > 0.0:
+			decor_delay_t = maxf(0.0, decor_delay_t - delta)
+			if decor_delay_t <= 0.0:
+				_decor_seated = _decor_seated or _is_seated_pose()
+				decor_react_t = 1.35
+				facing = 1 if decor_target_x >= norm_pos.x else -1
+				state = "happy_hop"
+				decor_just_started = true
+			elif _move_toward_target(delta):
+				state = "waddle"
+			else:
+				if state == "waddle":
+					state = target_state
+					if target_facing != 0:
+						facing = target_facing
+					wait_t = _rng.randf_range(4.5, 9.5)
+		if decor_react_t > 0.0:
+			if not decor_just_started:
+				decor_react_t = maxf(0.0, decor_react_t - delta)
+			if decor_react_t > 0.0:
+				facing = 1 if decor_target_x >= norm_pos.x else -1
+				state = "happy_hop"
+			else:
+				_decor_seated = false
+				state = "waddle" if norm_pos.distance_to(target_pos) > 0.006 else target_state
+				if state == target_state and target_facing != 0:
+					facing = target_facing
 	elif _move_toward_target(delta):
 		state = "waddle"
 	else:
@@ -185,18 +243,46 @@ func step(delta: float, p_data: GameData, p_burrow: Burrow, claimed_anchors: Dic
 
 	if rig:
 		rig.set_facing(facing)
-		var prop_ovr := "book" if (pet_t > 0.0 and _pet_seated) else ""
+		var prop_ovr := "book" if ((pet_t > 0.0 and _pet_seated) or (tea_t <= 0.0 and pet_t <= 0.0 and (decor_react_t > 0.0 or decor_delay_t > 0.0) and _decor_seated)) else ""
 		rig.step_anim(state, state_t, _blink_left > 0.0, prop_ovr)
 
 
+func _is_seated_pose() -> bool:
+	return (state == "sit_read") or (pet_t > 0.0 and _pet_seated) or ((decor_react_t > 0.0 or decor_delay_t > 0.0) and _decor_seated)
+
+
 func react_pet() -> void:
-	_pet_seated = (state == "sit_read")
+	_pet_seated = _is_seated_pose()
+	decor_delay_t = 0.0
+	decor_react_t = 0.0
+	_decor_seated = false
 	pet_t = 1.15
 	state = "happy_hop"
 
 
+func react_decor(target_norm_x: float, delay := 0.0) -> void:
+	decor_target_x = target_norm_x
+	var seated_now := _is_seated_pose()
+	if delay > 0.0:
+		decor_delay_t = delay
+		decor_react_t = 0.0
+		_decor_seated = seated_now
+		return
+	decor_delay_t = 0.0
+	_decor_seated = seated_now
+	decor_react_t = 1.35
+	if tea_t <= 0.0 and pet_t <= 0.0:
+		facing = 1 if decor_target_x >= norm_pos.x else -1
+		state = "happy_hop"
+		if rig:
+			rig.set_facing(facing)
+
+
 func summon_tea(tea_pt: Array, slot_offset := 0.0) -> void:
 	pet_t = 0.0
+	decor_delay_t = 0.0
+	decor_react_t = 0.0
+	_decor_seated = false
 	target_facing = -1 if slot_offset > 0.0 else (1 if slot_offset < 0.0 else 0)
 	var tx := float(tea_pt[0]) + slot_offset if tea_pt.size() >= 1 else 0.5 + slot_offset
 	var ty := float(tea_pt[1]) if tea_pt.size() >= 2 else 0.80

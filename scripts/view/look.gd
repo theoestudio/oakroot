@@ -671,12 +671,13 @@ static func draw_callout_text(ci: CanvasItem, center: Vector2, text: String, fil
 	var base_y := _centered_baseline_y(center.y, text, fsize)
 	var x0 := center.x - span_w * 0.5
 
-	Shapes.glow_ellipse(ci, center, tsz.x * 0.56 + 18.0, float(fsize) * 0.90, Color(1.0, 0.96, 0.77, 0.54 * alpha))
+	Shapes.glow_ellipse(ci, center, tsz.x * 0.56 + 14.0 * (float(fsize) / 18.0), float(fsize) * 0.90, Color(1.0, 0.96, 0.77, 0.54 * alpha))
 	if sparkles:
-		var sx := tsz.x * 0.5 + 8.0 * scale_k
+		var fk := float(fsize) / 18.0
+		var sx := tsz.x * 0.5 + maxf(4.0, 7.5 * fk) * scale_k
 		var sy := float(fsize) * 0.42
-		_draw_sparkle_star(ci, center + Vector2(-sx, -sy * 0.45), maxf(4.5, float(fsize) * 0.25), alpha)
-		_draw_sparkle_star(ci, center + Vector2(sx, -sy * 0.72), maxf(3.5, float(fsize) * 0.19), alpha * 0.92)
+		_draw_sparkle_star(ci, center + Vector2(-sx, -sy * 0.45), maxf(2.8, float(fsize) * 0.24), alpha)
+		_draw_sparkle_star(ci, center + Vector2(sx, -sy * 0.72), maxf(2.2, float(fsize) * 0.18), alpha * 0.92)
 
 	var out_px := clampi(roundi(float(fsize) * 0.30), 5, 9)
 	ci.draw_string_outline(bfont, Vector2(x0 + 1.5, base_y + 2.5), text, HORIZONTAL_ALIGNMENT_CENTER, span_w, fsize, out_px, Color(OUTLINE, 0.42 * alpha))

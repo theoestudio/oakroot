@@ -68,6 +68,9 @@ func _run() -> void:
 	elif args.size() > 1 and args[1] == "atmosphere":
 		await _run_atmosphere_capture()
 		return
+	elif args.size() > 1 and args[1] == "decor_reveal":
+		await _run_decor_reveal_capture()
+		return
 
 	# Grant coins and furnish Oak Root Kitchen with starter pieces so the room looks lived-in.
 	main.burrow.coins = 500
@@ -1442,6 +1445,268 @@ func _run_atmosphere_capture() -> void:
 			_fail_atmo("portrait bomb_bomb flash washed untouched corner tile (dr=%.3f dg=%.3f)" % [p_tf.r - p_ti.r, p_tf.g - p_ti.g])
 			return
 		print("ATMO_PORTRAIT_OK")
+
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
+	get_tree().quit()
+
+
+func _fail_decor(msg: String) -> void:
+	printerr("DECOR_REVEAL_FAIL: %s" % msg)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
+	get_tree().quit(1)
+
+
+func _step_burrow(bv: BurrowView, ticks: int) -> void:
+	for _i in ticks:
+		bv._process(1.0 / 60.0)
+	bv.queue_redraw()
+	if bv._front_layer:
+		bv._front_layer.queue_redraw()
+
+
+func _setup_decor_reveal_room() -> BurrowView:
+	main.burrow.coins = 2000
+	main.burrow.owned_decor.clear()
+	main.burrow.unlocked_rooms.clear()
+	main.burrow.unlocked_rooms.append("oak_kitchen")
+	main.burrow.active_room = "oak_kitchen"
+	main.burrow.tea_last_sec = 0.0
+	main.burrow.pet_last_sec.clear()
+	main.burrow.upkeep_pending.clear()
+	main.burrow.buy("kitchen_hearth")
+	main.burrow.buy("kitchen_rug")
+	main.burrow_view._active_room_id = ""
+	main.show_burrow()
+	await _wait(0.25)
+	if main.toast_banner:
+		main.toast_banner.hide_all_clear_queue()
+	var bv: BurrowView = main.burrow_view
+	bv.set_process(false)
+	for _i in 2:
+		await get_tree().process_frame
+	return bv
+
+
+func _verify_decor_actors_reacting(bv: BurrowView, decor_norm_x: float, tag: String) -> bool:
+	var saw_actor := false
+	for cid in ["hedgehog", "field_mouse"]:
+		var actor := bv._actor_nodes.get(cid) as BurrowActor
+		if not actor:
+			_fail_decor("%s missing BurrowActor %s" % [tag, cid])
+			return false
+		var expected_dir := 1 if decor_norm_x >= actor.norm_pos.x else -1
+		if actor.state != "happy_hop" or actor.facing != expected_dir or actor.decor_react_t <= 0.0:
+			_fail_decor("%s actor %s not reacting toward decor (state=%s facing=%d vs %d react=%.2f)" % [
+				tag, cid, actor.state, actor.facing, expected_dir, actor.decor_react_t
+			])
+			return false
+		if not Look.burrow_rect.has_point(actor.position):
+			_fail_decor("%s actor %s outside Look.burrow_rect %s vs %s" % [tag, cid, actor.position, Look.burrow_rect])
+			return false
+		saw_actor = true
+	return saw_actor
+
+
+func _run_decor_reveal_capture() -> void:
+	var table_slot: Dictionary = main.data.room_slots.get("rooms", {}).get("oak_kitchen", {}).get("slots", {}).get("kitchen_table", {})
+	var decor_x := float(table_slot.get("x", 0.59))
+
+	if Look.burrow_rail_mode:
+		var bv := await _setup_decor_reveal_room()
+		main._on_item_purchased(main.burrow.buy("kitchen_table"))
+		if bv._decor_sweeps.size() != 1 or str(bv._decor_sweeps[0].iid) != "kitchen_table":
+			_fail_decor("rail mode expected 1 sweep for kitchen_table, got %d" % bv._decor_sweeps.size())
+			return
+		var sr := bv._decor_slot_rect("kitchen_table", Look.burrow_rect)
+		if sr.size.x <= 8.0 or not Look.burrow_rect.encloses(sr):
+			_fail_decor("rail sweep rect %s escaped Look.burrow_rect %s" % [sr, Look.burrow_rect])
+			return
+		if sr.intersects(Look.burrow_rail_left) or sr.intersects(Look.burrow_rail_right) or sr.intersects(Look.hud_rect):
+			_fail_decor("rail sweep rect overlapped rails/HUD: %s" % sr)
+			return
+		_step_burrow(bv, 17)
+		if not _verify_decor_actors_reacting(bv, decor_x, "rail"):
+			return
+		if bv._hearts.is_empty():
+			_fail_decor("rail critter reaction hearts missing")
+			return
+		await _shot("rail_decor_reveal")
+		print("DECOR_REVEAL_RAIL_OK")
+	elif not Look.is_portrait:
+		var bv := await _setup_decor_reveal_room()
+		main._on_item_purchased(main.burrow.buy("kitchen_table"))
+		if bv._decor_sweeps.size() != 1 or str(bv._decor_sweeps[0].iid) != "kitchen_table":
+			_fail_decor("expected 1 sweep after _on_item_purchased, got %d" % bv._decor_sweeps.size())
+			return
+		# Calling animate_decor_drop or same-room refresh() must not duplicate or wipe the sweep.
+		bv.animate_decor_drop("kitchen_table")
+		bv.refresh()
+		if bv._decor_sweeps.size() != 1:
+			_fail_decor("animate_decor_drop / same-room refresh altered sweep count (%d)" % bv._decor_sweeps.size())
+			return
+		var sr_desk := bv._decor_slot_rect("kitchen_table", Look.burrow_rect)
+		if sr_desk.size.x <= 20.0 or not Look.burrow_rect.encloses(sr_desk):
+			_fail_decor("desktop sweep rect %s invalid or outside %s" % [sr_desk, Look.burrow_rect])
+			return
+
+		# Capture 1: furniture lands right as the golden contour sweep wraps around it (~0.18s).
+		_step_burrow(bv, 11)
+		if bv._decor_sweeps.is_empty() or bv._sweep_fx.is_empty():
+			_fail_decor("sweep or contour sparkles missing at landing frame")
+			return
+		await _shot("decor_01_drop_sweep")
+
+		# Capture 2: ~0.35s in, golden trail finishing + nearby critters mid happy_hop facing table with hearts.
+		_step_burrow(bv, 10)
+		if not _verify_decor_actors_reacting(bv, decor_x, "desktop"):
+			return
+		if bv._hearts.is_empty():
+			_fail_decor("desktop critter reaction hearts missing")
+			return
+		await _shot("decor_02_critter_hop")
+
+		# Step until sweep and critter hops finish cleanly.
+		for _t in 100:
+			_step_burrow(bv, 1)
+			if bv._decor_sweeps.is_empty() and bv._decor_drops.is_empty():
+				var all_done := true
+				for cid in ["hedgehog", "field_mouse"]:
+					var actor := bv._actor_nodes.get(cid) as BurrowActor
+					if actor and actor.decor_react_t > 0.0:
+						all_done = false
+						break
+				if all_done:
+					break
+		if not bv._decor_sweeps.is_empty():
+			_fail_decor("_decor_sweeps did not finish and clear after duration")
+			return
+		for cid in ["hedgehog", "field_mouse"]:
+			var actor := bv._actor_nodes.get(cid) as BurrowActor
+			if actor.decor_react_t != 0.0 or (actor.state != actor.target_state and actor.state != "waddle"):
+				_fail_decor("actor %s did not return cleanly after decor hop (state=%s vs %s)" % [cid, actor.state, actor.target_state])
+				return
+
+		# Verify tea_t and pet_t retain higher priority over react_decor.
+		var fm := bv._actor_nodes.get("field_mouse") as BurrowActor
+		fm.tea_t = 1.5
+		fm.state = "sip_tea"
+		fm.facing = 1
+		fm.react_decor(0.10, 0.0)
+		_step_burrow(bv, 4)
+		if fm.state != "sip_tea" or fm.facing != 1:
+			_fail_decor("tea_t priority violated by react_decor (state=%s facing=%d)" % [fm.state, fm.facing])
+			return
+		fm.tea_t = 0.0
+		fm.react_pet()
+		fm.facing = 1
+		fm.react_decor(0.10, 0.0)
+		_step_burrow(bv, 4)
+		if fm.pet_t <= 0.0 or fm.state != "happy_hop" or fm.facing != 1:
+			_fail_decor("pet_t priority violated by react_decor (pet_t=%.2f state=%s facing=%d)" % [fm.pet_t, fm.state, fm.facing])
+			return
+		fm.pet_t = 0.0
+
+		# Verify dynamic Look.burrow_rect tracking across layout changes.
+		Look.plan(Vector2(390, 844), true)
+		bv.relayout()
+		var sr_resized := bv._decor_slot_rect("kitchen_table", Look.burrow_rect)
+		if not Look.burrow_rect.encloses(sr_resized) or sr_resized.size.x >= sr_desk.size.x * 0.6:
+			_fail_decor("sweep bounds failed to rescale with Look.burrow_rect (desk=%s vs port=%s)" % [sr_desk, sr_resized])
+			return
+		Look.plan(Vector2(1280, 720), false)
+		bv.relayout()
+
+		# Verify _critter_head_top_pos tracks root bone lift upward during happy_hop.
+		var fm_hop := bv._actor_nodes.get("field_mouse") as BurrowActor
+		fm_hop.pet_t = 0.0
+		fm_hop.tea_t = 0.0
+		fm_hop.decor_delay_t = 0.0
+		fm_hop.decor_react_t = 0.0
+		fm_hop.state = "idle"
+		fm_hop.rig.step_anim("idle", 0.0, false)
+		var rest_head_top := bv._critter_head_top_pos("field_mouse", Look.burrow_rect)
+		fm_hop.react_decor(decor_x, 0.0)
+		var peak_head_top := rest_head_top
+		for _hi in 30:
+			_step_burrow(bv, 1)
+			if fm_hop.rig._hop_lift >= 11.0:
+				peak_head_top = bv._critter_head_top_pos("field_mouse", Look.burrow_rect)
+				break
+		if fm_hop.rig._hop_lift < 11.0 or peak_head_top.y >= rest_head_top.y - 8.0:
+			_fail_decor("_critter_head_top_pos did not rise with root hop lift (rest=%.1f peak=%.1f lift=%.1f)" % [
+				rest_head_top.y, peak_head_top.y, fm_hop.rig._hop_lift
+			])
+			return
+		fm_hop.decor_react_t = 0.0
+
+		# Verify non-sort_y slots (wall shelf and oval rug) + round_like contour radius > 20px.
+		var rug_rect := bv._decor_slot_rect("kitchen_rug", Look.burrow_rect)
+		var rug_r := bv._decor_contour_radius("kitchen_rug", rug_rect)
+		var shelf_rect := bv._decor_slot_rect("kitchen_shelf", Look.burrow_rect)
+		var shelf_r := bv._decor_contour_radius("kitchen_shelf", shelf_rect)
+		var table_r := bv._decor_contour_radius("kitchen_table", sr_desk)
+		if not Look.burrow_rect.encloses(rug_rect) or not Look.burrow_rect.encloses(shelf_rect) \
+				or table_r <= 20.0 or rug_r <= 20.0 or shelf_r > 20.0:
+			_fail_decor("contour rect/radius check failed (table_r=%.1f rug_r=%.1f shelf_r=%.1f)" % [table_r, rug_r, shelf_r])
+			return
+
+		# Verify same-room refresh() preserves sweep triggered before refresh(), while room switch clears it.
+		bv.celebrate_decor("kitchen_table", "Oak Tea Table")
+		bv.refresh()
+		if bv._decor_sweeps.size() != 1:
+			_fail_decor("same-room refresh() wiped sweep queued prior to refresh()")
+			return
+		main.burrow.unlocked_rooms.append("trunk_library")
+		main.burrow.active_room = "trunk_library"
+		main.burrow.buy("library_chair")
+		bv.refresh()
+		if not bv._decor_sweeps.is_empty() or not bv._decor_drops.is_empty():
+			_fail_decor("switching rooms did not clear _decor_sweeps/_decor_drops")
+			return
+
+		# Verify split-layer __front furniture (library_chair) sweep bounds merge cleanly.
+		bv.celebrate_decor("library_chair", "Velvet Reading Armchair")
+		var chair_rect := bv._decor_slot_rect("library_chair", Look.burrow_rect)
+		if bv._decor_sweeps.size() != 1 or not bv._decor_nodes.has("library_chair__front") \
+				or not Look.burrow_rect.encloses(chair_rect) or chair_rect.size.y <= 40.0:
+			_fail_decor("split-layer library_chair sweep bounds invalid (%s)" % chair_rect)
+			return
+
+		# Verify ceiling slot (cellar_lantern) without sort_y in cellar_pantry.
+		main.burrow.unlocked_rooms.append("cellar_pantry")
+		main.burrow.active_room = "cellar_pantry"
+		main.burrow.buy("cellar_lantern")
+		bv.refresh()
+		bv.celebrate_decor("cellar_lantern", "Amber Cellar Lantern")
+		var lantern_rect := bv._decor_slot_rect("cellar_lantern", Look.burrow_rect)
+		if bv._decor_sweeps.size() != 1 or not Look.burrow_rect.encloses(lantern_rect):
+			_fail_decor("cellar_lantern ceiling sweep bounds invalid (%s)" % lantern_rect)
+			return
+
+		print("DECOR_REVEAL_RUNTIME_OK")
+	else:
+		var bv := await _setup_decor_reveal_room()
+		main._on_item_purchased(main.burrow.buy("kitchen_table"))
+		if bv._decor_sweeps.size() != 1 or str(bv._decor_sweeps[0].iid) != "kitchen_table":
+			_fail_decor("portrait mode expected 1 sweep for kitchen_table, got %d" % bv._decor_sweeps.size())
+			return
+		var sr := bv._decor_slot_rect("kitchen_table", Look.burrow_rect)
+		if sr.size.x <= 8.0 or not Look.burrow_rect.encloses(sr):
+			_fail_decor("portrait sweep rect %s escaped Look.burrow_rect %s" % [sr, Look.burrow_rect])
+			return
+		if sr.intersects(Look.hud_rect) or sr.intersects(Look.bottom_rect):
+			_fail_decor("portrait sweep rect clipped HUD or bottom bar: %s" % sr)
+			return
+		_step_burrow(bv, 17)
+		if not _verify_decor_actors_reacting(bv, decor_x, "portrait"):
+			return
+		if bv._hearts.is_empty():
+			_fail_decor("portrait critter reaction hearts missing")
+			return
+		await _shot("portrait_decor_reveal")
+		print("DECOR_REVEAL_PORTRAIT_OK")
 
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
