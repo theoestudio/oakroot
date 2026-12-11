@@ -5,7 +5,7 @@ GODOT ?= godot
 XVFB  := __GLX_VENDOR_LIBRARY_NAME=mesa xvfb-run -a -s "-screen 0 1920x1080x24"
 PORT  ?= 8062
 
-.PHONY: help import test selfplay economy shots shots-phone shots-portrait review-crops audit-rooms cut-parts rigs rigs-shot play export serve
+.PHONY: help import test selfplay economy shots shots-phone shots-portrait review-crops audit-rooms cut-parts rigs rigs-shot play export serve dev deploy
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -73,3 +73,11 @@ export: import ## Web export into build/web
 
 serve: export ## Serve the web build on http://localhost:$(PORT)
 	python3 -m http.server $(PORT) --directory build/web
+
+dev: export ## Serve the web build through the Cloudflare Worker locally
+	cd web && npm run dev
+
+deploy: test export ## Ship to oakroot.twinspear.com after tests and web export pass
+	cd web && npm test && npm run typecheck
+	cd web && broker exec --request --reason "deploy oakroot.twinspear.com" CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID -- npm run deploy
+	@[ -n "$$YARD_TASK" ] || ! command -v yard >/dev/null 2>&1 || yard mark oakroot-web >/dev/null 2>&1 || true

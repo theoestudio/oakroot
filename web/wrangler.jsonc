@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "oakroot",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+
+  // The custom domain is the only public hostname.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "oakroot.twinspear.com", "custom_domain": true }],
+
+  // The Godot export, staged by scripts/stage.ts. /index.wasm is not a file here,
+  // so that request falls through to the Worker. Page and robots paths run the Worker first
+  // so X-Robots-Tag and Disallow apply while UNLISTED is "true".
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/", "/index.html", "/robots.txt"]
+  },
+
+  // "true" until launch: /robots.txt disallows all and pages carry X-Robots-Tag: noindex, nofollow.
+  // Flipping it changes how the game is listed, so only on Nate's word.
+  "vars": { "UNLISTED": "true" },
+
+  "observability": { "enabled": true, "head_sampling_rate": 1 }
+}

@@ -10,6 +10,7 @@ export_credentials.cfg
 web/node_modules/
 web/.wrangler/
 web/public/
+web/.dev.vars
 
 # Editors / OS
 .DS_Store
