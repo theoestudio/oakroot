@@ -71,6 +71,9 @@ func _run() -> void:
 	elif args.size() > 1 and args[1] == "decor_reveal":
 		await _run_decor_reveal_capture()
 		return
+	elif args.size() > 1 and args[1] == "flipbooks":
+		await _run_flipbooks_capture()
+		return
 
 	# Grant coins and furnish Oak Root Kitchen with starter pieces so the room looks lived-in.
 	main.burrow.coins = 500
@@ -1707,6 +1710,400 @@ func _run_decor_reveal_capture() -> void:
 			return
 		await _shot("portrait_decor_reveal")
 		print("DECOR_REVEAL_PORTRAIT_OK")
+
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
+	get_tree().quit()
+
+
+func _fail_flipbooks(msg: String) -> void:
+	printerr("FLIPBOOKS_RUNTIME_FAIL: %s" % msg)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
+	get_tree().quit(1)
+
+
+func _verify_flipbook_textures(mv: Node) -> bool:
+	for vkey in ["vfx_explosion", "vfx_jam_splash", "vfx_rocket_plume", "vfx_match_pop", "vfx_woodland_break"]:
+		if not mv._textures.has(vkey) or not (mv._textures[vkey] is Texture2D):
+			_fail_flipbooks("missing flipbook texture %s in Match3View._textures" % vkey)
+			return false
+	return true
+
+
+func _check_rail_plumes_clear(mv: Node) -> bool:
+	var br: Rect2 = Look.board_rect
+	var ts: float = Look.tile_size
+	var rail_l: float = Look.match3_rail_left.end.x
+	var rail_r: float = Look.match3_rail_right.position.x
+	var view_h: float = Look.view_size.y if Look.view_size.y > 0.0 else Screen.view.y
+	for bm: Dictionary in mv._beams:
+		if float(bm.age) < 0.0:
+			continue
+		var t := clampf(float(bm.age) / maxf(float(bm.duration), 0.01), 0.0, 1.0)
+		var travel := clampf(t * 2.1, 0.0, 1.0)
+		var is_wide := bool(bm.get("wide", false))
+		var is_horiz := str(bm.dir) == MatchBoard.SPECIAL_LINE_H
+		for lane: Dictionary in mv._beam_lanes(bm, br, ts):
+			var ctr := float(lane.center)
+			var orig_ax := float(lane.origin_ax)
+			var p_min := float(lane.min_px)
+			var p_max := float(lane.max_px)
+			var ax_a := lerpf(orig_ax, p_min, travel)
+			var ax_b := lerpf(orig_ax, p_max, travel)
+			var pairs := [
+				[Vector2(ax_a, ctr) if is_horiz else Vector2(ctr, ax_a), Vector2(-1.0, 0.0) if is_horiz else Vector2(0.0, -1.0)],
+				[Vector2(ax_b, ctr) if is_horiz else Vector2(ctr, ax_b), Vector2(1.0, 0.0) if is_horiz else Vector2(0.0, 1.0)],
+			]
+			for pair in pairs:
+				var g: Dictionary = mv._rocket_plume_geom(pair[0] as Vector2, pair[1] as Vector2, ts, is_wide, orig_ax, p_min, p_max)
+				if not bool(g.valid):
+					continue
+				var c: Vector2 = g.center
+				var hw := (float(g.draw_w) if is_horiz else float(g.draw_h)) * 0.5
+				var hh := (float(g.draw_h) if is_horiz else float(g.draw_w)) * 0.5
+				if c.x - hw < rail_l or c.x + hw > rail_r or c.y - hh < 0.0 or c.y + hh > view_h:
+					_fail_flipbooks("rail plume clipped rail/viewport bounds: [%.1f..%.1f, %.1f..%.1f] vs rails [%.1f..%.1f]" % [
+						c.x - hw, c.x + hw, c.y - hh, c.y + hh, rail_l, rail_r
+					])
+					return false
+	return true
+
+
+func _run_flipbooks_capture() -> void:
+	if Look.match3_rail_mode:
+		var mv := await _prepare_rockets_board(1)
+		if not _verify_flipbook_textures(mv):
+			return
+		var b: MatchBoard = main.level_sim.board
+		b.set_special(Vector2i(2, 3), MatchBoard.SPECIAL_LINE_H)
+		b.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_LINE_V)
+		mv._try_swap(Vector2i(2, 3), Vector2i(3, 3), 0.0)
+		for _t in 60:
+			_step_view(mv, 1)
+			if mv._beams.size() == 2:
+				break
+		if mv._beams.size() != 2:
+			_fail_flipbooks("rail mode line_line did not spawn 2 cross beams")
+			return
+		_step_view(mv, 5)
+		if not _check_rail_plumes_clear(mv):
+			return
+		await _shot("rail_fb_rockets")
+		for _t in 25:
+			_step_view(mv, 1)
+			if not _check_rail_plumes_clear(mv):
+				return
+
+		# Also verify outer Row-0 wide line_bomb in 844x390 rail mode clears viewport & rails cleanly.
+		mv = await _prepare_rockets_board(1)
+		var b_edge: MatchBoard = main.level_sim.board
+		b_edge.set_special(Vector2i(3, 0), MatchBoard.SPECIAL_LINE_H)
+		b_edge.set_special(Vector2i(4, 0), MatchBoard.SPECIAL_BOMB)
+		mv._try_swap(Vector2i(3, 0), Vector2i(4, 0), 0.0)
+		for _t in 60:
+			_step_view(mv, 1)
+			if mv._beams.size() == 2:
+				break
+		if mv._beams.size() != 2:
+			_fail_flipbooks("rail mode edge row-0 line_bomb did not spawn 2 cross beams")
+			return
+		for _t in 30:
+			_step_view(mv, 1)
+			if not _check_rail_plumes_clear(mv):
+				return
+		print("FLIPBOOKS_RAIL_OK")
+	elif not Look.is_portrait:
+		# 1. Bomb explosion + dynamic resize + HUD clearance + bind_sim/flush_pending/instant_mode + 64-cap priority eviction.
+		var mv := await _prepare_rockets_board(1)
+		if not _verify_flipbook_textures(mv):
+			return
+		var b1: MatchBoard = main.level_sim.board
+		b1.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_BOMB)
+		mv._try_activate(Vector2i(3, 3))
+		for _t in 30:
+			_step_view(mv, 1)
+			if not mv._flipbooks.is_empty():
+				break
+		if not mv._flipbooks.any(func(fb: Dictionary) -> bool: return str(fb.sheet) == "vfx_explosion" and int(fb.get("start_frame", 0)) == 1):
+			_fail_flipbooks("SPECIAL_BOMB did not spawn vfx_explosion flipbook with start_frame=1")
+			return
+		var exp_fb: Dictionary = mv._flipbooks[0]
+		var prev_view: Vector2 = Screen.view
+		var prev_port: bool = Screen.portrait
+		var c_desk: Vector2 = mv._flipbook_center(exp_fb, Look.board_rect, Look.tile_size)
+		Look.plan(Vector2(390, 844), true)
+		mv.relayout()
+		var c_port: Vector2 = mv._flipbook_center(exp_fb, Look.board_rect, Look.tile_size)
+		Look.plan(prev_view, prev_port)
+		mv.relayout()
+		main._on_screen_changed()
+		main.match3_hud.refresh()
+		main._sync_match3_hud_targets()
+		await get_tree().process_frame
+		if c_desk.is_equal_approx(c_port):
+			_fail_flipbooks("grid_pos flipbook center did not update on relayout")
+			return
+		var mh_d: Match3Hud = main.match3_hud
+		var excl_d: Rect2 = mv._mote_board_excl_rect()
+		if (mh_d._bottom_panel and mh_d._bottom_panel.is_visible_in_tree() and excl_d.intersects(mh_d._bottom_panel.get_global_rect())) \
+				or (mh_d._top_panel and mh_d._top_panel.is_visible_in_tree() and excl_d.intersects(mh_d._top_panel.get_global_rect())) \
+				or (mh_d._supply_panel and mh_d._supply_panel.is_visible_in_tree() and excl_d.intersects(mh_d._supply_panel.get_global_rect())):
+			_fail_flipbooks("restored desktop board/frame overlapped HUD or Tools panel (%s)" % excl_d)
+			return
+		_step_view(mv, 7)
+		await _shot("fb_01_bomb_explosion")
+		mv.bind_sim(main.level_sim)
+		if not mv._flipbooks.is_empty():
+			_fail_flipbooks("bind_sim() left stale _flipbooks")
+			return
+		mv.flush_pending()
+		if not mv._flipbooks.is_empty():
+			_fail_flipbooks("flush_pending() left stale _flipbooks")
+			return
+
+		# Verify 64-entry priority eviction protects non-pop flipbooks from vfx_match_pop floods.
+		mv = await _prepare_rockets_board(1)
+		mv._spawn_flipbook("vfx_jam_splash", Vector2(100, 100), 1.72, 0.48)
+		mv._spawn_flipbook("vfx_woodland_break", Vector2(140, 140), 1.65, 0.44)
+		for _pi in 65:
+			mv._spawn_flipbook("vfx_match_pop", Vector2(200, 200), 1.38, 0.34)
+		if mv._flipbooks.size() != 64 \
+				or not mv._flipbooks.any(func(fb: Dictionary) -> bool: return str(fb.sheet) == "vfx_jam_splash") \
+				or not mv._flipbooks.any(func(fb: Dictionary) -> bool: return str(fb.sheet) == "vfx_woodland_break"):
+			_fail_flipbooks("64-cap eviction dropped high-priority jam/woodland flipbook (size=%d)" % mv._flipbooks.size())
+			return
+		mv.flush_pending()
+		for _pi in 64:
+			mv._spawn_flipbook("vfx_jam_splash", Vector2(100, 100), 1.72, 0.48)
+		mv._spawn_flipbook("vfx_match_pop", Vector2(200, 200), 1.38, 0.34)
+		if mv._flipbooks.size() != 64 or mv._flipbooks.any(func(fb: Dictionary) -> bool: return str(fb.sheet) == "vfx_match_pop"):
+			_fail_flipbooks("incoming vfx_match_pop evicted a full 64-slot non-pop queue")
+			return
+		mv.flush_pending()
+
+		# Verify _rocket_plume_geom 4-direction orientation & 0.95 backward clamp.
+		var ts_g: float = Look.tile_size
+		var hp_g := Vector2(300.0, 300.0)
+		var g_r: Dictionary = mv._rocket_plume_geom(hp_g, Vector2(1.0, 0.0), ts_g, false, 180.0, 100.0, 500.0)
+		var g_l: Dictionary = mv._rocket_plume_geom(hp_g, Vector2(-1.0, 0.0), ts_g, false, 420.0, 100.0, 500.0)
+		var g_d: Dictionary = mv._rocket_plume_geom(hp_g, Vector2(0.0, 1.0), ts_g, false, 180.0, 100.0, 500.0)
+		var g_u: Dictionary = mv._rocket_plume_geom(hp_g, Vector2(0.0, -1.0), ts_g, false, 420.0, 100.0, 500.0)
+		if bool(g_r.flip_x) or not is_zero_approx(float(g_r.rot)) or (g_r.center as Vector2).x >= hp_g.x \
+				or not bool(g_l.flip_x) or not is_zero_approx(float(g_l.rot)) or (g_l.center as Vector2).x <= hp_g.x \
+				or not is_equal_approx(float(g_d.rot), PI * 0.5) or (g_d.center as Vector2).y >= hp_g.y \
+				or not is_equal_approx(float(g_u.rot), -PI * 0.5) or (g_u.center as Vector2).y <= hp_g.y:
+			_fail_flipbooks("_rocket_plume_geom 4-direction orientation invalid")
+			return
+		var g_clamp: Dictionary = mv._rocket_plume_geom(Vector2(140.0, 300.0), Vector2(1.0, 0.0), ts_g, true, 100.0, 100.0, 500.0)
+		if bool(g_clamp.valid) and ((g_clamp.center as Vector2).x - float(g_clamp.draw_w) * 0.5) < 100.0:
+			_fail_flipbooks("_rocket_plume_geom backward edge overshot lane_min (left=%.2f < 100.0)" % [
+				(g_clamp.center as Vector2).x - float(g_clamp.draw_w) * 0.5
+			])
+			return
+
+		mv = await _prepare_rockets_board(1)
+		main.level_sim.board.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_BOMB)
+		mv.instant_mode = true
+		mv._try_activate(Vector2i(3, 3))
+		if not mv._flipbooks.is_empty():
+			_fail_flipbooks("instant_mode=true spawned _flipbooks")
+			return
+		mv.instant_mode = false
+
+		# 2. Jam Jar shatter (Match beside Jam Jar + Supply Hammer on Jam Jar).
+		mv = await _prepare_rockets_board(1)
+		var b2: MatchBoard = main.level_sim.board
+		b2.set_tile(Vector2i(2, 3), "honeycomb")
+		b2.set_tile(Vector2i(3, 3), "honeycomb")
+		b2.set_tile(Vector2i(4, 3), "lavender")
+		b2.set_tile(Vector2i(4, 2), "honeycomb")
+		b2.set_jar(Vector2i(3, 2), 1)
+		b2.set_jar(Vector2i(3, 4), 1)
+		if not b2.find_matches().is_empty():
+			_fail_flipbooks("crafted jam jar board has unexpected pre-matches")
+			return
+		mv._try_swap(Vector2i(4, 2), Vector2i(4, 3), 0.0)
+		for _t in 30:
+			_step_view(mv, 1)
+			if mv._flipbooks.any(func(fb: Dictionary) -> bool: return str(fb.sheet) == "vfx_jam_splash"):
+				break
+		var jam_fbs: Array = mv._flipbooks.filter(func(fb: Dictionary) -> bool: return str(fb.sheet) == "vfx_jam_splash")
+		if jam_fbs.size() != 2 or not mv._shards.is_empty():
+			_fail_flipbooks("match beside 2 jam jars expected 2 vfx_jam_splash and 0 shards (got %d, shards=%d)" % [
+				jam_fbs.size(), mv._shards.size()
+			])
+			return
+		_step_view(mv, 7)
+		await _shot("fb_02_jam_shatter")
+		mv.flush_pending()
+
+		mv = await _prepare_rockets_board(1)
+		main.level_sim.board.set_jar(Vector2i(3, 3), 1)
+		var h_pre: Dictionary = main.level_sim.board._visual_snapshot()
+		var h_res: Dictionary = main.level_sim.use_hammer(Vector2i(3, 3))
+		mv.play_supply_effect("hammer", Vector2i(3, 3), h_res, h_pre, main.level_sim.progress.duplicate(true))
+		for _t in 30:
+			_step_view(mv, 1)
+			if not mv._flipbooks.is_empty():
+				break
+		var hjar_fbs: Array = mv._flipbooks.filter(func(fb: Dictionary) -> bool: return str(fb.sheet) == "vfx_jam_splash")
+		if hjar_fbs.size() != 1 or mv._flipbooks.size() != 1 or not mv._shards.is_empty():
+			_fail_flipbooks("hammer on jam jar expected 1 vfx_jam_splash and 0 shards (got %d/%d, shards=%d)" % [
+				hjar_fbs.size(), mv._flipbooks.size(), mv._shards.size()
+			])
+			return
+		mv.flush_pending()
+
+		# 3. Roots & Mossy Dirt break (vfx_woodland_break).
+		mv = await _prepare_rockets_board(1)
+		var b3: MatchBoard = main.level_sim.board
+		b3.set_tile(Vector2i(1, 3), "lavender")
+		b3.set_tile(Vector2i(2, 3), "lavender")
+		b3.set_tile(Vector2i(3, 3), "honeycomb")
+		b3.set_tile(Vector2i(3, 2), "lavender")
+		b3.set_roots(Vector2i(1, 3), true)
+		b3.set_dirt(Vector2i(2, 3), 2)
+		b3.set_dirt(Vector2i(3, 3), 1)
+		if not b3.find_matches().is_empty():
+			_fail_flipbooks("crafted roots+dirt board has unexpected pre-matches")
+			return
+		mv._try_swap(Vector2i(3, 2), Vector2i(3, 3), 0.0)
+		for _t in 30:
+			_step_view(mv, 1)
+			if mv._flipbooks.any(func(fb: Dictionary) -> bool: return str(fb.sheet) == "vfx_woodland_break"):
+				break
+		var wood_fbs: Array = mv._flipbooks.filter(func(fb: Dictionary) -> bool: return str(fb.sheet) == "vfx_woodland_break")
+		if wood_fbs.size() != 3 or not mv._shards.is_empty():
+			_fail_flipbooks("roots+dirt break expected 3 vfx_woodland_break and 0 shards (got %d, shards=%d)" % [
+				wood_fbs.size(), mv._shards.size()
+			])
+			return
+		_step_view(mv, 7)
+		await _shot("fb_03_roots_dirt_break")
+		mv.flush_pending()
+
+		# Verify supply_hammer over dirt spawns 1 vfx_woodland_break and 0 vfx_match_pop.
+		mv = await _prepare_rockets_board(1)
+		main.level_sim.board.set_dirt(Vector2i(3, 3), 1)
+		var hd_pre: Dictionary = main.level_sim.board._visual_snapshot()
+		var hd_res: Dictionary = main.level_sim.use_hammer(Vector2i(3, 3))
+		mv.play_supply_effect("hammer", Vector2i(3, 3), hd_res, hd_pre, main.level_sim.progress.duplicate(true))
+		for _t in 30:
+			_step_view(mv, 1)
+			if not mv._flipbooks.is_empty():
+				break
+		var hd_wood: Array = mv._flipbooks.filter(func(fb: Dictionary) -> bool: return str(fb.sheet) == "vfx_woodland_break")
+		if hd_wood.size() != 1 or mv._flipbooks.size() != 1:
+			_fail_flipbooks("hammer on dirt expected 1 vfx_woodland_break and 0 vfx_match_pop (got %d/%d)" % [
+				hd_wood.size(), mv._flipbooks.size()
+			])
+			return
+		mv.flush_pending()
+
+		# 4. Match 4 tile pop + booster birth (vfx_match_pop).
+		mv = await _prepare_rockets_board(1)
+		var b4: MatchBoard = main.level_sim.board
+		b4.set_tile(Vector2i(1, 3), "lavender")
+		b4.set_tile(Vector2i(2, 3), "lavender")
+		b4.set_tile(Vector2i(3, 3), "honeycomb")
+		b4.set_tile(Vector2i(4, 3), "lavender")
+		b4.set_tile(Vector2i(3, 2), "lavender")
+		if not b4.find_matches().is_empty():
+			_fail_flipbooks("crafted match_pop board has unexpected pre-matches")
+			return
+		mv._try_swap(Vector2i(3, 2), Vector2i(3, 3), 0.0)
+		for _t in 30:
+			_step_view(mv, 1)
+			if mv._flipbooks.any(func(fb: Dictionary) -> bool: return str(fb.sheet) == "vfx_match_pop"):
+				break
+		var pop_fbs: Array = mv._flipbooks.filter(func(fb: Dictionary) -> bool: return str(fb.sheet) == "vfx_match_pop")
+		if pop_fbs.size() != 4:
+			_fail_flipbooks("4-match pop expected 4 vfx_match_pop flipbooks (got %d)" % pop_fbs.size())
+			return
+		_step_view(mv, 5)
+		await _shot("fb_04_match_pop")
+		mv.flush_pending()
+
+		# 5. All 4 directional rocket plumes (-X, +X, -Y, +Y) via line_line combo.
+		mv = await _prepare_rockets_board(1)
+		var b5: MatchBoard = main.level_sim.board
+		b5.set_special(Vector2i(2, 3), MatchBoard.SPECIAL_LINE_H)
+		b5.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_LINE_V)
+		mv._try_swap(Vector2i(2, 3), Vector2i(3, 3), 0.0)
+		for _t in 60:
+			_step_view(mv, 1)
+			if mv._beams.size() == 2:
+				break
+		if mv._beams.size() != 2:
+			_fail_flipbooks("line_line combo did not spawn 2 cross beams")
+			return
+		_step_view(mv, 6)
+		await _shot("fb_05_rocket_plume")
+		print("FLIPBOOKS_RUNTIME_OK")
+	else:
+		# Portrait 390x844 on shaped Level 5.
+		var mv := await _prepare_rockets_board(5)
+		if not _verify_flipbook_textures(mv):
+			return
+		var bp: MatchBoard = main.level_sim.board
+		bp.set_jar(Vector2i(2, 3), 1)
+		bp.set_jar(Vector2i(4, 3), 1)
+		bp.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_BOMB)
+		mv._try_activate(Vector2i(3, 3))
+		for _t in 30:
+			_step_view(mv, 1)
+			if mv._flipbooks.any(func(fb: Dictionary) -> bool: return str(fb.sheet) == "vfx_explosion"):
+				break
+		if not mv._flipbooks.any(func(fb: Dictionary) -> bool: return str(fb.sheet) == "vfx_explosion") \
+				or not mv._flipbooks.any(func(fb: Dictionary) -> bool: return str(fb.sheet) == "vfx_jam_splash"):
+			_fail_flipbooks("portrait bomb+jar did not spawn both vfx_explosion and vfx_jam_splash")
+			return
+		_step_view(mv, 7)
+		await _shot("portrait_fb_bomb_jar")
+
+		mv = await _prepare_rockets_board(5)
+		var bpr: MatchBoard = main.level_sim.board
+		bpr.set_special(Vector2i(2, 3), MatchBoard.SPECIAL_LINE_H)
+		bpr.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_LINE_V)
+		mv._try_swap(Vector2i(2, 3), Vector2i(3, 3), 0.0)
+		for _t in 60:
+			_step_view(mv, 1)
+			if mv._beams.size() == 2:
+				break
+		if mv._beams.size() != 2:
+			_fail_flipbooks("portrait line_line did not spawn 2 cross beams")
+			return
+		_step_view(mv, 5)
+		var mh_p: Match3Hud = main.match3_hud
+		var hud_top_y: float = Look.match3_hud_rect.end.y
+		var hud_bot_y: float = minf(Look.match3_bottom_rect.position.y, mh_p._supply_panel.get_global_rect().position.y if mh_p._supply_panel else Look.match3_bottom_rect.position.y)
+		for bm: Dictionary in mv._beams:
+			var t_p := clampf(float(bm.age) / maxf(float(bm.duration), 0.01), 0.0, 1.0)
+			var travel_p := clampf(t_p * 2.1, 0.0, 1.0)
+			var is_h_p := str(bm.dir) == MatchBoard.SPECIAL_LINE_H
+			for lane: Dictionary in mv._beam_lanes(bm, Look.board_rect, Look.tile_size):
+				var ctr_p := float(lane.center)
+				var orig_p := float(lane.origin_ax)
+				var pmin_p := float(lane.min_px)
+				var pmax_p := float(lane.max_px)
+				var ax0 := lerpf(orig_p, pmin_p, travel_p)
+				var ax1 := lerpf(orig_p, pmax_p, travel_p)
+				for pair in [
+					[Vector2(ax0, ctr_p) if is_h_p else Vector2(ctr_p, ax0), Vector2(-1.0, 0.0) if is_h_p else Vector2(0.0, -1.0)],
+					[Vector2(ax1, ctr_p) if is_h_p else Vector2(ctr_p, ax1), Vector2(1.0, 0.0) if is_h_p else Vector2(0.0, 1.0)],
+				]:
+					var gp: Dictionary = mv._rocket_plume_geom(pair[0] as Vector2, pair[1] as Vector2, Look.tile_size, false, orig_p, pmin_p, pmax_p)
+					if bool(gp.valid):
+						var cp: Vector2 = gp.center
+						var hh_p := (float(gp.draw_h) if is_h_p else float(gp.draw_w)) * 0.5
+						if cp.y - hh_p < hud_top_y or cp.y + hh_p > hud_bot_y:
+							_fail_flipbooks("portrait rocket plume overlapped top HUD or bottom Tools/bar (y=[%.1f..%.1f] vs [%.1f..%.1f])" % [
+								cp.y - hh_p, cp.y + hh_p, hud_top_y, hud_bot_y
+							])
+							return
+		await _shot("portrait_fb_rockets")
+		print("FLIPBOOKS_PORTRAIT_OK")
 
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))

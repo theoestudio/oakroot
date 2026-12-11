@@ -82,6 +82,7 @@ var _shockwaves: Array[Dictionary] = []
 var _hitstop_t := 0.0
 var _smoke_puffs: Array[Dictionary] = []
 var _shards: Array[Dictionary] = []
+var _flipbooks: Array[Dictionary] = []
 var _tool_fx: Array[Dictionary] = []  # Non-blocking follow-through tool overlays
 
 
@@ -136,6 +137,10 @@ func _load_textures() -> void:
 		var spath := "res://art/ui/%s.png" % sup
 		if ResourceLoader.exists(spath):
 			_textures[sup] = load(spath)
+	for vfx_key in ["vfx_explosion", "vfx_jam_splash", "vfx_rocket_plume", "vfx_match_pop", "vfx_woodland_break"]:
+		var vpath := "res://art/vfx/%s.png" % vfx_key
+		if ResourceLoader.exists(vpath):
+			_textures[vfx_key] = load(vpath)
 
 
 func bind_sim(p_sim: LevelSim) -> void:
@@ -174,6 +179,7 @@ func bind_sim(p_sim: LevelSim) -> void:
 		_init_board_motes()
 	_smoke_puffs.clear()
 	_shards.clear()
+	_flipbooks.clear()
 	_tool_fx.clear()
 	_shockwaves.clear()
 	_ensure_fx_layers()
@@ -286,6 +292,7 @@ func flush_pending() -> Dictionary:
 	_victory_state.clear()
 	_smoke_puffs.clear()
 	_shards.clear()
+	_flipbooks.clear()
 	_tool_fx.clear()
 	_shockwaves.clear()
 	if _shockwave_rect:
@@ -550,6 +557,7 @@ func _step_anim_queue(delta: float) -> bool:
 		var dp: Vector2i = step.get("pos", Vector2i(0, 6))
 		var center := Look.board_rect.position + Vector2((dp.x + 0.5) * Look.tile_size, (dp.y + 0.5) * Look.tile_size)
 		_spawn_shatter_for_cell(center, Look.tile_size, "pinecone", "pinecone")
+		_spawn_flipbook("vfx_match_pop", center, 1.38, 0.34, TILE_COLORS["pinecone"].lerp(Color.WHITE, 0.62), _rng.randf_range(0.0, TAU), 0.0, false, dp)
 		if _wants_goal_fly("drop_pinecone"):
 			_spawn_flying_token(center, "drop_pinecone", "pinecone", 0.0)
 		Sfx.play("coin")
@@ -635,6 +643,7 @@ func _finish_step(step: Dictionary) -> void:
 				var center := br.position + Vector2((hp.x + 0.5) * ts, (hp.y + 0.5) * ts)
 				var hit_jar := not _display_state.is_empty() and int(_display_state.jar[hp.y][hp.x]) > 0
 				var hit_root := not _display_state.is_empty() and bool(_display_state.roots[hp.y][hp.x])
+				var hit_dirt := not _display_state.is_empty() and int(_display_state.dirt[hp.y][hp.x]) > 0
 				if hit_jar:
 					Sfx.play("jar_break", 1.08)
 				elif hit_root:
@@ -646,6 +655,8 @@ func _finish_step(step: Dictionary) -> void:
 				_shake_amp = 5.0
 				_spawn_shockwave(center, Look.HONEY, 0.008, 0.036, 0.22, 0.16)
 				_bursts.append({pos = center, age = 0.0, duration = 0.26, col = Look.HONEY, r = ts * 0.80, rot = 0.2})
+				if not hit_jar and not hit_root and not hit_dirt:
+					_spawn_flipbook("vfx_match_pop", center, 1.75, 0.34, Color("ffeaa0"), _rng.randf_range(-0.4, 0.4), 0.0, false, hp)
 				for i in 8:
 					var ang := (float(i) / 8.0) * TAU + _rng.randf_range(-0.2, 0.2)
 					_smoke_puffs.append({pos = center + Vector2(cos(ang), sin(ang)) * (ts * 0.16), vel = Vector2(cos(ang), sin(ang)) * _rng.randf_range(40.0, 88.0), r = ts * 0.22, col = Color("f6ead4", 0.55), age = 0.0, duration = 0.28})
@@ -661,10 +672,11 @@ func _finish_step(step: Dictionary) -> void:
 				var bp: Vector2i = step.pos
 				var center := br.position + Vector2((bp.x + 0.5) * ts, (bp.y + 0.5) * ts)
 				_tool_fx.append({kind = "bomb_blast_zone", pos = bp, age = 0.0, duration = 0.28})
-				for i in 10:
-					var ang := (float(i) / 10.0) * TAU + _rng.randf_range(-0.18, 0.18)
-					var spd := _rng.randf_range(55.0, 125.0)
-					_smoke_puffs.append({pos = center + Vector2(cos(ang), sin(ang)) * (ts * 0.22), vel = Vector2(cos(ang), sin(ang)) * spd + Vector2(0.0, -24.0), r = ts * _rng.randf_range(0.24, 0.38), col = Color("5a3e31", 0.54) if i % 2 == 0 else Color("f6ead4", 0.52), age = 0.0, duration = 0.38})
+				if not _textures.has("vfx_explosion"):
+					for i in 10:
+						var ang := (float(i) / 10.0) * TAU + _rng.randf_range(-0.18, 0.18)
+						var spd := _rng.randf_range(55.0, 125.0)
+						_smoke_puffs.append({pos = center + Vector2(cos(ang), sin(ang)) * (ts * 0.22), vel = Vector2(cos(ang), sin(ang)) * spd + Vector2(0.0, -24.0), r = ts * _rng.randf_range(0.24, 0.38), col = Color("5a3e31", 0.54) if i % 2 == 0 else Color("f6ead4", 0.52), age = 0.0, duration = 0.38})
 		"supply_shuffle":
 			if not bool(step.get("applied", false)):
 				step.applied = true
@@ -755,6 +767,14 @@ func _step_effects(delta: float) -> bool:
 			alive_shards.append(sh)
 		dirty = true
 	_shards = alive_shards
+
+	var alive_flipbooks: Array[Dictionary] = []
+	for fb in _flipbooks:
+		fb.age = float(fb.age) + delta
+		if float(fb.age) < float(fb.duration):
+			alive_flipbooks.append(fb)
+		dirty = true
+	_flipbooks = alive_flipbooks
 
 	var alive_sw: Array[Dictionary] = []
 	for sw in _shockwaves:
@@ -1432,6 +1452,7 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 	var cascade := int(step.get("cascade", 1))
 	var cells: Array = step.get("cells", [])
 
+	var bolt_delays := {}
 	if stype == "combo":
 		var ck := str(step.get("combo_kind", ""))
 		_trigger_screen_flash(ck)
@@ -1442,7 +1463,18 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 			_beams.append({origin = oc_c, origin_cell = org_c, dir = MatchBoard.SPECIAL_LINE_V, wide = (ck == "line_bomb"), age = 0.0, duration = 0.34, spark_accum = 0.0})
 			_spawn_rocket_smoke_wave(br, ts, org_c, MatchBoard.SPECIAL_LINE_H, ck == "line_bomb")
 			_spawn_rocket_smoke_wave(br, ts, org_c, MatchBoard.SPECIAL_LINE_V, ck == "line_bomb")
+			if ck == "line_bomb":
+				_spawn_flipbook("vfx_explosion", oc_c, 3.0, 0.44, Color.WHITE, 0.0, 0.0, false, org_c, 1)
+				_bursts.append({pos = oc_c, age = 0.0, duration = 0.36, col = Look.HEARTH, r = ts * 1.45, rot = 0.0, glow_only = true})
+			else:
+				_spawn_flipbook("vfx_match_pop", oc_c, 1.85, 0.34, Color("ffeaa0"), 0.0, 0.0, false, org_c)
+				_bursts.append({pos = oc_c, age = 0.0, duration = 0.28, col = Look.HEARTH, r = ts * 0.95, rot = 0.0})
+		elif org_c.x >= 0 and ck == "bomb_bomb":
+			_spawn_flipbook("vfx_explosion", oc_c, 4.6, 0.56, Color.WHITE, 0.0, 0.0, false, org_c, 1)
+			_bursts.append({pos = oc_c, age = 0.0, duration = 0.44, col = Look.HEARTH, r = ts * 2.1, rot = 0.0, glow_only = true})
 		elif org_c.x >= 0 and ck in ["acorn_color", "acorn_acorn"]:
+			_spawn_flipbook("vfx_match_pop", oc_c, 1.85, 0.34, Color("ffeaa0"), 0.0, 0.0, false, org_c)
+			_bursts.append({pos = oc_c, age = 0.0, duration = 0.30, col = Look.HEARTH, r = ts * 1.0, rot = 0.0})
 			var bolt_i := 0
 			for tc_v: Variant in cells:
 				if tc_v is Dictionary:
@@ -1450,9 +1482,13 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 					if tp != org_c:
 						var end_pt := br.position + Vector2((tp.x + 0.5) * ts, (tp.y + 0.5) * ts)
 						var dly := minf(float(bolt_i) * 0.024, 0.28)
+						bolt_delays[tp] = dly
 						_spawn_lightning(oc_c, end_pt, dly)
 						_bursts.append({pos = end_pt, age = -dly, duration = 0.24, col = Look.HEARTH, r = ts * 0.52, rot = float(bolt_i) * 0.4})
 						bolt_i += 1
+		elif org_c.x >= 0 and ck == "acorn_special":
+			_spawn_flipbook("vfx_match_pop", oc_c, 1.85, 0.34, Color("ffeaa0"), 0.0, 0.0, false, org_c)
+			_bursts.append({pos = oc_c, age = 0.0, duration = 0.28, col = Look.HEARTH, r = ts * 0.95, rot = 0.0})
 		if org_c.x >= 0:
 			var cname := "SuperNova!" if ck == "acorn_acorn" else ("Woodland Burst!" if ck in ["line_bomb", "bomb_bomb"] else "Crossfire!")
 			if ck == "acorn_special":
@@ -1469,6 +1505,7 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 			var scenter := br.position + Vector2((sp_pos.x + 0.5) * ts, (sp_pos.y + 0.5) * ts)
 			_bursts.append({pos = scenter, age = 0.0, duration = 0.30, col = Look.HEARTH, r = ts * 0.78, rot = 0.25})
 			_blasts.append({pos = sp_pos, age = 0.0, duration = 0.30, col = Color("fff2a6"), ring_scale = 1.65})
+			_spawn_flipbook("vfx_match_pop", scenter, 1.22, 0.25, Color("fff3ba"), 0.0, 0.0, false, sp_pos, 3)
 
 	var from_bomb_sup := str(step.get("from_supply", "")) == "bomb"
 	if sp in [MatchBoard.SPECIAL_BOMB, MatchBoard.SPECIAL_ACORN] or stype == "combo":
@@ -1484,11 +1521,15 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 				if not from_bomb_sup:
 					_blasts.append({pos = borg, age = -0.05, duration = 0.32, col = Look.HEARTH, ring_scale = 2.6})
 				_spawn_shockwave(bc, Look.HEARTH, 0.010, 0.042, 0.26, 0.24)
+				_spawn_flipbook("vfx_explosion", bc, 3.15, 0.48, Color.WHITE, 0.0, 0.0, false, borg, 1)
+				_bursts.append({pos = bc, age = 0.0, duration = 0.34, col = Look.HEARTH, r = ts * 1.45, rot = 0.0, glow_only = true})
 		elif sp == MatchBoard.SPECIAL_ACORN:
 			var aorg: Vector2i = step.get("origin", Vector2i(-1, -1))
 			if aorg.x >= 0:
 				var aoc := br.position + Vector2((aorg.x + 0.5) * ts, (aorg.y + 0.5) * ts)
 				_spawn_shockwave(aoc, Color("ffd859"), 0.012, 0.046, 0.28, 0.30)
+				_spawn_flipbook("vfx_match_pop", aoc, 1.80, 0.34, Color("ffeaa0"), 0.0, 0.0, false, aorg)
+				_bursts.append({pos = aoc, age = 0.0, duration = 0.28, col = Look.HEARTH, r = ts * 0.90, rot = 0.0})
 				var abolt_i := 0
 				for tc_v: Variant in cells:
 					if tc_v is Dictionary:
@@ -1496,6 +1537,7 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 						if tp != aorg:
 							var tp_pt := br.position + Vector2((tp.x + 0.5) * ts, (tp.y + 0.5) * ts)
 							var adly := minf(float(abolt_i) * 0.024, 0.26)
+							bolt_delays[tp] = adly
 							_spawn_lightning(aoc, tp_pt, adly)
 							_bursts.append({pos = tp_pt, age = -adly, duration = 0.22, col = Look.HEARTH, r = ts * 0.48, rot = float(abolt_i) * 0.3})
 							abolt_i += 1
@@ -1532,7 +1574,15 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 	var cur_by_kind: Dictionary = _vis_progress.get("cleared_by_kind", {})
 	var wave_jars := 0
 	var token_count := 0
-	_spawn_material_shards(step, br, ts)
+	var broken := _spawn_material_shards(step, br, ts)
+	var broken_jars: Dictionary = broken.jars
+	var broken_roots: Dictionary = broken.roots
+	var broken_dirt: Dictionary = broken.dirt
+	var combo_kind := str(step.get("combo_kind", ""))
+	var is_beam_wave := (sp in [MatchBoard.SPECIAL_LINE_H, MatchBoard.SPECIAL_LINE_V]) or (stype == "combo" and combo_kind in ["line_line", "line_bomb"])
+	var is_bomb_blast := from_bomb_sup or sp == MatchBoard.SPECIAL_BOMB or (stype == "combo" and combo_kind == "bomb_bomb")
+	var from_hammer_sup := str(step.get("from_supply", "")) == "hammer"
+	var origin_cell: Vector2i = step.get("origin", Vector2i(-1, -1))
 	for entry: Variant in cells:
 		if not entry is Dictionary:
 			continue
@@ -1558,6 +1608,20 @@ func _trigger_pop_shatter(step: Dictionary) -> void:
 		if not from_bomb_sup:
 			_blasts.append({pos = p, age = 0.0, duration = 0.24, col = burst_col, ring_scale = 1.0})
 		_spawn_shatter_for_cell(center, ts, kind, "roots" if was_root else kind, not from_bomb_sup)
+		var near_line_bomb := (stype == "combo" and combo_kind == "line_bomb" and origin_cell.x >= 0 and absi(p.x - origin_cell.x) <= 1 and absi(p.y - origin_cell.y) <= 1)
+		var suppress_pop := was_jar or was_root or broken_jars.has(p) or broken_roots.has(p) or broken_dirt.has(p) \
+			or base_kind == "" or is_bomb_blast or near_line_bomb \
+			or (from_hammer_sup and p == origin_cell) \
+			or ((sp == MatchBoard.SPECIAL_ACORN or stype == "combo") and p == origin_cell)
+		if not suppress_pop:
+			if sp == "hammer":
+				_spawn_flipbook("vfx_match_pop", center, 1.75, 0.34, Color("ffeaa0"), _rng.randf_range(-0.4, 0.4), 0.0, false, p)
+			else:
+				var dly := float(bolt_delays.get(p, 0.0))
+				if is_beam_wave and origin_cell.x >= 0:
+					var beam_dist := absi(p.x - origin_cell.x) if sp == MatchBoard.SPECIAL_LINE_H else (absi(p.y - origin_cell.y) if sp == MatchBoard.SPECIAL_LINE_V else maxi(absi(p.x - origin_cell.x), absi(p.y - origin_cell.y)))
+					dly = maxf(dly, float(beam_dist) * 0.040)
+				_spawn_flipbook("vfx_match_pop", center, 1.38, 0.34, burst_col.lerp(Color.WHITE, 0.62), _rng.randf_range(0.0, TAU), dly, false, p)
 
 	_vis_progress["cleared_by_kind"] = cur_by_kind
 	if wave_jars > 0:
@@ -2188,55 +2252,6 @@ func _draw_fx(br: Rect2, ts: float, active_step := {}) -> void:
 					Shapes.glow(self, orb_c, ts * 0.22, Color(1.0, 0.96, 0.72, 0.78))
 					Shapes.disc(self, orb_c, ts * 0.09, Color(1.0, 0.98, 0.88, 0.92))
 
-	for bm in _beams:
-		if float(bm.age) < 0.0:
-			continue
-		var t := clampf(float(bm.age) / maxf(float(bm.duration), 0.01), 0.0, 1.0)
-		var fade := 1.0 - t
-		var outer_col := Color(Look.HEARTH, fade * 0.64)
-		var core_col := Color(1.0, 0.97, 0.84, fade * 0.90)
-		var is_wide := bool(bm.get("wide", false))
-		var sc := 1.22 if is_wide else 1.0
-		var tail_inset := ts * 0.16 * sc
-		var half_w := ts * (0.25 if is_wide else 0.19) * (0.65 + 0.35 * fade)
-		var travel := clampf(t * 2.1, 0.0, 1.0)
-		var fade_zone := ts * 0.55
-		var lanes := _beam_lanes(bm, br, ts)
-		if str(bm.dir) == MatchBoard.SPECIAL_LINE_H:
-			for lane: Dictionary in lanes:
-				var lane_y := float(lane.center)
-				var orig_x := float(lane.origin_ax)
-				var left_end := float(lane.min_px)
-				var right_end := float(lane.max_px)
-				var left_x := lerpf(orig_x, left_end, travel)
-				var right_x := lerpf(orig_x, right_end, travel)
-				var span_x0 := left_x + tail_inset
-				var span_x1 := right_x - tail_inset
-				if span_x1 - span_x0 > 4.0:
-					Shapes.rrect(self, Rect2(span_x0, lane_y - half_w, span_x1 - span_x0, half_w * 2.0), outer_col, 8.0)
-					Shapes.rrect(self, Rect2(span_x0, lane_y - half_w * 0.38, span_x1 - span_x0, half_w * 0.76), core_col, 4.0)
-				var left_fade := fade * clampf((left_x - left_end) / fade_zone, 0.0, 1.0)
-				var right_fade := fade * clampf((right_end - right_x) / fade_zone, 0.0, 1.0)
-				_draw_rocket_sprite(Vector2(left_x, lane_y), Vector2(-1.0, 0.0), ts, is_wide, left_fade)
-				_draw_rocket_sprite(Vector2(right_x, lane_y), Vector2(1.0, 0.0), ts, is_wide, right_fade)
-		else:
-			for lane: Dictionary in lanes:
-				var lane_x := float(lane.center)
-				var orig_y := float(lane.origin_ax)
-				var top_end := float(lane.min_px)
-				var bot_end := float(lane.max_px)
-				var top_y := lerpf(orig_y, top_end, travel)
-				var bot_y := lerpf(orig_y, bot_end, travel)
-				var span_y0 := top_y + tail_inset
-				var span_y1 := bot_y - tail_inset
-				if span_y1 - span_y0 > 4.0:
-					Shapes.rrect(self, Rect2(lane_x - half_w, span_y0, half_w * 2.0, span_y1 - span_y0), outer_col, 8.0)
-					Shapes.rrect(self, Rect2(lane_x - half_w * 0.38, span_y0, half_w * 0.76, span_y1 - span_y0), core_col, 4.0)
-				var top_fade := fade * clampf((top_y - top_end) / fade_zone, 0.0, 1.0)
-				var bot_fade := fade * clampf((bot_end - bot_y) / fade_zone, 0.0, 1.0)
-				_draw_rocket_sprite(Vector2(lane_x, top_y), Vector2(0.0, -1.0), ts, is_wide, top_fade)
-				_draw_rocket_sprite(Vector2(lane_x, bot_y), Vector2(0.0, 1.0), ts, is_wide, bot_fade)
-
 	for lt in _lightning_bolts:
 		if float(lt.age) < 0.0:
 			continue
@@ -2248,6 +2263,7 @@ func _draw_fx(br: Rect2, ts: float, active_step := {}) -> void:
 		if not pts.is_empty():
 			Shapes.glow(self, pts[pts.size() - 1], ts * 0.28, Color(1.0, 0.94, 0.62, alpha * 0.75))
 
+	var has_match_pop := _textures.has("vfx_match_pop")
 	for bu in _bursts:
 		if float(bu.age) < 0.0:
 			continue
@@ -2256,15 +2272,17 @@ func _draw_fx(br: Rect2, ts: float, active_step := {}) -> void:
 		var pos: Vector2 = bu.pos
 		var col: Color = bu.col
 		var rad := float(bu.r) * (0.45 + 0.65 * sin(t * PI * 0.65))
-		Shapes.glow(self, pos, rad * 1.15, Color(col, 0.42 * fade))
-		Shapes.glow(self, pos, rad * 0.72, Color(1.0, 0.96, 0.82, 0.62 * fade))
-		var pts := PackedVector2Array()
-		var base_rot := float(bu.rot) + t * 0.45
-		for si in 16:
-			var ang := base_rot + (float(si) / 16.0) * TAU
-			var arm := rad * (0.95 if si % 2 == 0 else 0.30)
-			pts.append(pos + Vector2(cos(ang), sin(ang)) * arm)
-		Shapes.poly_around(self, pos, pts, Color(1.0, 0.96, 0.80, 0.75 * fade))
+		var glow_only := has_match_pop or bool(bu.get("glow_only", false))
+		Shapes.glow(self, pos, rad * 1.15, Color(col, (0.28 if glow_only else 0.42) * fade))
+		if not glow_only:
+			Shapes.glow(self, pos, rad * 0.72, Color(1.0, 0.96, 0.82, 0.62 * fade))
+			var pts := PackedVector2Array()
+			var base_rot := float(bu.rot) + t * 0.45
+			for si in 16:
+				var ang := base_rot + (float(si) / 16.0) * TAU
+				var arm := rad * (0.95 if si % 2 == 0 else 0.30)
+				pts.append(pos + Vector2(cos(ang), sin(ang)) * arm)
+			Shapes.poly_around(self, pos, pts, Color(1.0, 0.96, 0.80, 0.75 * fade))
 
 	_draw_active_tools(br, ts, active_step)
 
@@ -2300,6 +2318,87 @@ func _draw_fx(br: Rect2, ts: float, active_step := {}) -> void:
 		var ay := Vector2(-sin(rot), cos(rot)) * (h * 0.5)
 		var pts := PackedVector2Array([spos - ax - ay, spos + ax - ay, spos + ax + ay, spos - ax + ay])
 		Shapes.poly_around(self, spos, pts, shcol)
+
+	for fb in _flipbooks:
+		var age_fb := float(fb.age)
+		if age_fb < 0.0:
+			continue
+		var skey := str(fb.sheet)
+		if not _textures.has(skey):
+			continue
+		var ftex: Texture2D = _textures[skey]
+		var fdur := maxf(float(fb.duration), 0.01)
+		var fu := clampf(age_fb / fdur, 0.0, 1.0)
+		var fframes := maxi(int(fb.get("frames", 8)), 1)
+		var sf := clampi(int(fb.get("start_frame", 0)), 0, fframes - 1)
+		var avail := maxi(1, fframes - sf)
+		var ffidx := clampi(sf + int(fu * float(avail)), sf, fframes - 1)
+		var fcenter := _flipbook_center(fb, br, ts)
+		var fsz := ts * float(fb.size_cells)
+		var fcol: Color = fb.tint
+		if fu > 0.82:
+			fcol.a *= clampf((1.0 - fu) / 0.18, 0.0, 1.0)
+		_draw_flipbook_frame(ftex, ffidx, fcenter, fsz, fsz, float(fb.rot), bool(fb.flip_x), fcol, fframes)
+
+	var has_plume := _textures.has("vfx_rocket_plume")
+	var plume_tex: Texture2D = _textures.get("vfx_rocket_plume", null)
+	for bm in _beams:
+		if float(bm.age) < 0.0:
+			continue
+		var t := clampf(float(bm.age) / maxf(float(bm.duration), 0.01), 0.0, 1.0)
+		var fade := 1.0 - t
+		var outer_col := Color(Look.HEARTH, fade * (0.28 if has_plume else 0.64))
+		var core_col := Color(1.0, 0.97, 0.84, fade * 0.90)
+		var is_wide := bool(bm.get("wide", false))
+		var sc := 1.22 if is_wide else 1.0
+		var tail_inset := ts * 0.16 * sc
+		var half_w := ts * (0.25 if is_wide else 0.19) * (0.65 + 0.35 * fade)
+		var travel := clampf(t * 2.1, 0.0, 1.0)
+		var fade_zone := ts * 0.55
+		var fidx := clampi(int(t * 8.0), 0, 7)
+		var lanes := _beam_lanes(bm, br, ts)
+		if str(bm.dir) == MatchBoard.SPECIAL_LINE_H:
+			for lane: Dictionary in lanes:
+				var lane_y := float(lane.center)
+				var orig_x := float(lane.origin_ax)
+				var left_end := float(lane.min_px)
+				var right_end := float(lane.max_px)
+				var left_x := lerpf(orig_x, left_end, travel)
+				var right_x := lerpf(orig_x, right_end, travel)
+				var span_x0 := left_x + tail_inset
+				var span_x1 := right_x - tail_inset
+				if span_x1 - span_x0 > 4.0:
+					Shapes.rrect(self, Rect2(span_x0, lane_y - half_w, span_x1 - span_x0, half_w * 2.0), outer_col, 8.0)
+					if not has_plume:
+						Shapes.rrect(self, Rect2(span_x0, lane_y - half_w * 0.38, span_x1 - span_x0, half_w * 0.76), core_col, 4.0)
+				var left_fade := fade * clampf((left_x - left_end) / fade_zone, 0.0, 1.0)
+				var right_fade := fade * clampf((right_end - right_x) / fade_zone, 0.0, 1.0)
+				if plume_tex:
+					_draw_rocket_plume(plume_tex, fidx, Vector2(left_x, lane_y), Vector2(-1.0, 0.0), ts, is_wide, left_fade, orig_x, left_end, right_end)
+					_draw_rocket_plume(plume_tex, fidx, Vector2(right_x, lane_y), Vector2(1.0, 0.0), ts, is_wide, right_fade, orig_x, left_end, right_end)
+				_draw_rocket_sprite(Vector2(left_x, lane_y), Vector2(-1.0, 0.0), ts, is_wide, left_fade)
+				_draw_rocket_sprite(Vector2(right_x, lane_y), Vector2(1.0, 0.0), ts, is_wide, right_fade)
+		else:
+			for lane: Dictionary in lanes:
+				var lane_x := float(lane.center)
+				var orig_y := float(lane.origin_ax)
+				var top_end := float(lane.min_px)
+				var bot_end := float(lane.max_px)
+				var top_y := lerpf(orig_y, top_end, travel)
+				var bot_y := lerpf(orig_y, bot_end, travel)
+				var span_y0 := top_y + tail_inset
+				var span_y1 := bot_y - tail_inset
+				if span_y1 - span_y0 > 4.0:
+					Shapes.rrect(self, Rect2(lane_x - half_w, span_y0, half_w * 2.0, span_y1 - span_y0), outer_col, 8.0)
+					if not has_plume:
+						Shapes.rrect(self, Rect2(lane_x - half_w * 0.38, span_y0, half_w * 0.76, span_y1 - span_y0), core_col, 4.0)
+				var top_fade := fade * clampf((top_y - top_end) / fade_zone, 0.0, 1.0)
+				var bot_fade := fade * clampf((bot_end - bot_y) / fade_zone, 0.0, 1.0)
+				if plume_tex:
+					_draw_rocket_plume(plume_tex, fidx, Vector2(lane_x, top_y), Vector2(0.0, -1.0), ts, is_wide, top_fade, orig_y, top_end, bot_end)
+					_draw_rocket_plume(plume_tex, fidx, Vector2(lane_x, bot_y), Vector2(0.0, 1.0), ts, is_wide, bot_fade, orig_y, top_end, bot_end)
+				_draw_rocket_sprite(Vector2(lane_x, top_y), Vector2(0.0, -1.0), ts, is_wide, top_fade)
+				_draw_rocket_sprite(Vector2(lane_x, bot_y), Vector2(0.0, 1.0), ts, is_wide, bot_fade)
 
 	for pt in _particles:
 		if float(pt.age) < 0.0:
@@ -2375,6 +2474,62 @@ func _draw_fx(br: Rect2, ts: float, active_step := {}) -> void:
 	if is_victory_active():
 		var skip_txt := "Victory Bonus! Tap anywhere to finish"
 		Look.draw_parchment_ribbon(self, Vector2(br.get_center().x, br.end.y - 21.0), skip_txt, 14, 0.98, false, br.size.x - 16.0, 1.0)
+
+
+func _spawn_flipbook(sheet_key: String, pos: Vector2, size_cells: float, duration: float, tint := Color.WHITE, rot := 0.0, delay := 0.0, flip_x := false, grid_pos := Vector2i(-1, -1), start_frame := 0) -> void:
+	if instant_mode or not _textures.has(sheet_key):
+		return
+	if _flipbooks.size() >= 64:
+		var evict_idx := -1
+		for i in _flipbooks.size():
+			var fb_i: Dictionary = _flipbooks[i]
+			if str(fb_i.get("sheet", "")) == "vfx_match_pop" and float(fb_i.get("age", 0.0)) >= 0.0:
+				evict_idx = i
+				break
+		if evict_idx < 0:
+			for i in _flipbooks.size():
+				if str(_flipbooks[i].get("sheet", "")) == "vfx_match_pop":
+					evict_idx = i
+					break
+		if evict_idx < 0:
+			if sheet_key == "vfx_match_pop":
+				return
+			for i in _flipbooks.size():
+				if str(_flipbooks[i].get("sheet", "")) != "vfx_explosion":
+					evict_idx = i
+					break
+			if evict_idx < 0:
+				evict_idx = 0
+		_flipbooks.remove_at(evict_idx)
+	_flipbooks.append({
+		sheet = sheet_key,
+		pos = pos,
+		grid_pos = grid_pos,
+		size_cells = size_cells,
+		duration = maxf(duration, 0.01),
+		age = -delay,
+		tint = tint,
+		rot = rot,
+		flip_x = flip_x,
+		frames = 8,
+		start_frame = clampi(start_frame, 0, 7),
+	})
+
+
+func _flipbook_center(fb: Dictionary, br: Rect2, ts: float) -> Vector2:
+	var gp: Vector2i = fb.get("grid_pos", Vector2i(-1, -1))
+	if gp.x >= 0 and gp.y >= 0:
+		return br.position + Vector2((float(gp.x) + 0.5) * ts, (float(gp.y) + 0.5) * ts)
+	return (fb.pos as Vector2) + _shake_offset()
+
+
+func _draw_flipbook_frame(tex: Texture2D, frame_idx: int, center: Vector2, draw_w: float, draw_h: float, rot: float, flip_x: bool, tint: Color, frames := 8) -> void:
+	var fw := float(tex.get_width()) / float(frames)
+	var fh := float(tex.get_height())
+	var idx := clampi(frame_idx, 0, frames - 1)
+	draw_set_transform(center, rot, Vector2(-1.0 if flip_x else 1.0, 1.0))
+	draw_texture_rect_region(tex, Rect2(-draw_w * 0.5, -draw_h * 0.5, draw_w, draw_h), Rect2(float(idx) * fw, 0.0, fw, fh), tint)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_tex_xform(tex: Texture2D, pivot: Vector2, rot: float, sc: Vector2, local_rect: Rect2, tint := Color.WHITE) -> void:
@@ -2721,6 +2876,7 @@ func _apply_acorn_stage_cell(c: Dictionary, target_px: Vector2, ts: float, idx: 
 	_booster_births[cp] = 0.0
 	_bursts.append({pos = target_px, age = 0.0, duration = 0.14, col = Look.HEARTH, r = ts * 0.60, rot = float(idx) * 0.35})
 	_blasts.append({pos = cp, age = 0.0, duration = 0.14, col = Color("ffcf56"), ring_scale = 1.35})
+	_spawn_flipbook("vfx_match_pop", target_px, 1.72, 0.34, Color("ffeaa0"), float(idx) * 0.35, 0.0, false, cp)
 	for k in 5:
 		var ang := (float(k) / 5.0) * TAU + _rng.randf_range(-0.25, 0.25)
 		_particles.append({
@@ -2887,6 +3043,51 @@ func _append_rocket_spark(head_pos: Vector2, fwd: Vector2, ts: float, sc: float)
 	})
 
 
+func _rocket_plume_geom(head_pos: Vector2, dir_vec: Vector2, ts: float, is_wide: bool, orig_ax: float, lane_min: float, lane_max: float) -> Dictionary:
+	var tail_pt := head_pos - dir_vec * (ts * (0.36 if is_wide else 0.28))
+	var plume_sz := ts * (1.85 if is_wide else 1.50)
+	var is_horiz := absf(dir_vec.x) > 0.5
+	var head_ax := head_pos.x if is_horiz else head_pos.y
+	var tail_ax := tail_pt.x if is_horiz else tail_pt.y
+	var dir_sign := dir_vec.x if is_horiz else dir_vec.y
+	var traveled := absf(head_ax - orig_ax)
+	var avail_back := (tail_ax - lane_min) if dir_sign > 0.0 else (lane_max - tail_ax)
+	var draw_w := minf(plume_sz, maxf(ts * 0.45, traveled + ts * 0.35))
+	draw_w = minf(draw_w, maxf(avail_back / 0.95, 0.0))
+	var size_u := clampf(draw_w / maxf(plume_sz, 1.0), 0.35, 1.0)
+	var base_h := plume_sz * lerpf(0.55, 1.0, size_u)
+	var view_sz := Look.view_size if Look.view_size.x > 0.0 else Screen.view
+	var safe_min_x := (Look.match3_rail_left.end.x + 4.0) if Look.match3_rail_mode else 4.0
+	var safe_max_x := (Look.match3_rail_right.position.x - 4.0) if Look.match3_rail_mode else (view_sz.x - 4.0)
+	var safe_min_y := 4.0 if Look.match3_rail_mode else (Look.match3_hud_rect.end.y + 4.0)
+	var safe_max_y := (view_sz.y - 4.0) if Look.match3_rail_mode else (Look.match3_bottom_rect.position.y - 4.0)
+	var perp_pos := head_pos.y if is_horiz else head_pos.x
+	var perp_min := safe_min_y if is_horiz else safe_min_x
+	var perp_max := safe_max_y if is_horiz else safe_max_x
+	var min_edge_clearance := maxf(0.0, minf(perp_pos - perp_min, perp_max - perp_pos))
+	var draw_h := minf(base_h, maxf(ts * 0.75, min_edge_clearance * 1.9))
+	var center := tail_pt - dir_vec * (draw_w * 0.43)
+	var flip_x := is_horiz and dir_vec.x < 0.0
+	var rot := 0.0 if is_horiz else dir_vec.angle()
+	return {
+		valid = draw_w > 2.0,
+		center = center,
+		draw_w = draw_w,
+		draw_h = draw_h,
+		rot = rot,
+		flip_x = flip_x,
+	}
+
+
+func _draw_rocket_plume(tex: Texture2D, fidx: int, head_pos: Vector2, dir_vec: Vector2, ts: float, is_wide: bool, fade: float, orig_ax: float, lane_min: float, lane_max: float) -> void:
+	if fade <= 0.01 or dir_vec.length_squared() < 0.001:
+		return
+	var geom := _rocket_plume_geom(head_pos, dir_vec, ts, is_wide, orig_ax, lane_min, lane_max)
+	if not bool(geom.valid):
+		return
+	_draw_flipbook_frame(tex, fidx, geom.center as Vector2, float(geom.draw_w), float(geom.draw_h), float(geom.rot), bool(geom.flip_x), Color(1.0, 1.0, 1.0, fade), 8)
+
+
 func _draw_rocket_sprite(pos: Vector2, dir_vec: Vector2, ts: float, is_wide: bool, fade: float) -> void:
 	if fade <= 0.01 or dir_vec.length_squared() < 0.001:
 		return
@@ -2903,29 +3104,32 @@ func _draw_rocket_sprite(pos: Vector2, dir_vec: Vector2, ts: float, is_wide: boo
 	var nose_tip := collar_c + fwd * (ts * 0.21 * sc)
 	var outline_col := Color(Look.OUTLINE, 0.94 * fade)
 
-	# 1. Trailing flame plume behind tail.
+	# 1. Trailing flame plume behind tail (painted flipbook handles flame when loaded).
 	var flick := 0.88 + 0.18 * sin(_pulse_t * 48.0 + pos.x * 0.11 + pos.y * 0.11)
 	var flame_len := ts * (0.46 if is_wide else 0.38) * sc * flick
 	var flame_w := r_body * 0.96
-	Shapes.glow(self, tail_c - fwd * (flame_len * 0.38), ts * 0.34 * sc, Color(1.0, 0.56, 0.16, 0.52 * fade))
-	Shapes.poly(self, PackedVector2Array([
-		tail_c + fwd * 1.5,
-		tail_c - fwd * (flame_len * 0.24) + side * flame_w,
-		tail_c - fwd * flame_len,
-		tail_c - fwd * (flame_len * 0.24) - side * flame_w,
-	]), Color(1.0, 0.42, 0.14, 0.78 * fade))
-	Shapes.poly(self, PackedVector2Array([
-		tail_c + fwd * 1.0,
-		tail_c - fwd * (flame_len * 0.18) + side * (flame_w * 0.62),
-		tail_c - fwd * (flame_len * 0.70),
-		tail_c - fwd * (flame_len * 0.18) - side * (flame_w * 0.62),
-	]), Color(1.0, 0.80, 0.24, 0.92 * fade))
-	Shapes.poly(self, PackedVector2Array([
-		tail_c + fwd * 0.5,
-		tail_c - fwd * (flame_len * 0.11) + side * (flame_w * 0.32),
-		tail_c - fwd * (flame_len * 0.40),
-		tail_c - fwd * (flame_len * 0.11) - side * (flame_w * 0.32),
-	]), Color(1.0, 0.97, 0.82, 0.96 * fade))
+	if _textures.has("vfx_rocket_plume"):
+		Shapes.glow(self, tail_c - fwd * (ts * 0.12 * sc), ts * 0.26 * sc, Color(1.0, 0.56, 0.16, 0.38 * fade))
+	else:
+		Shapes.glow(self, tail_c - fwd * (flame_len * 0.38), ts * 0.34 * sc, Color(1.0, 0.56, 0.16, 0.52 * fade))
+		Shapes.poly(self, PackedVector2Array([
+			tail_c + fwd * 1.5,
+			tail_c - fwd * (flame_len * 0.24) + side * flame_w,
+			tail_c - fwd * flame_len,
+			tail_c - fwd * (flame_len * 0.24) - side * flame_w,
+		]), Color(1.0, 0.42, 0.14, 0.78 * fade))
+		Shapes.poly(self, PackedVector2Array([
+			tail_c + fwd * 1.0,
+			tail_c - fwd * (flame_len * 0.18) + side * (flame_w * 0.62),
+			tail_c - fwd * (flame_len * 0.70),
+			tail_c - fwd * (flame_len * 0.18) - side * (flame_w * 0.62),
+		]), Color(1.0, 0.80, 0.24, 0.92 * fade))
+		Shapes.poly(self, PackedVector2Array([
+			tail_c + fwd * 0.5,
+			tail_c - fwd * (flame_len * 0.11) + side * (flame_w * 0.32),
+			tail_c - fwd * (flame_len * 0.40),
+			tail_c - fwd * (flame_len * 0.11) - side * (flame_w * 0.32),
+		]), Color(1.0, 0.97, 0.82, 0.96 * fade))
 
 	# 2. Twin crimson/amber tail fins.
 	for s: float in [-1.0, 1.0]:
@@ -3003,6 +3207,7 @@ func _draw_rocket_sprite(pos: Vector2, dir_vec: Vector2, ts: float, is_wide: boo
 
 
 func _spawn_rocket_smoke_wave(br: Rect2, ts: float, org: Vector2i, dir_sp: String, wide: bool) -> void:
+	var has_plume := _textures.has("vfx_rocket_plume")
 	var b := sim.board if sim else null
 	var b_rows := b.rows if b else 7
 	var b_cols := b.cols if b else 7
@@ -3022,7 +3227,8 @@ func _spawn_rocket_smoke_wave(br: Rect2, ts: float, org: Vector2i, dir_sp: Strin
 				var pt := br.position + Vector2((c + 0.5) * ts, (ry + 0.5) * ts)
 				if d == 0:
 					_blasts.append({pos = Vector2i(c, ry), age = -dly, duration = 0.20, col = Look.HEARTH, ring_scale = 1.25 if wide else 0.95})
-				_smoke_puffs.append({pos = pt, vel = Vector2(_rng.randf_range(-14.0, 14.0), _rng.randf_range(-28.0, -8.0)), r = ts * (0.24 if wide else 0.20), col = Color("f6ead4", 0.46 if d != 0 else 0.52), age = -dly, duration = 0.32})
+				if not has_plume:
+					_smoke_puffs.append({pos = pt, vel = Vector2(_rng.randf_range(-14.0, 14.0), _rng.randf_range(-28.0, -8.0)), r = ts * (0.24 if wide else 0.20), col = Color("f6ead4", 0.46 if d != 0 else 0.52), age = -dly, duration = 0.32})
 	else:
 		for d: int in offsets:
 			var cx := org.x + d
@@ -3036,10 +3242,53 @@ func _spawn_rocket_smoke_wave(br: Rect2, ts: float, org: Vector2i, dir_sp: Strin
 				var pt := br.position + Vector2((cx + 0.5) * ts, (r + 0.5) * ts)
 				if d == 0:
 					_blasts.append({pos = Vector2i(cx, r), age = -dly, duration = 0.20, col = Look.HEARTH, ring_scale = 1.25 if wide else 0.95})
-				_smoke_puffs.append({pos = pt, vel = Vector2(_rng.randf_range(-14.0, 14.0), _rng.randf_range(-28.0, -8.0)), r = ts * (0.24 if wide else 0.20), col = Color("f6ead4", 0.46 if d != 0 else 0.52), age = -dly, duration = 0.32})
+				if not has_plume:
+					_smoke_puffs.append({pos = pt, vel = Vector2(_rng.randf_range(-14.0, 14.0), _rng.randf_range(-28.0, -8.0)), r = ts * (0.24 if wide else 0.20), col = Color("f6ead4", 0.46 if d != 0 else 0.52), age = -dly, duration = 0.32})
 
 
-func _spawn_material_shards(step: Dictionary, br: Rect2, ts: float) -> void:
+func _spawn_jar_break_fx(p: Vector2i, c: Vector2, ts: float, has_jam_fx: bool) -> void:
+	if has_jam_fx:
+		_spawn_flipbook("vfx_jam_splash", c, 1.72, 0.48, Color.WHITE, 0.0, 0.0, false, p, 1)
+	else:
+		for i in 5:
+			var ang := _rng.randf_range(0.0, TAU)
+			var spd := _rng.randf_range(90.0, 195.0)
+			var glass_col := Color("d9f2ee") if i % 2 == 0 else Color("ffffff")
+			_shards.append({pos = c, vel = Vector2(cos(ang), sin(ang)) * spd + Vector2(0, -45.0), w = ts * 0.22, h = ts * 0.13, rot = _rng.randf_range(0.0, TAU), rot_vel = _rng.randf_range(-9.0, 9.0), col = glass_col, grav_scale = 0.85, age = 0.0, duration = 0.48})
+		_shards.append({pos = c + Vector2(0, -ts * 0.18), vel = Vector2(_rng.randf_range(-40.0, 40.0), -145.0), w = ts * 0.34, h = ts * 0.14, rot = 0.0, rot_vel = _rng.randf_range(-6.0, 6.0), col = Color("9c6334"), grav_scale = 0.95, age = 0.0, duration = 0.50})
+	for i in 4:
+		var ang := _rng.randf_range(-PI * 0.9, -PI * 0.1)
+		var spd := _rng.randf_range(65.0, 135.0)
+		_particles.append({pos = c, vel = Vector2(cos(ang), sin(ang)) * spd, r = ts * _rng.randf_range(0.05 if has_jam_fx else 0.07, 0.09 if has_jam_fx else 0.12), color = Color("c93b47"), shape = "dot", rot = 0.0, rot_vel = 0.0, age = 0.0, duration = 0.44})
+
+
+func _spawn_root_break_fx(p: Vector2i, c: Vector2, ts: float, has_wood_fx: bool) -> void:
+	if has_wood_fx:
+		_spawn_flipbook("vfx_woodland_break", c, 1.65, 0.44, Color("fff6e8"), _rng.randf_range(-0.35, 0.35), 0.0, false, p, 1)
+	else:
+		for i in 4:
+			var ang := _rng.randf_range(0.0, TAU)
+			var spd := _rng.randf_range(70.0, 165.0)
+			_shards.append({pos = c, vel = Vector2(cos(ang), sin(ang)) * spd + Vector2(0, -32.0), w = ts * 0.32, h = ts * 0.09, rot = ang, rot_vel = _rng.randf_range(-8.0, 8.0), col = Look.BARK.lightened(0.14), grav_scale = 0.72, age = 0.0, duration = 0.46})
+	for i in 3:
+		var ang := _rng.randf_range(0.0, TAU)
+		_particles.append({pos = c, vel = Vector2(cos(ang), sin(ang)) * _rng.randf_range(50.0, 115.0) + Vector2(0, -25.0), r = ts * 0.10, color = Look.SAGE.lightened(0.12), shape = "star", rot = ang, rot_vel = 4.0, age = 0.0, duration = 0.42})
+
+
+func _spawn_dirt_break_fx(p: Vector2i, c: Vector2, ts: float, has_wood_fx: bool) -> void:
+	if has_wood_fx:
+		_spawn_flipbook("vfx_woodland_break", c, 1.45, 0.40, Color("f0dcc4"), _rng.randf_range(-0.5, 0.5), 0.0, false, p, 1)
+	else:
+		_smoke_puffs.append({pos = c, vel = Vector2(0, -18.0), r = ts * 0.34, col = Color("d8b989", 0.46), age = 0.0, duration = 0.34})
+		for i in 4:
+			var ang := _rng.randf_range(0.0, TAU)
+			_shards.append({pos = c, vel = Vector2(cos(ang), sin(ang)) * _rng.randf_range(55.0, 125.0) + Vector2(0, -35.0), w = ts * 0.14, h = ts * 0.12, rot = ang, rot_vel = _rng.randf_range(-7.0, 7.0), col = Color("7b502c"), grav_scale = 0.90, age = 0.0, duration = 0.42})
+
+
+func _spawn_material_shards(step: Dictionary, br: Rect2, ts: float) -> Dictionary:
+	var broken := {jars = {}, roots = {}, dirt = {}}
+	var has_jam_fx := _textures.has("vfx_jam_splash")
+	var has_wood_fx := _textures.has("vfx_woodland_break")
 	var post: Dictionary = step.get("post_state", {})
 	var post_dirt: Array = post.get("dirt", [])
 	var pre_dirt: Array = step.get("pre_dirt", [])
@@ -3049,33 +3298,29 @@ func _spawn_material_shards(step: Dictionary, br: Rect2, ts: float) -> void:
 		var info: Dictionary = entry
 		var p: Vector2i = info.pos
 		var c := br.position + Vector2((p.x + 0.5) * ts, (p.y + 0.5) * ts)
-		if bool(info.get("was_jar", false)):
-			for i in 5:
-				var ang := _rng.randf_range(0.0, TAU)
-				var spd := _rng.randf_range(90.0, 195.0)
-				var glass_col := Color("d9f2ee") if i % 2 == 0 else Color("ffffff")
-				_shards.append({pos = c, vel = Vector2(cos(ang), sin(ang)) * spd + Vector2(0, -45.0), w = ts * 0.22, h = ts * 0.13, rot = _rng.randf_range(0.0, TAU), rot_vel = _rng.randf_range(-9.0, 9.0), col = glass_col, grav_scale = 0.85, age = 0.0, duration = 0.48})
-			for i in 4:
-				var ang := _rng.randf_range(-PI * 0.9, -PI * 0.1)
-				var spd := _rng.randf_range(65.0, 135.0)
-				_particles.append({pos = c, vel = Vector2(cos(ang), sin(ang)) * spd, r = ts * _rng.randf_range(0.07, 0.12), color = Color("c93b47"), shape = "dot", rot = 0.0, rot_vel = 0.0, age = 0.0, duration = 0.44})
-			_shards.append({pos = c + Vector2(0, -ts * 0.18), vel = Vector2(_rng.randf_range(-40.0, 40.0), -145.0), w = ts * 0.34, h = ts * 0.14, rot = 0.0, rot_vel = _rng.randf_range(-6.0, 6.0), col = Color("9c6334"), grav_scale = 0.95, age = 0.0, duration = 0.50})
-		if bool(info.get("was_root", false)):
-			for i in 4:
-				var ang := _rng.randf_range(0.0, TAU)
-				var spd := _rng.randf_range(70.0, 165.0)
-				_shards.append({pos = c, vel = Vector2(cos(ang), sin(ang)) * spd + Vector2(0, -32.0), w = ts * 0.32, h = ts * 0.09, rot = ang, rot_vel = _rng.randf_range(-8.0, 8.0), col = Look.BARK.lightened(0.14), grav_scale = 0.72, age = 0.0, duration = 0.46})
-			for i in 3:
-				var ang := _rng.randf_range(0.0, TAU)
-				_particles.append({pos = c, vel = Vector2(cos(ang), sin(ang)) * _rng.randf_range(50.0, 115.0) + Vector2(0, -25.0), r = ts * 0.10, color = Look.SAGE.lightened(0.12), shape = "star", rot = ang, rot_vel = 4.0, age = 0.0, duration = 0.42})
+		if (bool(info.get("was_jar", false)) or int(info.get("jar", 0)) > 0) and not broken.jars.has(p):
+			broken.jars[p] = true
+			_spawn_jar_break_fx(p, c, ts, has_jam_fx)
+		if bool(info.get("was_root", false)) and not broken.roots.has(p):
+			broken.roots[p] = true
+			_spawn_root_break_fx(p, c, ts, has_wood_fx)
 		if not pre_dirt.is_empty() and p.y >= 0 and p.y < pre_dirt.size() and p.y < post_dirt.size():
 			var row_pre: Array = pre_dirt[p.y]
 			var row_post: Array = post_dirt[p.y]
 			if p.x >= 0 and p.x < row_pre.size() and p.x < row_post.size() and int(row_pre[p.x]) > int(row_post[p.x]):
-				_smoke_puffs.append({pos = c, vel = Vector2(0, -18.0), r = ts * 0.34, col = Color("d8b989", 0.46), age = 0.0, duration = 0.34})
-				for i in 4:
-					var ang := _rng.randf_range(0.0, TAU)
-					_shards.append({pos = c, vel = Vector2(cos(ang), sin(ang)) * _rng.randf_range(55.0, 125.0) + Vector2(0, -35.0), w = ts * 0.14, h = ts * 0.12, rot = ang, rot_vel = _rng.randf_range(-7.0, 7.0), col = Color("7b502c"), grav_scale = 0.90, age = 0.0, duration = 0.42})
+				broken.dirt[p] = true
+				_spawn_dirt_break_fx(p, c, ts, has_wood_fx)
+	for jb: Variant in step.get("jars_broken", []):
+		var jp := Vector2i(-1, -1)
+		if jb is Vector2i:
+			jp = jb
+		elif jb is Dictionary:
+			jp = (jb as Dictionary).get("pos", Vector2i(-1, -1))
+		if jp.x >= 0 and not broken.jars.has(jp):
+			broken.jars[jp] = true
+			var jc := br.position + Vector2((jp.x + 0.5) * ts, (jp.y + 0.5) * ts)
+			_spawn_jar_break_fx(jp, jc, ts, has_jam_fx)
+	return broken
 
 
 func _draw_fx_additive(ci: CanvasItem) -> void:
@@ -3167,14 +3412,16 @@ func _draw_fx_additive(ci: CanvasItem) -> void:
 			var tp: Vector2i = tf.pos
 			var tc := br.position + Vector2((tp.x + 0.5) * ts, (tp.y + 0.5) * ts)
 			var rf := 1.0 - clampf(float(tf.get("age", 0.0)) / 0.08, 0.0, 1.0)
-			Shapes.glow(ci, tc, ts * 0.88, Color(1.0, 0.92, 0.62, 0.58 * rf))
+			Shapes.glow(ci, tc, ts * 0.72, Color(1.0, 0.92, 0.62, 0.32 * rf))
 		elif tkind == "bomb_blast_zone":
 			var bt := clampf(float(tf.get("age", 0.0)) / maxf(float(tf.get("duration", 0.28)), 0.01), 0.0, 1.0)
 			var bfade := 1.0 - bt
 			var zp: Vector2i = tf.pos
 			var zc := br.position + Vector2((zp.x + 0.5) * ts, (zp.y + 0.5) * ts)
-			Shapes.glow(ci, zc, ts * lerpf(1.35, 2.05, bt), Color(1.0, 0.72, 0.30, 0.34 * bfade))
+			Shapes.glow(ci, zc, ts * lerpf(1.35, 2.05, bt), Color(1.0, 0.72, 0.30, 0.18 * bfade))
 
+	var has_plume_add := _textures.has("vfx_rocket_plume")
+	var add_beam_alpha := 0.14 if has_plume_add else 0.34
 	for bm in _beams:
 		if float(bm.age) < 0.0:
 			continue
@@ -3198,7 +3445,7 @@ func _draw_fx_additive(ci: CanvasItem) -> void:
 				var span_x0 := left_x + tail_inset
 				var span_x1 := right_x - tail_inset
 				if span_x1 - span_x0 > 4.0:
-					Shapes.rrect(ci, Rect2(span_x0, lane_y - half_w * 0.52, span_x1 - span_x0, half_w * 1.04), Color(1.0, 0.94, 0.68, 0.34 * fade), 6.0)
+					Shapes.rrect(ci, Rect2(span_x0, lane_y - half_w * 0.52, span_x1 - span_x0, half_w * 1.04), Color(1.0, 0.94, 0.68, add_beam_alpha * fade), 6.0)
 				var left_fade := fade * clampf((left_x - left_end) / fade_zone, 0.0, 1.0)
 				var right_fade := fade * clampf((right_end - right_x) / fade_zone, 0.0, 1.0)
 				var lpos := Vector2(left_x, lane_y)
@@ -3218,7 +3465,7 @@ func _draw_fx_additive(ci: CanvasItem) -> void:
 				var span_y0 := top_y + tail_inset
 				var span_y1 := bot_y - tail_inset
 				if span_y1 - span_y0 > 4.0:
-					Shapes.rrect(ci, Rect2(lane_x - half_w * 0.52, span_y0, half_w * 1.04, span_y1 - span_y0), Color(1.0, 0.94, 0.68, 0.34 * fade), 6.0)
+					Shapes.rrect(ci, Rect2(lane_x - half_w * 0.52, span_y0, half_w * 1.04, span_y1 - span_y0), Color(1.0, 0.94, 0.68, add_beam_alpha * fade), 6.0)
 				var top_fade := fade * clampf((top_y - top_end) / fade_zone, 0.0, 1.0)
 				var bot_fade := fade * clampf((bot_end - bot_y) / fade_zone, 0.0, 1.0)
 				var tpos := Vector2(lane_x, top_y)
@@ -3243,7 +3490,8 @@ func _draw_fx_additive(ci: CanvasItem) -> void:
 			continue
 		var t := clampf(float(bu.age) / maxf(float(bu.duration), 0.01), 0.0, 1.0)
 		var fade := (1.0 - t) * (1.0 - t * 0.35)
-		Shapes.glow(ci, bu.pos, float(bu.r) * 1.15, Color(1.0, 0.92, 0.65, 0.35 * fade))
+		var add_a := 0.16 if bool(bu.get("glow_only", false)) else 0.35
+		Shapes.glow(ci, bu.pos, float(bu.r) * 1.15, Color(1.0, 0.92, 0.65, add_a * fade))
 
 	# Near-win goal beacon shimmer when <= 5 moves remain.
 	if not sim.won and not sim.lost and sim.moves_left > 0 and sim.moves_left <= 5 and not is_victory_active():
@@ -3612,6 +3860,7 @@ func _step_victory(delta: float) -> bool:
 				_display_state.special[cp.y][cp.x] = sp_kind
 			_booster_births[cp] = 0.0
 			_bursts.append({pos = cm.end, age = 0.0, duration = 0.25, col = Look.HEARTH, r = ts * 0.65, rot = 0.2})
+			_spawn_flipbook("vfx_match_pop", cm.end, 1.55, 0.30, Color("ffeaa0"), 0.0, 0.0, false, cp)
 			st.spawned.append({pos = cp, special = sp_kind})
 	st.comets = alive_c
 
@@ -3660,11 +3909,13 @@ func _step_victory(delta: float) -> bool:
 					_shake_t = 0.12
 					_shake_amp = 3.5
 					_blasts.append({pos = dp, age = 0.0, duration = 0.28, col = Look.HEARTH, ring_scale = 2.2})
-					_bursts.append({pos = dc, age = 0.0, duration = 0.28, col = Look.BERRY, r = ts * 1.1, rot = 0.3})
+					_bursts.append({pos = dc, age = 0.0, duration = 0.28, col = Look.BERRY, r = ts * 1.1, rot = 0.3, glow_only = true})
+					_spawn_flipbook("vfx_explosion", dc, 2.6, 0.42, Color.WHITE, 0.0, 0.0, false, dp, 1)
 				else:
 					Sfx.play("line", 1.1, -3.0)
 					_beams.append({origin = dc, origin_cell = dp, dir = dsp, wide = false, age = 0.0, duration = 0.26, spark_accum = 0.0})
 					_bursts.append({pos = dc, age = 0.0, duration = 0.24, col = Look.HEARTH, r = ts * 0.72, rot = 0.15})
+					_spawn_flipbook("vfx_match_pop", dc, 1.55, 0.34, Color("ffeaa0"), 0.0, 0.0, false, dp)
 				_spawn_shatter_for_cell(dc, ts, "honeycomb", "honeycomb")
 			elif didx >= sp_list.size() and float(st.t) >= 0.32:
 				var rw: Dictionary = st.reward

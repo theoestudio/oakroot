@@ -1686,6 +1686,60 @@ func _burrow_perks_supplies_and_vfx() -> void:
 		and m3v_src.contains("func _mote_stage_rect(") and m3v_src.contains("fposmod(") \
 		and m3v_src.contains("MOTE_COUNT := 20"),
 		"Match3View seeds 20 deterministic woodland motes, wraps via fposmod, and draws inside safe margin stage")
+	var vfx_keys := ["vfx_explosion", "vfx_jam_splash", "vfx_rocket_plume", "vfx_match_pop", "vfx_woodland_break"]
+	var vfx_assets_ok := true
+	var vfx_no_olive_ok := true
+	var plume_nozzle_ok := true
+	for vk: String in vfx_keys:
+		var vp := "res://art/vfx/%s.png" % vk
+		var vimg := Image.load_from_file(ProjectSettings.globalize_path(vp))
+		if vimg == null or vimg.is_empty() or vimg.get_width() != 1280 or vimg.get_height() != 160 \
+				or vimg.get_width() != 8 * vimg.get_height() or vimg.get_format() != Image.FORMAT_RGBA8:
+			vfx_assets_ok = false
+		else:
+			var opaque_px := 0
+			var olive_px := 0
+			for vy in vimg.get_height():
+				for vx in vimg.get_width():
+					var px := vimg.get_pixel(vx, vy)
+					if px.a > 0.1:
+						opaque_px += 1
+						if px.g > px.r + 0.02 and px.g > px.b + 0.04:
+							olive_px += 1
+			if opaque_px == 0 or (float(olive_px) / float(opaque_px)) >= 0.05:
+				vfx_no_olive_ok = false
+			if vk == "vfx_rocket_plume":
+				for fi in 4:
+					var y_sum := 0.0
+					var y_cnt := 0
+					var x0 := fi * 160 + 140
+					for py in 160:
+						for px_x in range(x0, fi * 160 + 160):
+							if vimg.get_pixel(px_x, py).a > 0.12:
+								y_sum += float(py)
+								y_cnt += 1
+					if y_cnt == 0:
+						plume_nozzle_ok = false
+					else:
+						var mean_y := y_sum / float(y_cnt)
+						if mean_y < 76.0 or mean_y > 84.0:
+							plume_nozzle_ok = false
+		if not m3v_src.contains("\"%s\"" % vk):
+			vfx_assets_ok = false
+	check(vfx_assets_ok and vfx_no_olive_ok and plume_nozzle_ok,
+		"All 5 painted 8x1 flipbook VFX PNGs load as 1280x160 RGBA8 with <5%% olive spill and centered rocket nozzle (y~80)")
+	check(m3v_src.contains("var _flipbooks: Array[Dictionary]") \
+		and m3v_src.contains("func _spawn_flipbook(") \
+		and m3v_src.contains("start_frame := 0") \
+		and m3v_src.contains("func _draw_flipbook_frame(") \
+		and m3v_src.contains("draw_texture_rect_region(") \
+		and m3v_src.contains("var hit_dirt :=") \
+		and m3v_src.contains("avail_back / 0.95") \
+		and m3v_src.contains("if sheet_key == \"vfx_match_pop\":") \
+		and m3v_src.contains("lerp(Color.WHITE, 0.62)") \
+		and bind_body.contains("_flipbooks.clear()") \
+		and flush_body.contains("_flipbooks.clear()"),
+		"Match3View manages _flipbooks queue, start_frame, priority eviction, hit_dirt guard, 0.95 plume clamp, and bright pops")
 	var bv_src := FileAccess.get_file_as_string("res://scripts/view/burrow_view.gd")
 	check(bv_src.contains("_broom_arcs") and bv_src.contains("_flying_coins") and bv_src.contains("func animate_decor_drop("),
 		"BurrowView includes broom sweep arcs, flying coins, and furniture drop polish")
