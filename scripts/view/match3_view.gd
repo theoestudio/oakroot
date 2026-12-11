@@ -903,7 +903,8 @@ func _has_specials() -> bool:
 func _gui_input(event: InputEvent) -> void:
 	if is_victory_active():
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			_finish_victory_finale()
+			if str(_victory_state.get("phase", "")) != "settle":
+				_finish_victory_finale()
 			accept_event()
 		return
 	if not sim or sim.won or sim.lost or is_animating():
@@ -2483,7 +2484,7 @@ func _draw_fx(br: Rect2, ts: float, active_step := {}) -> void:
 			var clamp_x := clampf(pos.x, minf(92.0, Screen.view.x * 0.28), Screen.view.x - minf(92.0, Screen.view.x * 0.28))
 			Look.draw_callout_text(self, Vector2(clamp_x, pos.y), txt, co.color as Color, fsize, alpha, true, pop_scale)
 
-	if is_victory_active():
+	if is_victory_active() and str(_victory_state.get("phase", "")) != "settle":
 		var skip_txt := "Victory Bonus! Tap anywhere to finish"
 		Look.draw_parchment_ribbon(self, Vector2(br.get_center().x, br.end.y - 21.0), skip_txt, 14, 0.98, false, br.size.x - 16.0, 1.0)
 
@@ -3807,6 +3808,16 @@ func _spawn_flying_token(start_pt: Vector2, gkey: String, tex_id: String, delay 
 	})
 
 
+const VICTORY_SETTLE_DUR := 0.38
+const VICTORY_SETTLE_MAX := 0.58
+const VICTORY_BANNER_DUR := 0.72
+const VICTORY_COMET_INTERVAL := 0.095
+const VICTORY_DETONATE_INTERVAL := 0.14
+const VICTORY_POST_BLAST_WAIT := 0.35
+const VICTORY_BONUS_HOLD_DUR := 1.05
+const VICTORY_NO_BONUS_HOLD_DUR := 0.55
+
+
 func play_victory_finale(moves_left: int, reward: Dictionary) -> void:
 	if instant_mode or not sim or not sim.board:
 		victory_finale_finished.emit(reward)
@@ -3814,7 +3825,6 @@ func play_victory_finale(moves_left: int, reward: Dictionary) -> void:
 	_armed_supply = ""
 	_hover_cell = Vector2i(-1, -1)
 	_display_state = sim.board._visual_snapshot()
-	var br := Look.board_rect
 	var cands: Array[Vector2i] = []
 	for r in sim.board.rows:
 		for c in sim.board.cols:
@@ -3833,8 +3843,9 @@ func play_victory_finale(moves_left: int, reward: Dictionary) -> void:
 		picked.append(cands[idx])
 	_victory_state = {
 		active = true,
-		phase = "banner",
+		phase = "settle",
 		t = 0.0,
+		hold_dur = VICTORY_NO_BONUS_HOLD_DUR,
 		moves_left = moves_left,
 		spawn_idx = 0,
 		detonate_idx = 0,
@@ -3843,9 +3854,6 @@ func play_victory_finale(moves_left: int, reward: Dictionary) -> void:
 		comets = [],
 		reward = reward,
 	}
-	Sfx.play("win")
-	_callouts.append({text = "Level Complete!", pos = br.get_center(), color = Color("ffe680"), style = "ribbon", age = 0.0, duration = 0.95})
-	_spawn_confetti(br.get_center(), 24)
 	queue_redraw()
 
 
@@ -3890,15 +3898,26 @@ func _step_victory(delta: float) -> bool:
 	st.comets = alive_c
 
 	match str(st.phase):
+		"settle":
+			if (float(st.t) >= VICTORY_SETTLE_DUR and _flying_tokens.is_empty()) or float(st.t) >= VICTORY_SETTLE_MAX:
+				st.t = 0.0
+				st.phase = "banner"
+				Sfx.play("win")
+				_callouts.append({text = "Level Complete!", pos = br.get_center(), color = Color("ffe680"), style = "ribbon", age = 0.0, duration = 0.95})
+				_spawn_confetti(br.get_center(), 24)
 		"banner":
-			if float(st.t) >= 0.55:
+			if float(st.t) >= VICTORY_BANNER_DUR:
 				st.t = 0.0
 				var targets: Array = st.targets
-				st.phase = "convert" if not targets.is_empty() else "done_wait"
+				if not targets.is_empty():
+					st.phase = "convert"
+				else:
+					st.hold_dur = VICTORY_NO_BONUS_HOLD_DUR
+					st.phase = "done_wait"
 		"convert":
 			var targets: Array = st.targets
 			var idx := int(st.spawn_idx)
-			if idx < targets.size() and float(st.t) >= 0.09:
+			if idx < targets.size() and float(st.t) >= VICTORY_COMET_INTERVAL:
 				st.t = 0.0
 				var tp: Vector2i = targets[idx]
 				st.spawn_idx = idx + 1
@@ -3911,7 +3930,7 @@ func _step_victory(delta: float) -> bool:
 				var start_pt := _moves_center if _moves_center != Vector2.ZERO else Vector2(br.position.x + 40.0, br.position.y - 24.0)
 				st.comets.append({start = start_pt, end = end_pt, pos = tp, special = sp_kind, age = 0.0, duration = 0.16})
 				Sfx.play("swap", minf(1.08 + float(idx) * 0.04, 1.65), -5.0)
-			elif idx >= targets.size() and (st.comets as Array).is_empty() and float(st.t) >= 0.18:
+			elif idx >= targets.size() and (st.comets as Array).is_empty() and float(st.t) >= 0.20:
 				st.t = 0.0
 				st.moves_left = 0
 				victory_moves_changed.emit(0)
@@ -3919,7 +3938,7 @@ func _step_victory(delta: float) -> bool:
 		"detonate":
 			var sp_list: Array = st.spawned
 			var didx := int(st.detonate_idx)
-			if didx < sp_list.size() and float(st.t) >= 0.14:
+			if didx < sp_list.size() and float(st.t) >= VICTORY_DETONATE_INTERVAL:
 				st.t = 0.0
 				var entry: Dictionary = sp_list[didx]
 				var dp: Vector2i = entry.pos
@@ -3942,17 +3961,28 @@ func _step_victory(delta: float) -> bool:
 					_bursts.append({pos = dc, age = 0.0, duration = 0.24, col = Look.HEARTH, r = ts * 0.72, rot = 0.15})
 					_spawn_flipbook("vfx_match_pop", dc, 1.55, 0.20, Color("ffeaa0"), 0.0, 0.0, false, dp)
 				_spawn_shatter_for_cell(dc, ts, "honeycomb", "honeycomb")
-			elif didx >= sp_list.size() and float(st.t) >= 0.32:
+				var rw_det: Dictionary = st.get("reward", {})
+				var total_bonus := int(rw_det.get("move_bonus", 0))
+				var sp_count := maxi(1, sp_list.size())
+				var blast_coins := total_bonus / sp_count
+				if didx == sp_list.size() - 1:
+					blast_coins += total_bonus % sp_count
+				if blast_coins > 0:
+					_callouts.append({text = "+%dc" % blast_coins, pos = dc + Vector2(0.0, -ts * 0.22), color = Color("ffe680"), style = "float", age = 0.0, duration = 0.62})
+			elif didx >= sp_list.size() and float(st.t) >= VICTORY_POST_BLAST_WAIT:
 				var rw: Dictionary = st.reward
 				var bonus := int(rw.get("move_bonus", 0))
 				if bonus > 0:
 					Sfx.play("coin")
-					_callouts.append({text = "+%dc Bonus!" % bonus, pos = br.get_center(), color = Color("ffe680"), style = "ribbon", age = 0.0, duration = 0.85})
-					_spawn_confetti(br.get_center(), 20)
+					_callouts.append({text = "+%dc Bonus!" % bonus, pos = br.get_center(), color = Color("ffe680"), style = "ribbon", age = 0.0, duration = 1.05})
+					_spawn_confetti(br.get_center(), 24)
+					st.hold_dur = VICTORY_BONUS_HOLD_DUR
+				else:
+					st.hold_dur = VICTORY_NO_BONUS_HOLD_DUR
 				st.t = 0.0
 				st.phase = "done_wait"
 		"done_wait":
-			if float(st.t) >= 0.30:
+			if float(st.t) >= float(st.get("hold_dur", VICTORY_BONUS_HOLD_DUR)):
 				_finish_victory_finale()
 	return true
 

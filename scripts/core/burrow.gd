@@ -30,6 +30,20 @@ static func now_unix() -> float:
 	return Time.get_unix_time_from_system()
 
 
+static func critter_for_room(room_id: String) -> String:
+	match room_id:
+		"oak_kitchen":
+			return "hedgehog"
+		"trunk_library":
+			return "badger"
+		"cellar_pantry":
+			return "dormouse"
+		"winter_parlor":
+			return "little_owl"
+		_:
+			return "hedgehog"
+
+
 static func create(burrow_data: Dictionary) -> Burrow:
 	var b := Burrow.new()
 	b._load_catalog(burrow_data)

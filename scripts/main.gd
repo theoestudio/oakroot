@@ -166,7 +166,6 @@ func _mount_screens() -> void:
 	match3_view.victory_finale_finished.connect(func(reward: Dictionary) -> void:
 		if mode != "match3":
 			return
-		Sfx.play("win")
 		if match3_hud:
 			match3_hud.show_win(reward, burrow)
 	)

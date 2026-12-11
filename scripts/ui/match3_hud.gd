@@ -49,12 +49,53 @@ var _goal_chips: Dictionary = {}  # goal_key -> Control
 var _goal_badges: Dictionary = {}  # goal_key -> _GoalCheckBadge
 
 var _modal_bg: ColorRect
+var _modal_stage: Control
 var _modal_panel: PanelContainer
+var _modal_panel_style: StyleBox
+var _modal_vbox: VBoxContainer
+var _win_crest: _WinCrest
+var _win_level_pill: PanelContainer
+var _win_level_lbl: Label
 var _modal_title: Label
+var _win_content: VBoxContainer
+var _win_parchment: PanelContainer
+var _win_hero_row: HBoxContainer
+var _win_coin_icon: TextureRect
+var _win_earned_lbl: Label
+var _win_breakdown: HBoxContainer
+var _win_base_pill: PanelContainer
+var _win_base_lbl: Label
+var _win_bonus_pill: PanelContainer
+var _win_bonus_lbl: Label
+var _win_strip: PanelContainer
+var _win_strip_row: HBoxContainer
+var _win_purse_icon: TextureRect
+var _win_purse_lbl: Label
+var _win_purse_tag: Label
+var _win_hooks: HBoxContainer
+var _win_decor_pill: PanelContainer
+var _win_decor_icon: TextureRect
+var _win_decor_lbl: Label
+var _win_tidy_pill: PanelContainer
+var _win_tidy_lbl: Label
+var _win_burrow_pip: _ReadyPip
 var _modal_body: Label
+var _modal_btns: HBoxContainer
 var _modal_primary: Button
 var _modal_secondary: Button
 var _modal_mode := "win"  # "win" | "loss" | "restart"
+
+const MODAL_BG_COLOR := Color(0.08, 0.04, 0.02, 0.84)
+const MODAL_FADE_DUR := 0.24
+const MODAL_POP_DUR := 0.30
+const WIN_ROLL_DELAY := 0.10
+const WIN_ROLL_DUR := 0.55
+
+var _modal_anim_t := -1.0
+var _modal_win_earned := 0
+var _modal_win_purse_start := 0
+var _modal_win_purse_end := 0
+var _modal_roll_sfx_played := false
 
 var _goal_icons: Dictionary = {}
 
@@ -111,6 +152,73 @@ class _HudFxOverlay extends Control:
 	func _draw() -> void:
 		if draw_fn.is_valid():
 			draw_fn.call(self)
+
+
+class _WinCrest extends Control:
+	var portrait_tex: Texture2D
+	var star_tex: Texture2D
+	var medallion_px := 78.0
+	var star_px := 26.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var cx := size.x * 0.5
+		var cy := size.y * 0.5
+		var center := Vector2(cx, cy)
+		var r := medallion_px * 0.5
+
+		# Smooth multi-stop warm hearth halo behind medallion.
+		for step_i in range(6):
+			var u := float(step_i) / 5.0
+			var halo_r := lerpf(r * 2.15, r * 1.12, u)
+			Shapes.disc(self, center, halo_r, Color(0.96, 0.76, 0.38, lerpf(0.035, 0.065, u)))
+
+		# Flanking tilted golden stars.
+		if star_tex != null:
+			var hs := star_px * 0.5
+			var off_x := r + star_px * 0.42
+			var star_y := cy + r * 0.16
+			draw_set_transform(Vector2(cx - off_x, star_y), deg_to_rad(-16.0), Vector2.ONE)
+			draw_texture_rect(star_tex, Rect2(-hs, -hs, star_px, star_px), false, Color.WHITE)
+			draw_set_transform(Vector2(cx + off_x, star_y), deg_to_rad(16.0), Vector2.ONE)
+			draw_texture_rect(star_tex, Rect2(-hs, -hs, star_px, star_px), false, Color.WHITE)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+		# Medallion drop shadow, dark bark ring, gold rim, warm cream face.
+		Shapes.disc(self, center + Vector2(0.0, 4.0), r + 3.0, Color(0.04, 0.02, 0.01, 0.52))
+		Shapes.disc(self, center, r + 2.5, Color("3b2316"))
+		Shapes.disc(self, center, r, Look.HEARTH)
+		Shapes.disc(self, center, r - 3.2, Color("dfbe88"))
+		Shapes.disc(self, center + Vector2(0.0, -r * 0.07), r - 5.2, Color("f6e7c8"))
+
+		if portrait_tex != null:
+			var psz := portrait_tex.get_size()
+			var max_w := medallion_px * 0.80
+			var sc := max_w / maxf(1.0, maxf(psz.x, psz.y))
+			var dw := psz.x * sc
+			var dh := psz.y * sc
+			draw_texture_rect(
+				portrait_tex,
+				Rect2(center.x - dw * 0.5, center.y - dh * 0.5 + 2.0, dw, dh),
+				false,
+				Color.WHITE
+			)
+
+
+class _ReadyPip extends Control:
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(14.0, 14.0)
+		size = custom_minimum_size
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.5 - 1.0
+		Shapes.disc(self, c + Vector2(0.0, 1.0), r + 0.8, Color(0.04, 0.02, 0.01, 0.50))
+		Shapes.disc(self, c, r + 0.5, Color("f5e9ce"))
+		Shapes.disc(self, c, maxf(2.0, r - 1.6), Color("7bb15b"))
 
 
 func _ready() -> void:
@@ -186,6 +294,8 @@ func _process(delta: float) -> void:
 
 	if fx_dirty and _fx_overlay:
 		_fx_overlay.queue_redraw()
+
+	_step_modal_anim(delta)
 
 
 func _input(event: InputEvent) -> void:
@@ -452,50 +562,232 @@ func _build_ui() -> void:
 	_modal_bg.gui_input.connect(func(ev: InputEvent) -> void:
 		if _modal_mode == "restart" and ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			var mb: InputEventMouseButton = ev
-			if _modal_panel and not _modal_panel.get_rect().has_point(mb.position):
+			if _modal_panel and not _modal_panel.get_global_rect().has_point(mb.global_position):
 				_dismiss_restart_modal()
 				accept_event()
 	)
 	add_child(_modal_bg)
 
+	_modal_stage = Control.new()
+	_modal_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_modal_bg.add_child(_modal_stage)
+
 	_modal_panel = PanelContainer.new()
 	_modal_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_modal_panel.add_theme_stylebox_override("panel", Look.make_wood_plaque(Look.BARK, Look.HEARTH, 16, 3))
-	_modal_bg.add_child(_modal_panel)
+	_modal_panel_style = Look.make_wood_plaque(Look.BARK, Look.HEARTH, 16, 3)
+	_modal_panel.add_theme_stylebox_override("panel", _modal_panel_style)
+	_modal_stage.add_child(_modal_panel)
 
-	var mvbox := VBoxContainer.new()
-	mvbox.add_theme_constant_override("separation", 12)
-	_modal_panel.add_child(mvbox)
+	_modal_vbox = VBoxContainer.new()
+	_modal_vbox.add_theme_constant_override("separation", 11)
+	_modal_panel.add_child(_modal_vbox)
+
+	_win_level_pill = PanelContainer.new()
+	_win_level_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var lp_sb := StyleBoxFlat.new()
+	lp_sb.bg_color = Color(0.10, 0.05, 0.03, 0.65)
+	lp_sb.border_color = Color(Look.HEARTH, 0.42)
+	lp_sb.set_border_width_all(1)
+	lp_sb.set_corner_radius_all(99)
+	lp_sb.content_margin_left = 12
+	lp_sb.content_margin_right = 12
+	lp_sb.content_margin_top = 3
+	lp_sb.content_margin_bottom = 3
+	_win_level_pill.add_theme_stylebox_override("panel", lp_sb)
+	_win_level_pill.visible = false
+	_modal_vbox.add_child(_win_level_pill)
+
+	_win_level_lbl = Label.new()
+	_win_level_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_win_level_lbl.add_theme_font_override("font", Look.font_bold())
+	_win_level_lbl.add_theme_color_override("font_color", Color("e4c99a"))
+	_win_level_lbl.add_theme_font_size_override("font_size", Look.label_font_size(12))
+	_win_level_pill.add_child(_win_level_lbl)
 
 	_modal_title = Label.new()
 	_modal_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_modal_title.add_theme_font_override("font", Look.font_bold())
-	_modal_title.add_theme_color_override("font_color", Look.HEARTH)
-	_modal_title.add_theme_font_size_override("font_size", Look.label_font_size(24))
-	mvbox.add_child(_modal_title)
+	_modal_title.add_theme_color_override("font_color", Color("f6c467"))
+	_modal_title.add_theme_color_override("font_outline_color", Color("1f1109"))
+	_modal_title.add_theme_constant_override("outline_size", 4)
+	_modal_title.add_theme_font_size_override("font_size", Look.label_font_size(26))
+	_modal_vbox.add_child(_modal_title)
+
+	_win_content = VBoxContainer.new()
+	_win_content.add_theme_constant_override("separation", 10)
+	_win_content.visible = false
+	_modal_vbox.add_child(_win_content)
+
+	_win_parchment = PanelContainer.new()
+	_win_parchment.add_theme_stylebox_override("panel", Look.make_parchment_plaque(13))
+	_win_content.add_child(_win_parchment)
+
+	var pvbox := VBoxContainer.new()
+	pvbox.add_theme_constant_override("separation", 8)
+	_win_parchment.add_child(pvbox)
+
+	_win_hero_row = HBoxContainer.new()
+	_win_hero_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_win_hero_row.add_theme_constant_override("separation", 10)
+	pvbox.add_child(_win_hero_row)
+
+	_win_coin_icon = TextureRect.new()
+	_win_coin_icon.texture = Look.ui_icon("coin")
+	_win_coin_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_win_coin_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_win_coin_icon.custom_minimum_size = Vector2(42, 42)
+	_win_hero_row.add_child(_win_coin_icon)
+
+	_win_earned_lbl = Label.new()
+	_win_earned_lbl.add_theme_font_override("font", Look.font_bold())
+	_win_earned_lbl.add_theme_color_override("font_color", Color("2f1b0f"))
+	_win_earned_lbl.add_theme_font_size_override("font_size", Look.label_font_size(34))
+	_win_hero_row.add_child(_win_earned_lbl)
+
+	_win_breakdown = HBoxContainer.new()
+	_win_breakdown.alignment = BoxContainer.ALIGNMENT_CENTER
+	_win_breakdown.add_theme_constant_override("separation", 8)
+	pvbox.add_child(_win_breakdown)
+
+	_win_base_pill = PanelContainer.new()
+	_win_base_pill.add_theme_stylebox_override("panel", _make_chip_style(Color(0.29, 0.18, 0.10, 0.12), Color(0.45, 0.29, 0.15, 0.28)))
+	_win_breakdown.add_child(_win_base_pill)
+
+	_win_base_lbl = Label.new()
+	_win_base_lbl.add_theme_font_override("font", Look.font_bold())
+	_win_base_lbl.add_theme_color_override("font_color", Color("3e2614"))
+	_win_base_lbl.add_theme_font_size_override("font_size", Look.label_font_size(12))
+	_win_base_pill.add_child(_win_base_lbl)
+
+	_win_bonus_pill = PanelContainer.new()
+	_win_bonus_pill.add_theme_stylebox_override("panel", _make_chip_style(Color(0.77, 0.48, 0.17, 0.20), Color(0.71, 0.42, 0.13, 0.45)))
+	_win_breakdown.add_child(_win_bonus_pill)
+
+	_win_bonus_lbl = Label.new()
+	_win_bonus_lbl.add_theme_font_override("font", Look.font_bold())
+	_win_bonus_lbl.add_theme_color_override("font_color", Color("66370d"))
+	_win_bonus_lbl.add_theme_font_size_override("font_size", Look.label_font_size(12))
+	_win_bonus_pill.add_child(_win_bonus_lbl)
+
+	_win_strip = PanelContainer.new()
+	var strip_sb := Look.make_inset_plaque(Color(0.10, 0.05, 0.03, 0.60), Color(0.79, 0.54, 0.23, 0.36), 11)
+	strip_sb.content_margin_left = 12
+	strip_sb.content_margin_right = 12
+	strip_sb.content_margin_top = 7
+	strip_sb.content_margin_bottom = 7
+	_win_strip.add_theme_stylebox_override("panel", strip_sb)
+	_win_content.add_child(_win_strip)
+
+	_win_strip_row = HBoxContainer.new()
+	_win_strip_row.add_theme_constant_override("separation", 6)
+	_win_strip_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_win_strip.add_child(_win_strip_row)
+
+	_win_purse_icon = TextureRect.new()
+	_win_purse_icon.texture = Look.ui_icon("coin")
+	_win_purse_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_win_purse_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_win_purse_icon.custom_minimum_size = Vector2(20, 20)
+	_win_strip_row.add_child(_win_purse_icon)
+
+	_win_purse_lbl = Label.new()
+	_win_purse_lbl.add_theme_font_override("font", Look.font_bold())
+	_win_purse_lbl.add_theme_color_override("font_color", Look.INK)
+	_win_purse_lbl.add_theme_font_size_override("font_size", Look.label_font_size(14))
+	_win_strip_row.add_child(_win_purse_lbl)
+
+	_win_purse_tag = Label.new()
+	_win_purse_tag.text = "Purse"
+	_win_purse_tag.add_theme_color_override("font_color", Color("bfa582"))
+	_win_purse_tag.add_theme_font_size_override("font_size", Look.label_font_size(12))
+	_win_strip_row.add_child(_win_purse_tag)
+
+	var strip_sp := Control.new()
+	strip_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_win_strip_row.add_child(strip_sp)
+
+	_win_hooks = HBoxContainer.new()
+	_win_hooks.add_theme_constant_override("separation", 6)
+	_win_hooks.alignment = BoxContainer.ALIGNMENT_END
+	_win_strip_row.add_child(_win_hooks)
+
+	_win_decor_pill = PanelContainer.new()
+	_win_decor_pill.add_theme_stylebox_override("panel", _make_chip_style(Color(0.44, 0.54, 0.36, 0.30), Color(0.60, 0.76, 0.48, 0.54)))
+	_win_hooks.add_child(_win_decor_pill)
+
+	var dh := HBoxContainer.new()
+	dh.add_theme_constant_override("separation", 5)
+	dh.alignment = BoxContainer.ALIGNMENT_CENTER
+	_win_decor_pill.add_child(dh)
+
+	_win_decor_icon = TextureRect.new()
+	_win_decor_icon.texture = Look.ui_icon("icon_shop")
+	_win_decor_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_win_decor_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_win_decor_icon.custom_minimum_size = Vector2(18, 18)
+	dh.add_child(_win_decor_icon)
+
+	_win_decor_lbl = Label.new()
+	_win_decor_lbl.add_theme_font_override("font", Look.font_bold())
+	_win_decor_lbl.add_theme_color_override("font_color", Color("dceec8"))
+	_win_decor_lbl.add_theme_font_size_override("font_size", Look.label_font_size(12))
+	dh.add_child(_win_decor_lbl)
+
+	_win_tidy_pill = PanelContainer.new()
+	_win_tidy_pill.add_theme_stylebox_override("panel", _make_chip_style(Color(0.90, 0.66, 0.30, 0.24), Color(0.94, 0.72, 0.36, 0.54)))
+	_win_hooks.add_child(_win_tidy_pill)
+
+	_win_tidy_lbl = Label.new()
+	_win_tidy_lbl.add_theme_font_override("font", Look.font_bold())
+	_win_tidy_lbl.add_theme_color_override("font_color", Color("fae0a8"))
+	_win_tidy_lbl.add_theme_font_size_override("font_size", Look.label_font_size(12))
+	_win_tidy_pill.add_child(_win_tidy_lbl)
 
 	_modal_body = Label.new()
 	_modal_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_modal_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_modal_body.add_theme_color_override("font_color", Look.INK)
 	_modal_body.add_theme_font_size_override("font_size", Look.label_font_size(16))
-	mvbox.add_child(_modal_body)
+	_modal_vbox.add_child(_modal_body)
 
-	var mbtns := HBoxContainer.new()
-	mbtns.alignment = BoxContainer.ALIGNMENT_CENTER
-	mbtns.add_theme_constant_override("separation", 12)
-	mvbox.add_child(mbtns)
+	_modal_btns = HBoxContainer.new()
+	_modal_btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	_modal_btns.add_theme_constant_override("separation", 10)
+	_modal_vbox.add_child(_modal_btns)
 
 	_modal_primary = Button.new()
+	_modal_primary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_modal_primary.size_flags_stretch_ratio = 1.15
 	Look.apply_button_style(_modal_primary, true)
 	_modal_primary.pressed.connect(_on_modal_primary)
-	mbtns.add_child(_modal_primary)
+	_modal_btns.add_child(_modal_primary)
 
 	_modal_secondary = Button.new()
+	_modal_secondary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_modal_secondary.size_flags_stretch_ratio = 1.0
+	_modal_secondary.clip_contents = false
 	Look.apply_button_style(_modal_secondary, false)
 	_modal_secondary.text = "Back to Burrow"
 	_modal_secondary.pressed.connect(_on_modal_secondary)
-	mbtns.add_child(_modal_secondary)
+	_modal_btns.add_child(_modal_secondary)
+
+	_win_burrow_pip = _ReadyPip.new()
+	_win_burrow_pip.z_index = 2
+	_win_burrow_pip.anchor_left = 1.0
+	_win_burrow_pip.anchor_right = 1.0
+	_win_burrow_pip.anchor_top = 0.0
+	_win_burrow_pip.anchor_bottom = 0.0
+	_win_burrow_pip.offset_left = -9.0
+	_win_burrow_pip.offset_right = 5.0
+	_win_burrow_pip.offset_top = -5.0
+	_win_burrow_pip.offset_bottom = 9.0
+	_win_burrow_pip.visible = false
+	_modal_secondary.add_child(_win_burrow_pip)
+
+	_win_crest = _WinCrest.new()
+	_win_crest.star_tex = Look.ui_icon("star_filled")
+	_win_crest.visible = false
+	_modal_stage.add_child(_win_crest)
 
 	_fx_overlay = _HudFxOverlay.new()
 	_fx_overlay.name = "FxOverlay"
@@ -510,7 +802,13 @@ func bind_sim(p_sim: LevelSim, p_burrow: Burrow = null) -> void:
 	if p_burrow != null:
 		burrow = p_burrow
 	_armed_supply = ""
-	_modal_bg.visible = false
+	_modal_anim_t = -1.0
+	if _modal_bg:
+		_modal_bg.visible = false
+		_modal_bg.color = MODAL_BG_COLOR
+	if _modal_stage:
+		_modal_stage.modulate = Color.WHITE
+		_modal_stage.scale = Vector2.ONE
 	_moves_left_live = p_sim.moves_left if p_sim else -1
 	_prev_moves_left = _moves_left_live
 	_low_moves_warned = false
@@ -1079,18 +1377,118 @@ func request_restart() -> void:
 	_on_restart_pressed()
 
 
+func _make_chip_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(99)
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	return sb
+
+
+func _start_modal_anim(is_win: bool, earned := 0, purse_start := 0, purse_end := 0) -> void:
+	_modal_win_earned = earned
+	_modal_win_purse_start = purse_start
+	_modal_win_purse_end = purse_end
+	_modal_roll_sfx_played = false
+	if DisplayServer.get_name() == "headless":
+		snap_modal_animation()
+		return
+	_modal_anim_t = 0.0
+	if _modal_bg:
+		_modal_bg.color = Color(MODAL_BG_COLOR.r, MODAL_BG_COLOR.g, MODAL_BG_COLOR.b, 0.0)
+	if _modal_stage:
+		_modal_stage.modulate = Color(1.0, 1.0, 1.0, 0.0)
+		_modal_stage.pivot_offset = _modal_stage.size * 0.5
+		_modal_stage.scale = Vector2(0.86, 0.86)
+	if is_win:
+		if _win_earned_lbl:
+			_win_earned_lbl.text = "+0"
+		if _win_purse_lbl:
+			_win_purse_lbl.text = "%d" % purse_start
+
+
+func snap_modal_animation() -> void:
+	_modal_anim_t = -1.0
+	if _modal_bg:
+		_modal_bg.color = MODAL_BG_COLOR
+	if _modal_stage:
+		_modal_stage.modulate = Color.WHITE
+		_modal_stage.scale = Vector2.ONE
+	if _modal_mode == "win":
+		if _win_earned_lbl:
+			_win_earned_lbl.text = "+%d" % _modal_win_earned
+		if _win_purse_lbl:
+			_win_purse_lbl.text = "%d" % _modal_win_purse_end
+
+
+func _step_modal_anim(delta: float) -> void:
+	if _modal_anim_t < 0.0 or not _modal_bg or not _modal_bg.visible:
+		return
+	_modal_anim_t += delta
+	var fade_u := clampf(_modal_anim_t / MODAL_FADE_DUR, 0.0, 1.0)
+	var fade_e := 1.0 - pow(1.0 - fade_u, 2.0)
+	_modal_bg.color = Color(MODAL_BG_COLOR.r, MODAL_BG_COLOR.g, MODAL_BG_COLOR.b, MODAL_BG_COLOR.a * fade_e)
+
+	var pop_u := clampf(_modal_anim_t / MODAL_POP_DUR, 0.0, 1.0)
+	var pop_s := 1.0
+	if pop_u < 0.72:
+		pop_s = lerpf(0.86, 1.03, smoothstep(0.0, 1.0, pop_u / 0.72))
+	else:
+		pop_s = lerpf(1.03, 1.0, smoothstep(0.0, 1.0, (pop_u - 0.72) / 0.28))
+	if _modal_stage:
+		_modal_stage.pivot_offset = _modal_stage.size * 0.5
+		_modal_stage.modulate = Color(1.0, 1.0, 1.0, fade_e)
+		_modal_stage.scale = Vector2(pop_s, pop_s)
+
+	var done_t := MODAL_POP_DUR
+	if _modal_mode == "win":
+		var roll_end := WIN_ROLL_DELAY + WIN_ROLL_DUR
+		done_t = maxf(done_t, roll_end)
+		if _modal_anim_t >= WIN_ROLL_DELAY:
+			if not _modal_roll_sfx_played and _modal_win_earned > 0:
+				_modal_roll_sfx_played = true
+				Sfx.play("coin", 1.08, -4.0)
+			var ru := clampf((_modal_anim_t - WIN_ROLL_DELAY) / WIN_ROLL_DUR, 0.0, 1.0)
+			var re := 1.0 - pow(1.0 - ru, 3.0)
+			if _win_earned_lbl:
+				_win_earned_lbl.text = "+%d" % roundi(float(_modal_win_earned) * re)
+			if _win_purse_lbl:
+				var pv := lerpf(float(_modal_win_purse_start), float(_modal_win_purse_end), re)
+				_win_purse_lbl.text = "%d" % roundi(pv)
+
+	if _modal_anim_t >= done_t:
+		snap_modal_animation()
+
+
 func _on_restart_pressed() -> void:
 	if sim and (sim.won or sim.lost):
 		return
 	if sim and sim.moves_left < sim.moves_total and not sim.won and not sim.lost:
 		_modal_mode = "restart"
+		if _win_crest:
+			_win_crest.visible = false
+		if _win_level_pill:
+			_win_level_pill.visible = false
+		if _win_content:
+			_win_content.visible = false
+		if _modal_body:
+			_modal_body.visible = true
+		if _win_burrow_pip:
+			_win_burrow_pip.visible = false
 		_modal_title.text = "Restart Level %d?" % sim.level_num
 		_modal_body.text = "Reset this board back to the start? No lives lost."
 		_modal_primary.text = "Restart"
 		_modal_secondary.text = "Keep Playing"
+		_modal_secondary.icon = null
 		_modal_secondary.visible = true
 		_modal_bg.visible = true
 		relayout()
+		_start_modal_anim(false)
 		if _modal_primary and DisplayServer.get_name() != "headless":
 			_modal_primary.grab_focus.call_deferred()
 	else:
@@ -1105,40 +1503,81 @@ func show_win(reward: Dictionary, p_burrow: Burrow = null) -> void:
 	if _moves_plaque:
 		_moves_plaque.scale = Vector2.ONE
 	_modal_mode = "win"
-	_modal_title.text = "Level %d Cleared!" % (sim.level_num if sim else 1)
+
+	var lvl_num := sim.level_num if sim else 1
 	var earned := int(reward.get("coins_earned", 120))
 	var base := int(reward.get("base_coins", earned))
 	var bonus := int(reward.get("move_bonus", 0))
 	var mleft := int(reward.get("moves_left", 0))
-	var msg := ""
-	if bonus > 0:
-		msg = "Earned +%d coins (%d base + %d bonus for %d %s left)." % [
-			earned, base, bonus, mleft, "move" if mleft == 1 else "moves"
-		]
-	else:
-		msg = "Earned +%d coins (%d base)." % [earned, base]
-	var total_coins := p_burrow.coins if p_burrow else int(reward.get("coins", 0))
-	if total_coins > 0 or p_burrow:
-		var line := "Total coins: %d" % total_coins
-		if p_burrow:
-			var aff := 0
-			for item in p_burrow.room_items(p_burrow.active_room):
-				if p_burrow.can_buy(str(item.id)) == "":
-					aff += 1
-			if aff > 0:
-				line += " - %d decor ready in Burrow!" % aff
-		msg += "\n" + line
-	if str(reward.get("upkeep_room", "")) != "":
-		msg += "\n%s is ready to tidy up (+%d coins)!" % [
-			str(reward.get("upkeep_room_name", "Your burrow")),
-			int(reward.get("upkeep_coins", 35)),
-		]
-	_modal_body.text = msg
+	var upkeep_room := str(reward.get("upkeep_room", ""))
+	var upkeep_coins := int(reward.get("upkeep_coins", 35))
+	var total_coins := p_burrow.coins if p_burrow else int(reward.get("coins", earned))
+	var start_coins := maxi(0, total_coins - earned)
+
+	var room_id := p_burrow.active_room if p_burrow else "oak_kitchen"
+	if _win_crest:
+		var cid := Burrow.critter_for_room(room_id)
+		var cpath := "res://art/characters/%s/face_happy.png" % cid
+		_win_crest.portrait_tex = load(cpath) if ResourceLoader.exists(cpath) else Look.ui_icon("star_filled")
+		_win_crest.visible = true
+
+	if _win_level_lbl:
+		_win_level_lbl.text = "LEVEL %d" % lvl_num
+	if _win_level_pill:
+		_win_level_pill.visible = true
+
+	_modal_title.text = "Cleared!"
+	if _win_content:
+		_win_content.visible = true
+	if _modal_body:
+		_modal_body.visible = false
+
+	if _win_base_lbl:
+		_win_base_lbl.text = "Clear +%d" % base
+	if _win_bonus_pill and _win_bonus_lbl:
+		if bonus > 0:
+			_win_bonus_lbl.text = "%d %s +%d" % [mleft, "Move" if mleft == 1 else "Moves", bonus]
+			_win_bonus_pill.visible = true
+		else:
+			_win_bonus_pill.visible = false
+
+	var aff := 0
+	var first_decor_id := ""
+	if p_burrow:
+		for item in p_burrow.room_items(room_id):
+			if p_burrow.can_buy(str(item.id)) == "":
+				aff += 1
+				if first_decor_id == "":
+					first_decor_id = str(item.id)
+
+	if _win_decor_pill and _win_decor_lbl and _win_decor_icon:
+		if aff > 0:
+			var dpath := "res://art/decor/%s.png" % first_decor_id
+			_win_decor_icon.texture = load(dpath) if first_decor_id != "" and ResourceLoader.exists(dpath) else Look.ui_icon("icon_shop")
+			_win_decor_lbl.text = "%d Ready" % aff if upkeep_room != "" else "%d Decor Ready" % aff
+			_win_decor_pill.visible = true
+		else:
+			_win_decor_pill.visible = false
+
+	if _win_tidy_pill and _win_tidy_lbl:
+		if upkeep_room != "":
+			_win_tidy_lbl.text = "Tidy +%dc" % upkeep_coins
+			_win_tidy_pill.visible = true
+		else:
+			_win_tidy_pill.visible = false
+
+	if _win_strip:
+		_win_strip.visible = total_coins > 0 or p_burrow != null or aff > 0 or upkeep_room != ""
+	if _win_burrow_pip:
+		_win_burrow_pip.visible = aff > 0 or upkeep_room != ""
+
 	_modal_primary.text = "Next Level"
-	_modal_secondary.text = "Back to Burrow"
+	_modal_secondary.text = "Burrow"
+	_modal_secondary.icon = Look.ui_button_icon("icon_shop", 18)
 	_modal_secondary.visible = true
 	_modal_bg.visible = true
 	relayout()
+	_start_modal_anim(true, earned, start_coins, total_coins)
 	if _modal_primary and DisplayServer.get_name() != "headless":
 		_modal_primary.grab_focus.call_deferred()
 
@@ -1151,6 +1590,16 @@ func show_loss() -> void:
 	if _moves_plaque:
 		_moves_plaque.scale = Vector2.ONE
 	_modal_mode = "loss"
+	if _win_crest:
+		_win_crest.visible = false
+	if _win_level_pill:
+		_win_level_pill.visible = false
+	if _win_content:
+		_win_content.visible = false
+	if _modal_body:
+		_modal_body.visible = true
+	if _win_burrow_pip:
+		_win_burrow_pip.visible = false
 	_modal_title.text = "Out of Moves"
 	var rem_txt := sim.remaining_goals_summary() if sim else ""
 	if rem_txt != "":
@@ -1159,14 +1608,17 @@ func show_loss() -> void:
 		_modal_body.text = "No lives lost and no timers - jump right back in whenever you want."
 	_modal_primary.text = "Try Again"
 	_modal_secondary.text = "Back to Burrow"
+	_modal_secondary.icon = null
 	_modal_secondary.visible = true
 	_modal_bg.visible = true
 	relayout()
+	_start_modal_anim(false)
 	if _modal_primary and DisplayServer.get_name() != "headless":
 		_modal_primary.grab_focus.call_deferred()
 
 
 func _on_modal_primary() -> void:
+	_modal_anim_t = -1.0
 	_modal_bg.visible = false
 	match _modal_mode:
 		"win":
@@ -1178,6 +1630,7 @@ func _on_modal_primary() -> void:
 
 
 func _dismiss_restart_modal() -> void:
+	_modal_anim_t = -1.0
 	if _modal_bg:
 		_modal_bg.visible = false
 	_heartbeat_t = 0.0
@@ -1189,23 +1642,82 @@ func _on_modal_secondary() -> void:
 	if _modal_mode == "restart":
 		_dismiss_restart_modal()
 	else:
+		_modal_anim_t = -1.0
 		_modal_bg.visible = false
 		back_pressed.emit()
 
 
 func _layout_modal() -> void:
 	var sz := Screen.view
+	var compact := Look.is_short_landscape
+	var portrait := Look.is_portrait
+	var is_win := _modal_mode == "win"
 	if _modal_bg:
 		_modal_bg.position = Vector2.ZERO
 		_modal_bg.size = sz
-	if _modal_panel and _modal_body:
-		var mw := minf(464.0, sz.x - 32.0)
-		_modal_body.custom_minimum_size = Vector2(maxf(120.0, mw - 40.0), 0.0)
+
+	var med_px := 58.0 if compact else 78.0
+	var star_px := 20.0 if compact else 26.0
+	var overhang := med_px * 0.52 if is_win else 0.0
+	var pad_x := 16.0 if (compact or portrait) else 22.0
+	var pad_top := (36.0 if compact else 46.0) if is_win else 18.0
+	var pad_bot := 14.0 if compact else 20.0
+
+	if _modal_panel_style:
+		_modal_panel_style.content_margin_left = pad_x
+		_modal_panel_style.content_margin_right = pad_x
+		_modal_panel_style.content_margin_top = pad_top
+		_modal_panel_style.content_margin_bottom = pad_bot
+
+	if _modal_vbox:
+		_modal_vbox.add_theme_constant_override("separation", 8 if compact else 11)
+	if _win_content:
+		_win_content.add_theme_constant_override("separation", 8 if compact else 10)
+	if _win_level_lbl:
+		_win_level_lbl.add_theme_font_size_override("font_size", Look.label_font_size(11 if compact else 12))
+	if _modal_title:
+		var tsize := (22 if compact else 28) if is_win else (22 if portrait else 24)
+		_modal_title.add_theme_font_size_override("font_size", Look.label_font_size(tsize))
+	if _win_coin_icon:
+		var cpx := 32.0 if compact else 42.0
+		_win_coin_icon.custom_minimum_size = Vector2(cpx, cpx)
+	if _win_earned_lbl:
+		_win_earned_lbl.add_theme_font_size_override("font_size", Look.label_font_size(28 if compact else 34))
+	if _win_base_lbl:
+		_win_base_lbl.add_theme_font_size_override("font_size", Look.label_font_size(12))
+	if _win_bonus_lbl:
+		_win_bonus_lbl.add_theme_font_size_override("font_size", Look.label_font_size(12))
+	if _win_purse_lbl:
+		_win_purse_lbl.add_theme_font_size_override("font_size", Look.label_font_size(13 if compact else 14))
+	if _win_purse_tag:
+		_win_purse_tag.add_theme_font_size_override("font_size", Look.label_font_size(11 if compact else 12))
+	if _win_decor_lbl:
+		_win_decor_lbl.add_theme_font_size_override("font_size", Look.label_font_size(11 if (compact or portrait) else 12))
+	if _win_tidy_lbl:
+		_win_tidy_lbl.add_theme_font_size_override("font_size", Look.label_font_size(11 if (compact or portrait) else 12))
+
+	if _modal_stage and _modal_panel and _modal_body:
+		var mw := minf(392.0 if compact else 424.0, sz.x - 24.0) if is_win else minf(456.0, sz.x - 32.0)
+		_modal_body.custom_minimum_size = Vector2(maxf(120.0, mw - pad_x * 2.0), 0.0)
 		_modal_panel.custom_minimum_size = Vector2(mw, 0.0)
 		_modal_panel.reset_size()
-		var mh := maxf(180.0, _modal_panel.get_combined_minimum_size().y)
+		var mh := maxf(168.0 if compact else 190.0, _modal_panel.get_combined_minimum_size().y)
 		_modal_panel.size = Vector2(mw, mh)
-		_modal_panel.position = Vector2((sz.x - mw) * 0.5, (sz.y - mh) * 0.5)
+		_modal_panel.position = Vector2(0.0, overhang)
+
+		var stage_h := overhang + mh
+		_modal_stage.size = Vector2(mw, stage_h)
+		_modal_stage.position = Vector2((sz.x - mw) * 0.5, maxf(6.0, (sz.y - stage_h) * 0.5))
+		_modal_stage.pivot_offset = _modal_stage.size * 0.5
+
+		if _win_crest:
+			_win_crest.medallion_px = med_px
+			_win_crest.star_px = star_px
+			var crest_w := med_px * 2.25
+			var crest_h := med_px * 1.45
+			_win_crest.size = Vector2(crest_w, crest_h)
+			_win_crest.position = Vector2((mw - crest_w) * 0.5, overhang - crest_h * 0.5)
+			_win_crest.queue_redraw()
 
 
 func relayout() -> void:
@@ -1350,8 +1862,6 @@ func relayout() -> void:
 		_moves_lbl.add_theme_font_size_override("font_size", Look.label_font_size(16 if portrait or rail else 17))
 	if _bottom_lbl:
 		_bottom_lbl.add_theme_font_size_override("font_size", Look.label_font_size(13 if portrait or rail else 14))
-	if _modal_title:
-		_modal_title.add_theme_font_size_override("font_size", Look.label_font_size(22 if portrait else 24))
 	if _modal_body:
 		_modal_body.add_theme_font_size_override("font_size", Look.label_font_size(15 if portrait else 16))
 

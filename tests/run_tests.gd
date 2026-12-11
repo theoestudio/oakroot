@@ -1818,6 +1818,27 @@ func _burrow_perks_supplies_and_vfx() -> void:
 	check(table_slot_r > 20.0 and is_equal_approx(shelf_slot_r, 20.0),
 		"BurrowLight.decor_contour_radius removes 20px cap on round_like decor (round=%.1f, rect=%.1f)" % [table_slot_r, shelf_slot_r])
 
+	# Level Cleared modal & victory celebration pacing guards.
+	check(Burrow.critter_for_room("oak_kitchen") == "hedgehog" \
+		and Burrow.critter_for_room("trunk_library") == "badger" \
+		and Burrow.critter_for_room("cellar_pantry") == "dormouse" \
+		and Burrow.critter_for_room("winter_parlor") == "little_owl" \
+		and Burrow.critter_for_room("unknown") == "hedgehog",
+		"Burrow.critter_for_room maps all 4 rooms and defaults safely")
+	var vf_idx := main_src.find("victory_finale_finished.connect")
+	var vf_end := main_src.find("\t)", vf_idx) if vf_idx >= 0 else -1
+	var vf_block := main_src.substr(vf_idx, vf_end - vf_idx) if (vf_idx >= 0 and vf_end > vf_idx) else ""
+	check(m3v_src.contains("const VICTORY_SETTLE_DUR := 0.38") \
+		and m3v_src.contains("const VICTORY_BONUS_HOLD_DUR := 1.05") \
+		and m3v_src.contains("phase = \"settle\"") \
+		and m3v_src.contains("\"+%dc\" % blast_coins") \
+		and not vf_block.contains("Sfx.play(\"win\")"),
+		"Match3View paces settle -> banner -> blast ticks -> bonus hold without duplicate Main win SFX")
+	check(m3h_src.contains("class _WinCrest") and m3h_src.contains("class _ReadyPip") \
+		and m3h_src.contains("var _win_parchment") and m3h_src.contains("var _win_strip") \
+		and m3h_src.contains("func snap_modal_animation(") and m3h_src.contains("func _step_modal_anim("),
+		"Match3Hud implements storybook Level Cleared crest, parchment plaque, burrow strip, and entrance animation")
+
 	var dr_b := Burrow.create(gd.burrow)
 	dr_b.coins = 5000
 	dr_b.buy("kitchen_hearth")

@@ -74,6 +74,9 @@ func _run() -> void:
 	elif args.size() > 1 and args[1] == "flipbooks":
 		await _run_flipbooks_capture()
 		return
+	elif args.size() > 1 and args[1] == "win_modal":
+		await _run_win_modal_capture()
+		return
 
 	# Grant coins and furnish Oak Root Kitchen with starter pieces so the room looks lived-in.
 	main.burrow.coins = 500
@@ -2105,6 +2108,75 @@ func _run_flipbooks_capture() -> void:
 		await _shot("portrait_fb_rockets")
 		print("FLIPBOOKS_PORTRAIT_OK")
 
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
+	get_tree().quit()
+
+
+func _run_win_modal_capture() -> void:
+	main.burrow.coins = 229
+	main.start_level(1)
+	await _wait(0.25)
+	var mh: Match3Hud = main.match3_hud
+	var rw_std := {
+		ok = true,
+		coins_earned = 204,
+		base_coins = 120,
+		move_bonus = 84,
+		moves_left = 7,
+		coins = 229,
+		upkeep_room = "",
+		upkeep_room_name = "",
+		upkeep_coins = 0,
+	}
+	mh.show_win(rw_std, main.burrow)
+	mh.snap_modal_animation()
+	await _wait(0.08)
+	var view_rect := Rect2(Vector2.ZERO, Screen.view)
+	var stage_rect := mh._modal_stage.get_global_rect()
+	if not view_rect.encloses(stage_rect) or mh._win_earned_lbl.text != "+204" or not mh._win_crest.visible:
+		printerr("WIN_MODAL_FAIL standard bounds=", stage_rect, " view=", view_rect, " earned=", mh._win_earned_lbl.text)
+		get_tree().quit(1)
+		return
+	await _shot("win-standard")
+
+	main.burrow.coins = 600
+	for iid in ["kitchen_hearth", "kitchen_rug", "kitchen_shelf", "kitchen_table"]:
+		main.burrow.buy(iid)
+	main.burrow.active_room = "trunk_library"
+	main.burrow.coins = 480
+	main.start_level(2)
+	await _wait(0.25)
+	var rw_tidy := {
+		ok = true,
+		coins_earned = 204,
+		base_coins = 120,
+		move_bonus = 84,
+		moves_left = 7,
+		coins = 480,
+		upkeep_room = "trunk_library",
+		upkeep_room_name = "Hollow Trunk Library",
+		upkeep_coins = 35,
+	}
+	mh.show_win(rw_tidy, main.burrow)
+	mh.snap_modal_animation()
+	await _wait(0.08)
+	stage_rect = mh._modal_stage.get_global_rect()
+	if not view_rect.encloses(stage_rect) or not mh._win_tidy_pill.visible or not mh._win_burrow_pip.visible:
+		printerr("WIN_MODAL_FAIL tidy bounds=", stage_rect, " view=", view_rect)
+		get_tree().quit(1)
+		return
+	await _shot("win-tidy")
+
+	mh.show_loss()
+	mh.snap_modal_animation()
+	await _wait(0.08)
+	if mh._win_crest.visible or mh._win_content.visible or not mh._modal_body.visible:
+		printerr("WIN_MODAL_FAIL loss modal leaked win controls")
+		get_tree().quit(1)
+		return
+	await _shot("loss-modal")
+	print("WIN_MODAL_OK")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
 	get_tree().quit()
