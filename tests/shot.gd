@@ -1851,7 +1851,7 @@ func _run_flipbooks_capture() -> void:
 				or (mh_d._supply_panel and mh_d._supply_panel.is_visible_in_tree() and excl_d.intersects(mh_d._supply_panel.get_global_rect())):
 			_fail_flipbooks("restored desktop board/frame overlapped HUD or Tools panel (%s)" % excl_d)
 			return
-		_step_view(mv, 7)
+		_step_view(mv, 5)
 		await _shot("fb_01_bomb_explosion")
 		mv.bind_sim(main.level_sim)
 		if not mv._flipbooks.is_empty():
@@ -1934,7 +1934,7 @@ func _run_flipbooks_capture() -> void:
 				jam_fbs.size(), mv._shards.size()
 			])
 			return
-		_step_view(mv, 7)
+		_step_view(mv, 4)
 		await _shot("fb_02_jam_shatter")
 		mv.flush_pending()
 
@@ -1979,7 +1979,7 @@ func _run_flipbooks_capture() -> void:
 				wood_fbs.size(), mv._shards.size()
 			])
 			return
-		_step_view(mv, 7)
+		_step_view(mv, 4)
 		await _shot("fb_03_roots_dirt_break")
 		mv.flush_pending()
 
@@ -2021,7 +2021,7 @@ func _run_flipbooks_capture() -> void:
 		if pop_fbs.size() != 4:
 			_fail_flipbooks("4-match pop expected 4 vfx_match_pop flipbooks (got %d)" % pop_fbs.size())
 			return
-		_step_view(mv, 5)
+		_step_view(mv, 3)
 		await _shot("fb_04_match_pop")
 		mv.flush_pending()
 

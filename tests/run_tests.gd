@@ -1731,6 +1731,8 @@ func _burrow_perks_supplies_and_vfx() -> void:
 	check(m3v_src.contains("var _flipbooks: Array[Dictionary]") \
 		and m3v_src.contains("func _spawn_flipbook(") \
 		and m3v_src.contains("start_frame := 0") \
+		and m3v_src.contains("pow(fu, 0.82)") \
+		and m3v_src.contains("lerpf(0.90, 1.12") \
 		and m3v_src.contains("func _draw_flipbook_frame(") \
 		and m3v_src.contains("draw_texture_rect_region(") \
 		and m3v_src.contains("var hit_dirt :=") \
@@ -1739,7 +1741,7 @@ func _burrow_perks_supplies_and_vfx() -> void:
 		and m3v_src.contains("lerp(Color.WHITE, 0.62)") \
 		and bind_body.contains("_flipbooks.clear()") \
 		and flush_body.contains("_flipbooks.clear()"),
-		"Match3View manages _flipbooks queue, start_frame, priority eviction, hit_dirt guard, 0.95 plume clamp, and bright pops")
+		"Match3View manages _flipbooks queue, snapped pacing/crossfade, start_frame, priority eviction, hit_dirt guard, and 0.95 plume clamp")
 	var bv_src := FileAccess.get_file_as_string("res://scripts/view/burrow_view.gd")
 	check(bv_src.contains("_broom_arcs") and bv_src.contains("_flying_coins") and bv_src.contains("func animate_decor_drop("),
 		"BurrowView includes broom sweep arcs, flying coins, and furniture drop polish")
