@@ -3,10 +3,13 @@
  *
  *   GET  /*           the Godot web build (static assets, see scripts/stage.ts)
  *   GET  /index.wasm  the engine, stored pre-gzipped (over the 25 MiB asset limit raw)
+ *   GET  /music/*     streamed music, cut to the byte range asked for (src/ranged.ts)
  *
  * While UNLISTED is "true" (wrangler.jsonc vars), /robots.txt disallows everything and
  * page replies carry X-Robots-Tag: noindex, nofollow.
  */
+import { ranged } from './ranged.ts';
+
 export interface Env {
   ASSETS: Fetcher;
   UNLISTED?: string;
@@ -51,6 +54,7 @@ function noindex(res: Response): Response {
 export async function handle(request: Request, env: Env): Promise<Response> {
   const { pathname } = new URL(request.url);
   if (pathname === '/index.wasm') return await wasm(request, env);
+  if (pathname.startsWith('/music/')) return ranged(request, await env.ASSETS.fetch(request));
   if (unlisted(env)) {
     if (pathname === '/robots.txt') {
       return new Response('User-agent: *\nDisallow: /\n', {

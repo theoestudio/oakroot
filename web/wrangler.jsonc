@@ -11,11 +11,12 @@
 
   // The Godot export, staged by scripts/stage.ts. /index.wasm is not a file here,
   // so that request falls through to the Worker. Page and robots paths run the Worker first
-  // so X-Robots-Tag and Disallow apply while UNLISTED is "true".
+  // so X-Robots-Tag and Disallow apply while UNLISTED is "true"; /music/* runs it first so
+  // music is cut to byte ranges (Safari won't play an <audio> element without them).
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/", "/index.html", "/robots.txt"]
+    "run_worker_first": ["/", "/index.html", "/robots.txt", "/music/*"]
   },
 
   // "true" until launch: /robots.txt disallows all and pages carry X-Robots-Tag: noindex, nofollow.
