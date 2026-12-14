@@ -1,4 +1,37 @@
 {
-  "burrow": {"active": [], "peaceful": []},
-  "match": {"active": [], "peaceful": []}
+  "burrow": {
+    "active": [
+      "burrow-active-1-acorn-parlor-rag-a.85f78c5549.ogg",
+      "burrow-active-2-rue-montorgueil-musette-a.ace2b55884.ogg",
+      "burrow-active-3-brisk-burrow-swing-a.350c60a5f5.ogg",
+      "burrow-active-4-rue-montorgueil-musette-b.67912af916.ogg",
+      "burrow-active-5-montmartre-hot-club-swing-b.7ee8acd7f6.ogg"
+    ],
+    "peaceful": [
+      "burrow-peaceful-1-lantern-light-musette-b.d9e40d0ca7.ogg",
+      "burrow-peaceful-2-kettle-on-the-hearth-a.34c1cc77d5.ogg",
+      "burrow-peaceful-3-evening-window-serenade-a.012cc19ab0.ogg",
+      "burrow-peaceful-4-tea-by-the-gramophone-a.4e3d967d78.ogg",
+      "burrow-peaceful-5-quiet-mandolin-courtyard-a.4068332dc1.ogg",
+      "burrow-peaceful-6-serenade-in-nylon-and-flute-a.faebb55652.ogg"
+    ]
+  },
+  "match": {
+    "active": [
+      "match-active-1-valse-de-belleville-b.0aa8d87eda.ogg",
+      "match-active-2-chestnut-cafe-quartet-a.673a94e60f.ogg",
+      "match-active-3-montmartre-hot-club-swing-a.95ab1fdbc2.ogg",
+      "match-active-4-valse-de-belleville-a.f5afdd1e94.ogg",
+      "match-active-5-chestnut-cafe-quartet-b.c17f37848e.ogg",
+      "match-active-6-october-swing-trio-a.9d9f0308b9.ogg"
+    ],
+    "peaceful": [
+      "match-peaceful-1-nuages-slow-swing-b.e4fb3535d1.ogg",
+      "match-peaceful-2-soft-vibraphone-waltz-b.346bdfc2e4.ogg",
+      "match-peaceful-3-amber-leaves-trio-b.b4e59d6739.ogg",
+      "match-peaceful-4-quiet-parlor-standards-a.2fd5b48dcb.ogg",
+      "match-peaceful-5-evening-clarinet-ballad-a.04555867ed.ogg",
+      "match-peaceful-6-twilight-manouche-waltz-b.3320a10ced.ogg"
+    ]
+  }
 }
