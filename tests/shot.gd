@@ -16,6 +16,7 @@ func _ready() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
 
+	Sfx.enabled = false  # no music fetched from the site
 	main = load("res://scenes/main.tscn").instantiate()
 	main.save_path = SAVE
 	get_tree().root.add_child.call_deferred(main)
@@ -111,6 +112,9 @@ func _run() -> void:
 	main.open_more_games()
 	await _wait(0.35)
 	await _shot("04-more-games")
+	main._open_settings(false)
+	await _wait(0.35)
+	await _shot("06-settings")
 
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))

@@ -23,6 +23,7 @@ make play      # launch in a desktop window
 make test      # run headless tests, Shapes guard, and packed-audio guard
 make selfplay  # run the match-3 autopilot across levels
 make economy   # simulate burrow coin/star progression
+make music     # re-encode web/music and data/music.json from the Suno WAVs (MUSIC_SRC)
 make export    # export Web build to build/web/
 make serve     # serve build/web/ locally on http://localhost:8062
 ```
@@ -33,3 +34,22 @@ make serve     # serve build/web/ locally on http://localhost:8062
 - `scripts/view/` and `scripts/ui/` keep rendering separate from rules, sizing cleanly for portrait phones and widescreen desktops via `Screen` and `Look`.
 - All procedural shapes route through `Shapes` (`scripts/view/shapes.gd`) so the WebGL export never leaks GPU buffers over long sessions.
 - Backlogged step-by-step under Taskwarrior `project:oakroot`.
+
+## Audio
+
+One-shot effects are WAVs in `audio/` (each under 6 s, packed) and play on an `Effects` bus.
+
+Music is Suno tracks, never packed: `make music` encodes the WAVs in `~/Rime/oakroot/music`
+(`MUSIC_SRC`, sources listed in its `SOURCES.md`) with `tools/encode-music.py` to
+`web/music/<name>.<hash>.ogg` and lists them in `data/music.json`. A file's name places it:
+`<pool>-<mood>-<n>-<title>.wav`, pool `burrow` (the Burrow and the shop) or `match` (a level),
+mood `active` or `peaceful`. Each pool alternates its moods track by track, each mood in name
+order from a random start. `Sfx` (`scripts/sfx.gd`) fetches a track only when it is about to
+play (and the next one while it plays), streams it through an `<audio>` element on the web
+(`scripts/web_music.gd`, shared by the Twinspear web games), and fades the old pool out over
+3 s when the screen changes. The Worker serves `/music/*` with byte ranges and `immutable`
+caching.
+
+Settings has a fader and a Mute switch for the music (default 50%) and the sound effects
+(default 75%), saved in `user://settings.json`. `make test` fails on packed audio over 6 s and
+on a `data/music.json` that doesn't match `web/music`.

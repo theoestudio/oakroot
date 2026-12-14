@@ -486,6 +486,7 @@ func show_burrow() -> void:
 		match3_view.flush_pending()
 	_level_attempt_buffs.clear()
 	mode = "burrow"
+	Sfx.music_for("burrow")
 	_close_all_overlays()
 	_burrow_root.visible = true
 	_match3_root.visible = false
@@ -535,6 +536,7 @@ func _enter_match3(sim: LevelSim) -> void:
 	_level_outcome_committed = false
 	_pending_match3_reward = {}
 	mode = "match3"
+	Sfx.music_for("match")
 	_burrow_root.visible = false
 	_match3_root.visible = true
 	_close_all_overlays()

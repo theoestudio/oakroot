@@ -35,6 +35,7 @@ class _PolyColorsProbe extends Control:
 func _init() -> void:
 	_drawing()
 	_packed_audio()
+	_music()
 	_more_games()
 	_match_board()
 	_match_specials_and_blockers()
@@ -117,6 +118,32 @@ func _packed_audio() -> void:
 		check(secs >= 0.0, "can read the length of %s (WAV or Ogg Vorbis only)" % path)
 		if secs > PACKED_MAX_SECONDS:
 			check(path in PACKED_ONE_SHOTS, "%s is %.1f s and packed into the .pck (> %.1f s)" % [path, secs, PACKED_MAX_SECONDS])
+
+
+## data/music.json (written by tools/encode-music.py) lists each pool's moods, and every file
+## it names is in web/music under its pool and mood with a content hash, and nothing else is.
+func _music() -> void:
+	var index: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/music.json"))
+	check(index is Dictionary and index.keys() == ["burrow", "match"], "music.json has a burrow and a match pool")
+	if not index is Dictionary:
+		return
+	var dir := ProjectSettings.globalize_path("res://web/music")
+	var listed := {}
+	var named := RegEx.create_from_string("^(burrow|match)-(active|peaceful)-[a-z0-9-]+\\.[0-9a-f]{10}\\.ogg$")
+	for pool: String in index:
+		var moods: Variant = index[pool]
+		check(moods is Dictionary and moods.keys() == ["active", "peaceful"], "the %s pool has active and peaceful moods" % pool)
+		if not moods is Dictionary:
+			continue
+		for mood: String in moods:
+			for f: String in moods[mood]:
+				listed[f] = true
+				check(f.begins_with("%s-%s-" % [pool, mood]) and named.search(f) != null, "%s is named for %s/%s with its hash" % [f, pool, mood])
+				check(FileAccess.file_exists(dir.path_join(f)), "%s is in web/music" % f)
+	for f in DirAccess.get_files_at(dir):
+		if not f.begins_with("."):
+			check(listed.has(f), "web/music/%s is listed in data/music.json" % f)
+	check(Sfx.SOUND_VOLUME == 0.75 and Sfx.MUSIC_VOLUME == 0.5 and Sfx.MUSIC_FADE_OUT == 3.0, "audio defaults: effects 75%, music 50%, 3 s fade out")
 
 
 func _more_games() -> void:

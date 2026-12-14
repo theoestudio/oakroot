@@ -16,7 +16,9 @@ var _title_lbl: Label
 var _close_btn: Button
 var _menu_box: VBoxContainer
 var _layout_btn: Button
-var _sound_btn: Button
+var _music_row: Dictionary = {}
+var _sound_row: Dictionary = {}
+var _tick_at := 0
 var _guide_btn: Button
 var _restart_btn: Button
 
@@ -97,14 +99,22 @@ func _build_ui() -> void:
 	)
 	_menu_box.add_child(_layout_btn)
 
-	_sound_btn = Button.new()
-	Look.apply_button_style(_sound_btn, false)
-	_sound_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_sound_btn.pressed.connect(func() -> void:
-		Sfx.set_sound(not Sfx.sound_on)
-		refresh()
-	)
-	_menu_box.add_child(_sound_btn)
+	_music_row = _volume_row("Music",
+		func() -> bool: return Sfx.music_on,
+		func() -> float: return Sfx.music_volume,
+		Sfx.set_music,
+		Sfx.set_music_volume)
+	_music_row.box.visible = Sfx.has_music()
+	_sound_row = _volume_row("Sound Effects",
+		func() -> bool: return Sfx.sound_on,
+		func() -> float: return Sfx.sound_volume,
+		Sfx.set_sound,
+		func(v: float) -> void:
+			Sfx.set_sound_volume(v)
+			# A sound to hear the new level by, at most every 0.12 s while dragging.
+			if Time.get_ticks_msec() - _tick_at > 120:
+				_tick_at = Time.get_ticks_msec()
+				Sfx.play("swap"))
 
 	_guide_btn = Button.new()
 	_guide_btn.text = "Boosters & Board Guide"
@@ -201,6 +211,63 @@ func _build_ui() -> void:
 	_guide_box.add_child(_guide_back_btn)
 
 
+## A label and level over a fader (0 to 100 %) and a Mute switch. Moving the fader up from
+## silence turns the switch back on. Answers the row's controls for refresh().
+func _volume_row(title: String, is_on: Callable, level: Callable, set_on: Callable, set_level: Callable) -> Dictionary:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 2)
+	_menu_box.add_child(box)
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	var name_lbl := Label.new()
+	name_lbl.text = title
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_lbl.add_theme_font_override("font", Look.font_bold())
+	name_lbl.add_theme_color_override("font_color", Look.INK)
+	head.add_child(name_lbl)
+	var pct := Label.new()
+	pct.add_theme_color_override("font_color", Look.MUTED)
+	head.add_child(pct)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	box.add_child(row)
+	var slider := HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = 1.0
+	slider.step = 0.05
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	Look.apply_slider_style(slider)
+	slider.value = level.call()
+	row.add_child(slider)
+	var mute := Button.new()
+	mute.custom_minimum_size.x = 96.0
+	Look.apply_button_style(mute, false, true)
+	row.add_child(mute)
+	slider.value_changed.connect(func(v: float) -> void:
+		if v > 0.0 and not is_on.call():
+			set_on.call(true)
+		set_level.call(v)
+		refresh())
+	mute.pressed.connect(func() -> void:
+		set_on.call(not is_on.call())
+		refresh())
+	return {box = box, name = name_lbl, pct = pct, slider = slider, mute = mute, is_on = is_on, level = level}
+
+
+func _refresh_row(r: Dictionary) -> void:
+	if r.is_empty():
+		return
+	var on: bool = r.is_on.call()
+	var pct: Label = r.pct
+	var mute: Button = r.mute
+	var name_lbl: Label = r.name
+	pct.text = "%d%%" % roundi(float(r.level.call()) * 100.0) if on else "Muted"
+	mute.text = "Unmute" if not on else "Mute"
+	name_lbl.add_theme_font_size_override("font_size", Look.label_font_size(15))
+	pct.add_theme_font_size_override("font_size", Look.label_font_size(14))
+
+
 func open_panel(in_match3: bool, start_guide := false, allow_restart := true) -> void:
 	_in_match3 = in_match3
 	_allow_restart = allow_restart
@@ -241,8 +308,8 @@ func refresh() -> void:
 			_guide_box.visible = false
 	if _layout_btn:
 		_layout_btn.text = "Screen Layout: %s" % Screen.LABELS[Screen.pref]
-	if _sound_btn:
-		_sound_btn.text = "Sound Effects: On" if Sfx.sound_on else "Sound Effects: Off"
+	_refresh_row(_music_row)
+	_refresh_row(_sound_row)
 	if _restart_btn:
 		_restart_btn.visible = _in_match3 and _allow_restart
 

@@ -4,8 +4,9 @@
 GODOT ?= godot
 XVFB  := __GLX_VENDOR_LIBRARY_NAME=mesa xvfb-run -a -s "-screen 0 1920x1080x24"
 PORT  ?= 8062
+MUSIC_SRC ?= $(HOME)/Rime/oakroot/music
 
-.PHONY: help import test selfplay economy shots shots-phone shots-portrait review-crops audit-rooms cut-parts rigs rigs-shot play export serve dev deploy
+.PHONY: help import test music selfplay economy shots shots-phone shots-portrait review-crops audit-rooms cut-parts rigs rigs-shot play export serve dev deploy
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -15,6 +16,9 @@ import: ## Import assets and build the class cache (needed once after a fresh cl
 
 test: import ## Headless unit, static drawing and packed audio guards
 	$(GODOT) --headless --script tests/run_tests.gd
+
+music: ## Re-encode web/music and data/music.json from the Suno WAVs in MUSIC_SRC
+	lowprio python3 tools/encode-music.py $(MUSIC_SRC)
 
 selfplay: import ## Bot pass rates across levels (ARGS="12 [level ...]")
 	lowprio $(GODOT) --headless --script tests/selfplay.gd -- $(ARGS)

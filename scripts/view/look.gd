@@ -549,6 +549,47 @@ static func apply_button_style(btn: Button, primary := false, compact := false) 
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 
+## A settings fader: a dark wooden groove filled in hearth gold up to a cream knob, tall
+## enough to drag with a thumb.
+static func apply_slider_style(slider: HSlider) -> void:
+	var groove := StyleBoxFlat.new()
+	groove.bg_color = Color("1c1009")
+	groove.border_color = Color("694528")
+	groove.set_border_width_all(1)
+	groove.set_corner_radius_all(4)
+	groove.content_margin_top = 4
+	groove.content_margin_bottom = 4
+	var fill := groove.duplicate() as StyleBoxFlat
+	fill.bg_color = HEARTH
+	fill.border_color = Color(HEARTH, 0.0)
+	var lit := fill.duplicate() as StyleBoxFlat
+	lit.bg_color = BTN_PRIMARY_HOVER
+	slider.add_theme_stylebox_override("slider", groove)
+	slider.add_theme_stylebox_override("grabber_area", fill)
+	slider.add_theme_stylebox_override("grabber_area_highlight", lit)
+	slider.add_theme_icon_override("grabber", _knob(PLASTER))
+	slider.add_theme_icon_override("grabber_highlight", _knob(Color.WHITE))
+	slider.add_theme_icon_override("grabber_disabled", _knob(MUTED))
+	slider.custom_minimum_size.y = 44.0
+
+
+static func _knob(color: Color, d := 26) -> Texture2D:
+	var key := "knob_%s_%d" % [color.to_html(), d]
+	if _ui_icons.has(key):
+		return _ui_icons[key]
+	var img := Image.create(d, d, false, Image.FORMAT_RGBA8)
+	var c := Vector2(d, d) / 2.0
+	for y in d:
+		for x in d:
+			var r := Vector2(x + 0.5, y + 0.5).distance_to(c)
+			var edge := clampf(c.x - 0.5 - r, 0.0, 1.0)
+			var rim := clampf(c.x - 3.0 - r, 0.0, 1.0)
+			img.set_pixel(x, y, Color(color.lerp(OUTLINE, 1.0 - rim), edge))
+	var tex := ImageTexture.create_from_image(img)
+	_ui_icons[key] = tex
+	return tex
+
+
 static func apply_locked_button_style(btn: Button, compact := false) -> void:
 	var set_dict := _button_style_set("lock", compact)
 	for sb_name: String in ["normal", "hover", "pressed", "disabled", "focus"]:
