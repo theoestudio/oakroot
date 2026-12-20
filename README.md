@@ -39,7 +39,7 @@ make serve     # serve build/web/ locally on http://localhost:8062
 
 One-shot effects are WAVs in `audio/` (each under 6 s, packed) and play on an `Effects` bus.
 
-Music is Suno tracks, never packed: `make music` encodes the WAVs in `~/Rime/oakroot/music`
+Music is Suno tracks, never packed: `make music` encodes the WAVs in `~/Rime/games/oakroot/music`
 (`MUSIC_SRC`, sources listed in its `SOURCES.md`) with `tools/encode-music.py` to
 `web/music/<name>.<hash>.ogg` and lists them in `data/music.json`. A file's name places it:
 `<pool>-<mood>-<n>-<title>.wav`, pool `burrow` (the Burrow and the shop) or `match` (a level),

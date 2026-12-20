@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Encodes the music tracks for the site and lists them for the game.
 
-    python3 tools/encode-music.py ~/Rime/oakroot/music
+    python3 tools/encode-music.py ~/Rime/games/oakroot/music
 
 The sources are Suno WAVs kept outside the repo (see SOURCES.md next to them). A file's
 name puts it in a pool and a mood: `<pool>-<mood>-<n>-<title>.wav`, where the pool is

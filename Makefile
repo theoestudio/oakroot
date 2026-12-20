@@ -4,7 +4,7 @@
 GODOT ?= godot
 XVFB  := __GLX_VENDOR_LIBRARY_NAME=mesa xvfb-run -a -s "-screen 0 1920x1080x24"
 PORT  ?= 8062
-MUSIC_SRC ?= $(HOME)/Rime/oakroot/music
+MUSIC_SRC ?= $(HOME)/Rime/games/oakroot/music
 
 .PHONY: help import test music selfplay economy shots shots-phone shots-portrait review-crops audit-rooms cut-parts rigs rigs-shot play export serve dev deploy
 
