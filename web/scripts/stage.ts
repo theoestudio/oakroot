@@ -1,7 +1,8 @@
 /**
  * Copies the Godot export (../build/web, from `make export`) into public/ for Workers static
  * assets, swapping index.wasm for a gzipped index.wasm.gz, and adds long audio folders
- * (web/ambient/, web/music/) beside it when present.
+ * (web/ambient/, web/music/) beside it when present. Files in web/static/ (the share card
+ * og.png, favicon.svg) are copied to the site root.
  */
 import { cpSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -13,6 +14,7 @@ const src = new URL('../../build/web/', import.meta.url).pathname;
 const out = new URL('../public/', import.meta.url).pathname;
 const ambient = new URL('../ambient/', import.meta.url).pathname;
 const music = new URL('../music/', import.meta.url).pathname;
+const statics = new URL('../static/', import.meta.url).pathname;
 
 if (!existsSync(join(src, 'index.html')) || !existsSync(join(src, 'index.wasm'))) {
   throw new Error(`no web export at ${src}; run \`make export\` from the repo root first`);
@@ -42,6 +44,7 @@ for (const assetName of ['index.wasm.gz', 'index.pck']) {
 const skipHidden = (p: string) => p === ambient || p === music || !basename(p).startsWith('.');
 if (existsSync(ambient)) cpSync(ambient, join(out, 'ambient'), { recursive: true, filter: skipHidden });
 if (existsSync(music)) cpSync(music, join(out, 'music'), { recursive: true, filter: skipHidden });
+if (existsSync(statics)) cpSync(statics, out, { recursive: true, filter: (p) => p === statics || !basename(p).startsWith('.') });
 
 const forever = '  Cache-Control: public, max-age=31536000, immutable\n';
 writeFileSync(join(out, '_headers'), `/ambient/*\n${forever}/music/*\n${forever}`);
