@@ -533,6 +533,7 @@ func _enter_match3(sim: LevelSim) -> void:
 	if burrow_hud:
 		burrow_hud.clear_transient_fx()
 	level_sim = sim
+	Telemetry.level_started()
 	_level_outcome_committed = false
 	_pending_match3_reward = {}
 	mode = "match3"
@@ -565,9 +566,11 @@ func _on_level_move_committed(_res: Dictionary) -> void:
 		_pending_match3_reward = burrow.record_level_win(level_sim.level_num, level_sim.moves_left)
 		clear_level_progress()
 		save_all()
+		Telemetry.level_finished(level_sim, _level_attempt)
 	elif level_sim.lost:
 		_level_outcome_committed = true
 		clear_level_progress()
+		Telemetry.level_finished(level_sim, _level_attempt)
 	else:
 		save_level_progress()
 

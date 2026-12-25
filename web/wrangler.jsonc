@@ -23,5 +23,25 @@
   // Flipping it changes how the game is listed, so only on Nate's word.
   "vars": { "UNLISTED": "true" },
 
+  // Every /api/ POST: 60 requests a minute per client address (src/index.ts), 429 past it.
+  "ratelimits": [{ "name": "API_LIMIT", "namespace_id": "4547", "simple": { "limit": 60, "period": 60 } }],
+
+  // Read by the studio dashboard (twinspear-internal) as OAKROOT_DB.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "oakroot",
+      "database_id": "c0e9f432-85a4-4a83-9c0e-a2c2b7e0e691",
+      "migrations_dir": "migrations"
+    },
+    // The studio dashboard's database, only read: its owner_ips table says which requests
+    // are Nate's own (src/owner.ts), so every row here can be flagged `owner`.
+    {
+      "binding": "STUDIO_DB",
+      "database_name": "twinspear-internal",
+      "database_id": "7b3de03e-5243-4380-976c-e79fad4a00b2"
+    }
+  ],
+
   "observability": { "enabled": true, "head_sampling_rate": 1 }
 }

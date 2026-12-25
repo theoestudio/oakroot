@@ -110,7 +110,9 @@ func _build_ui() -> void:
 		0.0,
 		14.0
 	)
-	follow_btn.pressed.connect(func() -> void: OS.shell_open(str(MoreGames.FOLLOW.url)))
+	follow_btn.pressed.connect(func() -> void:
+		Telemetry.promo(str(MoreGames.FOLLOW.id), "menu")
+		OS.shell_open(str(MoreGames.FOLLOW.url)))
 	footer.add_child(follow_btn)
 
 
@@ -203,7 +205,9 @@ func _rebuild_rows() -> void:
 			10.0
 		)
 		var game_copy := g
-		cta.pressed.connect(func() -> void: OS.shell_open(MoreGames.link(game_copy, "menu")))
+		cta.pressed.connect(func() -> void:
+			Telemetry.promo(str(game_copy.id), "menu")
+			OS.shell_open(MoreGames.link(game_copy, "menu")))
 
 		if stacked:
 			var cvbox := VBoxContainer.new()
