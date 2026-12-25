@@ -57,6 +57,16 @@ func _run() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
 		get_tree().quit()
 		return
+	elif args.size() > 1 and args[1] == "levels":
+		# One board from each stretch of the campaign's ramp (tools/levels.py), plus an endless board.
+		for lvl in [5, 8, 11, 14, 17, 20, 23, 26, 29, 33]:
+			main.start_level(lvl)
+			await _wait(0.4)
+			await _shot("level-%02d" % lvl)
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE.get_basename() + "_level.json"))
+		get_tree().quit()
+		return
 	elif args.size() > 1 and args[1] == "supplies":
 		await _run_supplies_capture()
 		return
@@ -287,8 +297,8 @@ func _run_supplies_capture() -> void:
 			return
 		print("SUPPLIES_RUNTIME_OK")
 	else:
-		# Portrait 390x844 on shaped Level 5 (Notched Hollow).
-		var mv := await _prepare_supply_level(5)
+		# Portrait 390x844 on shaped Level 9 (Notched Hollow).
+		var mv := await _prepare_supply_level(9)
 		var hp_pre: Dictionary = main.level_sim.board._visual_snapshot()
 		var hp_prog: Dictionary = main.level_sim.progress.duplicate(true)
 		var hp_res: Dictionary = main.level_sim.use_hammer(Vector2i(6, 3))
@@ -304,7 +314,7 @@ func _run_supplies_capture() -> void:
 			return
 		await _shot("portrait_hammer_edge_impact")
 
-		mv = await _prepare_supply_level(5)
+		mv = await _prepare_supply_level(9)
 		var br0_pre: Dictionary = main.level_sim.board._visual_snapshot()
 		var br0_prog: Dictionary = main.level_sim.progress.duplicate(true)
 		var br0_res: Dictionary = main.level_sim.use_supply_bomb(Vector2i(3, 0))
@@ -312,7 +322,7 @@ func _run_supplies_capture() -> void:
 		_step_view(mv, 6)
 		await _shot("portrait_bomb_row0_launch")
 
-		mv = await _prepare_supply_level(5)
+		mv = await _prepare_supply_level(9)
 		var bp_pre: Dictionary = main.level_sim.board._visual_snapshot()
 		var bp_prog: Dictionary = main.level_sim.progress.duplicate(true)
 		var bp_res: Dictionary = main.level_sim.use_supply_bomb(Vector2i(1, 1))
@@ -554,7 +564,7 @@ func _run_rockets_capture() -> void:
 			_step_view(mv, 1)
 
 		# 5. Shaped-board edge row/col line_bomb clamps to playable lanes and preserves origin_cell across relayout.
-		mv = await _prepare_rockets_board(5)
+		mv = await _prepare_rockets_board(9)
 		var b_sh: MatchBoard = main.level_sim.board
 		b_sh.set_special(Vector2i(3, 0), MatchBoard.SPECIAL_LINE_V)
 		b_sh.set_special(Vector2i(3, 1), MatchBoard.SPECIAL_BOMB)
@@ -564,16 +574,16 @@ func _run_rockets_capture() -> void:
 			if mv._beams.size() == 2:
 				break
 		if mv._beams.size() != 2:
-			_fail_rockets("shaped Level 5 edge line_bomb did not spawn 2 cross beams")
+			_fail_rockets("shaped Level 9 edge line_bomb did not spawn 2 cross beams")
 			return
 		var sh_h_lanes: Array[Dictionary] = mv._beam_lanes(mv._beams[0], Look.board_rect, Look.tile_size)
 		if sh_h_lanes.size() != 3:
-			_fail_rockets("shaped Level 5 (3, 1) line_bomb should have 3 horizontal lanes (rows 0, 1, 2)")
+			_fail_rockets("shaped Level 9 (3, 1) line_bomb should have 3 horizontal lanes (rows 0, 1, 2)")
 			return
 		var row0_min := Look.board_rect.position.x + 2.0 * Look.tile_size - Look.tile_size * 0.25
 		var row0_max := Look.board_rect.position.x + 5.0 * Look.tile_size + Look.tile_size * 0.25
 		if float(sh_h_lanes[0].min_px) < row0_min or float(sh_h_lanes[0].max_px) > row0_max:
-			_fail_rockets("shaped Level 5 row 0 beam extended over corner holes (%.1f..%.1f)" % [float(sh_h_lanes[0].min_px), float(sh_h_lanes[0].max_px)])
+			_fail_rockets("shaped Level 9 row 0 beam extended over corner holes (%.1f..%.1f)" % [float(sh_h_lanes[0].min_px), float(sh_h_lanes[0].max_px)])
 			return
 		var test_br := Rect2(Look.board_rect.position + Vector2(32.0, 18.0), Look.board_rect.size * 0.8)
 		var orig_before: Vector2 = mv._beam_origin(mv._beams[0], Look.board_rect, Look.tile_size)
@@ -626,7 +636,7 @@ func _run_rockets_capture() -> void:
 		print("ROCKETS_RUNTIME_OK")
 	else:
 		# Portrait 390x844 captures.
-		var mv := await _prepare_rockets_board(5)
+		var mv := await _prepare_rockets_board(9)
 		var bp: MatchBoard = main.level_sim.board
 		bp.set_special(Vector2i(2, 3), MatchBoard.SPECIAL_LINE_H)
 		bp.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_BOMB)
@@ -2049,8 +2059,8 @@ func _run_flipbooks_capture() -> void:
 		await _shot("fb_05_rocket_plume")
 		print("FLIPBOOKS_RUNTIME_OK")
 	else:
-		# Portrait 390x844 on shaped Level 5.
-		var mv := await _prepare_rockets_board(5)
+		# Portrait 390x844 on shaped Level 9.
+		var mv := await _prepare_rockets_board(9)
 		if not _verify_flipbook_textures(mv):
 			return
 		var bp: MatchBoard = main.level_sim.board
@@ -2069,7 +2079,7 @@ func _run_flipbooks_capture() -> void:
 		_step_view(mv, 7)
 		await _shot("portrait_fb_bomb_jar")
 
-		mv = await _prepare_rockets_board(5)
+		mv = await _prepare_rockets_board(9)
 		var bpr: MatchBoard = main.level_sim.board
 		bpr.set_special(Vector2i(2, 3), MatchBoard.SPECIAL_LINE_H)
 		bpr.set_special(Vector2i(3, 3), MatchBoard.SPECIAL_LINE_V)

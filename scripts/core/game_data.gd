@@ -50,88 +50,55 @@ func get_level(level_num: int) -> Dictionary:
 	return generate_endless_level(maxi(level_num, 1))
 
 
+## Endless templates and hole shapes from data/endless.json (written by tools/levels.py).
+const ENDLESS_PATH := "res://data/endless.json"
+static var _endless: Dictionary = {}
+
+
+static func endless_data() -> Dictionary:
+	if _endless.is_empty():
+		var raw := FileAccess.get_file_as_string(ENDLESS_PATH)
+		var parsed: Variant = JSON.parse_string(raw) if raw != "" else null
+		_endless = parsed if parsed is Dictionary else {templates = [], shapes = {}, shape_cycle = []}
+	return _endless
+
+
+## Level `level_num` past the campaign: template (n - 31) mod the template count, hole shape
+## (n - 31) mod the shape cycle (the two cycles are coprime, so pairs keep changing), blockers
+## that land in a hole dropped, and a seed from n. The same on every device.
 static func generate_endless_level(level_num: int) -> Dictionary:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = level_num * 919 + 77
-	var mode := level_num % 4
-	var rows := 7
-	var cols := 7
-	var dirt: Array = []
-	var roots: Array = []
-	var jars: Array = []
-	var pinecones: Array = []
-	var goals: Array = []
-	var moves := 22
-
-	match mode:
-		0:
-			# Dirt clearing board: distinct inner cells (cols 1..5, rows 2..5) so edges do not stall.
-			var count := rng.randi_range(8, 10)
-			var seen_dirt := {}
-			var tries := 0
-			while dirt.size() < count and tries < 60:
-				tries += 1
-				var c := rng.randi_range(1, cols - 2)
-				var r := rng.randi_range(2, 5)
-				var key := Vector2i(c, r)
-				if seen_dirt.has(key):
-					continue
-				seen_dirt[key] = true
-				dirt.append([c, r, 1 if dirt.size() % 3 != 0 else 2])
-			goals.append({type = "clear_dirt"})
-			moves = 24
-		1:
-			# Jam jar + root breaking board.
-			var jcols := [1, 3, 5]
-			for c in jcols:
-				jars.append([c, 3])
-				jars.append([c, 4])
-			roots.append([2, 2])
-			roots.append([4, 2])
-			goals.append({type = "break_jars"})
-			moves = 20
-		2:
-			# Tile collection board with light roots.
-			var t0 := MatchBoard.TILES[rng.randi_range(0, MatchBoard.TILES.size() - 1)]
-			var t1 := MatchBoard.TILES[(MatchBoard.TILES.find(t0) + 2) % MatchBoard.TILES.size()]
-			roots.append([2, 3])
-			roots.append([4, 3])
-			goals.append({type = "collect_tile", tile = t0, target = 16})
-			goals.append({type = "collect_tile", tile = t1, target = 14})
-			moves = 20
-		_:
-			# Pinecone drop board.
-			pinecones = [[2, 1], [4, 1]]
-			dirt = [[2, 4, 1], [4, 4, 1]]
-			goals.append({type = "drop_pinecone"})
-			moves = 26
-
-	var holes := _endless_holes(level_num)
+	var ed := endless_data()
+	var templates: Array = ed.get("templates", [])
+	var cycle: Array = ed.get("shape_cycle", [])
+	var k := maxi(level_num - 31, 0)
+	var t: Dictionary = templates[k % templates.size()] if not templates.is_empty() \
+		else {name = "Burrow Board", moves = 22, goals = [{type = "collect_tile", tile = "acorn", target = 16}]}
+	var shape := str(cycle[k % cycle.size()]) if not cycle.is_empty() else "square"
+	var holes: Array = ed.get("shapes", {}).get(shape, []).duplicate(true)
 	var hole_set := {}
 	for h in holes:
 		hole_set[Vector2i(int(h[0]), int(h[1]))] = true
-	dirt = _filter_coords(dirt, hole_set)
-	roots = _filter_coords(roots, hole_set)
-	jars = _filter_coords(jars, hole_set)
-	pinecones = _filter_coords(pinecones, hole_set)
-	for g in goals:
-		if str(g.get("type", "")) == "drop_pinecone" and pinecones.is_empty():
-			for c in [3, 2, 4, 1, 5, 0, 6]:
-				for r in rows:
-					if not hole_set.has(Vector2i(c, r)):
-						pinecones.append([c, r])
-						break
-				if not pinecones.is_empty():
-					break
-
+	var dirt := _filter_coords(t.get("dirt", []), hole_set)
+	var roots := _filter_coords(t.get("roots", []), hole_set)
+	var jars := _filter_coords(t.get("jars", []), hole_set)
+	var pinecones := _filter_coords(t.get("pinecones", []), hole_set)
+	var goals: Array = []
+	for g: Variant in t.get("goals", []):
+		var gd: Dictionary = (g as Dictionary).duplicate()
+		var need: Variant = {clear_dirt = dirt, break_jars = jars, drop_pinecone = pinecones}.get(str(gd.get("type", "")), null)
+		if need != null and (need as Array).is_empty():
+			continue
+		goals.append(gd)
+	if goals.is_empty():
+		goals.append({type = "collect_tile", tile = "acorn", target = 16})
 	return {
 		id = level_num,
-		name = "Burrow Board %d" % level_num,
+		name = "%s %d" % [str(t.get("name", "Burrow Board")), level_num],
 		room = "oak_kitchen",
-		rows = rows,
-		cols = cols,
+		rows = 7,
+		cols = 7,
 		seed = level_num * 131 + 17,
-		moves = moves,
+		moves = int(t.get("moves", 22)),
 		holes = holes,
 		goals = goals,
 		dirt = dirt,
@@ -139,20 +106,6 @@ static func generate_endless_level(level_num: int) -> Dictionary:
 		jars = jars,
 		pinecones = pinecones,
 	}
-
-
-static func _endless_holes(level_num: int) -> Array:
-	var shape_idx := posmod(level_num - 11, 5)
-	match shape_idx:
-		1:
-			return [[0, 0], [6, 0], [0, 6], [6, 6]]
-		2:
-			return [[0, 2], [0, 3], [0, 4], [6, 2], [6, 3], [6, 4]]
-		3:
-			return [[0, 0], [1, 0], [5, 0], [6, 0], [0, 6], [6, 6]]
-		4:
-			return [[3, 3]]
-	return []
 
 
 static func _filter_coords(arr: Array, hole_set: Dictionary) -> Array:

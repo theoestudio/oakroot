@@ -1,0 +1,15 @@
+{
+  "id": 27,
+  "name": "Mantel Candles",
+  "room": "winter_parlor",
+  "rows": 7,
+  "cols": 7,
+  "seed": 2734,
+  "moves": 31,
+  "holes": [[0, 0], [6, 0], [0, 1], [6, 1], [2, 6], [3, 6], [4, 6]],
+  "goals": [{"type": "break_jars"}, {"type": "drop_pinecone"}, {"type": "collect_tile", "tile": "lavender", "target": 16}],
+  "dirt": [],
+  "roots": [[2, 5], [4, 5]],
+  "jars": [[1, 3], [2, 3], [4, 3], [5, 3], [3, 4]],
+  "pinecones": [[1, 2], [5, 2]]
+}

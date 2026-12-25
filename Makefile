@@ -6,28 +6,48 @@ XVFB  := __GLX_VENDOR_LIBRARY_NAME=mesa xvfb-run -a -s "-screen 0 1920x1080x24"
 PORT  ?= 8062
 MUSIC_SRC ?= $(HOME)/Rime/games/oakroot/music
 
-.PHONY: help import test music selfplay economy shots shots-phone shots-portrait review-crops audit-rooms cut-parts rigs rigs-shot play export serve dev deploy
+.PHONY: help import test test-run music selfplay selfplay-run economy economy-run shots shots-levels shots-phone shots-portrait review-crops audit-rooms levels cut-parts rigs rigs-shot cast cast-shot play export serve dev deploy
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
 
+# On a Switchyard place (YARD_PLACE set) docker/yard-entry.sh has already
+# imported under a lock on the shared cache, so this skips it there.
 import: ## Import assets and build the class cache (needed once after a fresh clone)
-	@$(GODOT) --headless --import >/dev/null 2>&1 || true
+	@if [ -z "$$YARD_PLACE" ]; then $(GODOT) --headless --import >/dev/null 2>&1 || true; fi
 
-test: import ## Headless unit, static drawing and packed audio guards
+# Heavy headless jobs go to a Switchyard place through lowprio (.yard.toml). On a
+# place lowprio is a no-op, so the inner make does the work there.
+test: ## Levels in step with tools/levels.py, then headless unit, static drawing and packed audio guards
+	python3 tools/levels.py --check
+	LOWPRIO_MEM=2G lowprio $(MAKE) --no-print-directory test-run
+
+test-run: import
 	$(GODOT) --headless --script tests/run_tests.gd
 
 music: ## Re-encode web/music and data/music.json from the Suno WAVs in MUSIC_SRC
 	lowprio python3 tools/encode-music.py $(MUSIC_SRC)
 
-selfplay: import ## Bot pass rates across levels (ARGS="12 [level ...]")
-	lowprio $(GODOT) --headless --script tests/selfplay.gd -- $(ARGS)
+levels: ## Rewrite data/levels/*.json and data/endless.json from tools/levels.py
+	python3 tools/levels.py
 
-economy: import ## Burrow star/coin economy checks
+selfplay: ## Bot pass rates across levels (ARGS="12 [level ...]")
+	LOWPRIO_MEM=2G lowprio $(MAKE) --no-print-directory selfplay-run ARGS="$(ARGS)"
+
+selfplay-run: import
+	$(GODOT) --headless --script tests/selfplay.gd -- $(ARGS)
+
+economy: ## Burrow star/coin economy checks
+	LOWPRIO_MEM=2G lowprio $(MAKE) --no-print-directory economy-run ARGS="$(ARGS)"
+
+economy-run: import
 	$(GODOT) --headless --script tests/economy.gd -- $(ARGS)
 
 shots: import ## Screenshots of Burrow and Match-3 at desktop size into /tmp/oakroot/shots
 	$(XVFB) $(GODOT) --rendering-driver opengl3 --resolution 1280x720 res://tests/shot.tscn -- /tmp/oakroot/shots
+
+shots-levels: import ## Boards from across the 30-level ramp and one endless board into /tmp/oakroot/shots-levels
+	$(XVFB) $(GODOT) --rendering-driver opengl3 --resolution 1280x720 res://tests/shot.tscn -- /tmp/oakroot/shots-levels levels
 
 shots-phone: import ## Same at phone landscape size into /tmp/oakroot/shots-phone
 	$(XVFB) $(GODOT) --rendering-driver opengl3 --resolution 844x390 res://tests/shot.tscn -- /tmp/oakroot/shots-phone
@@ -65,6 +85,15 @@ rigs-shot: import ## Capture rig keyframes and animated MP4/GIF into /tmp/oakroo
 	timeout 90 env $(XVFB) $(GODOT) --rendering-driver opengl3 --resolution 1280x720 res://tests/rig_test.tscn -- /tmp/oakroot/rigs
 	ffmpeg -y -framerate 24 -i /tmp/oakroot/rigs/frame-%03d.png -pix_fmt yuv420p -movflags +faststart /tmp/oakroot/rigs/rig_demo.mp4
 	ffmpeg -y -framerate 24 -i /tmp/oakroot/rigs/frame-%03d.png -vf "fps=16,scale=720:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse" /tmp/oakroot/rigs/rig_demo.gif
+
+cast: import ## Open the cast gallery (6 critters x 6 states) in a desktop window
+	$(GODOT) --path . res://tests/cast_test.tscn
+
+cast-shot: import ## Capture cast gallery sheets (3 times + flipped) and an animated GIF into /tmp/oakroot/cast
+	mkdir -p /tmp/oakroot/cast
+	rm -f /tmp/oakroot/cast/frame-*.png /tmp/oakroot/cast/cast-sheet-*.png
+	timeout 120 env $(XVFB) $(GODOT) --rendering-driver opengl3 --resolution 1600x1000 res://tests/cast_test.tscn -- /tmp/oakroot/cast
+	ffmpeg -y -loglevel error -framerate 24 -i /tmp/oakroot/cast/frame-%03d.png -vf "fps=12,scale=960:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse" /tmp/oakroot/cast/cast.gif
 
 play: import ## Play in a desktop window
 	$(GODOT) --path . res://scenes/main.tscn

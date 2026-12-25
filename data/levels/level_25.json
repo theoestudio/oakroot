@@ -1,0 +1,15 @@
+{
+  "id": 25,
+  "name": "Snowed-in Window",
+  "room": "winter_parlor",
+  "rows": 7,
+  "cols": 7,
+  "seed": 2532,
+  "moves": 25,
+  "holes": [[0, 0], [1, 0], [2, 0], [4, 0], [5, 0], [6, 0], [0, 1], [6, 1]],
+  "goals": [{"type": "collect_tile", "tile": "teacup", "target": 18}, {"type": "clear_dirt"}, {"type": "break_jars"}],
+  "dirt": [[1, 2, 1], [2, 2, 2], [3, 2, 1], [4, 2, 2], [5, 2, 1]],
+  "roots": [[2, 4], [4, 4]],
+  "jars": [[1, 5], [3, 5], [5, 5]],
+  "pinecones": []
+}

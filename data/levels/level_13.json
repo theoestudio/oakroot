@@ -1,0 +1,15 @@
+{
+  "id": 13,
+  "name": "Inkwell Jars",
+  "room": "trunk_library",
+  "rows": 7,
+  "cols": 7,
+  "seed": 1320,
+  "moves": 20,
+  "holes": [[0, 0], [6, 0], [2, 3], [4, 3]],
+  "goals": [{"type": "break_jars"}],
+  "dirt": [],
+  "roots": [[3, 5]],
+  "jars": [[1, 2], [2, 2], [3, 2], [4, 2], [5, 2], [1, 4], [3, 4], [5, 4]],
+  "pinecones": []
+}

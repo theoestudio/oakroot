@@ -761,8 +761,8 @@ func _level_sim_and_autopilot() -> void:
 	var endless := gd.get_level(31)
 	check(int(endless.id) == 31 and not endless.get("goals", []).is_empty(), "GameData generates deterministic endless levels past 30")
 
-	# Exercise LevelSim across all 4 starter level goal types via Autopilot.
-	for lvl in range(1, 5):
+	# Exercise LevelSim across the kitchen's plain boards (every goal type) via Autopilot.
+	for lvl in range(1, 9):
 		var ldef := gd.get_level(lvl)
 		var won_any := false
 		for seed_off in 4:
@@ -2028,14 +2028,14 @@ func _shaped_boards() -> void:
 
 	# 6. Board and LevelSim JSON round-trip preserves holes mask.
 	var gd := GameData.load_all()
-	check(gd.level_count() >= 10, "GameData loads all 10 authored levels (%d)" % gd.level_count())
-	var s5 := LevelSim.create(gd.get_level(5), 555)
+	check(gd.level_count() == 30, "GameData loads all 30 authored levels (%d)" % gd.level_count())
+	var s5 := LevelSim.create(gd.get_level(9), 555)
 	var s5_rt := LevelSim.from_dict(JSON.parse_string(JSON.stringify(s5.to_dict())))
 	check(s5.board.has_holes() and s5_rt.board.holes == s5.board.holes and s5_rt.board.is_hole(Vector2i(0, 0)),
 		"LevelSim JSON round-trip preserves shaped board holes")
 
-	# 7. Autopilot beats all authored shaped Levels 5-10 cleanly and endless L12..15 shape templates stay playable.
-	for lvl in range(5, 11):
+	# 7. Autopilot beats every authored level past the kitchen (all shaped) and endless shape templates stay playable.
+	for lvl in range(9, 31):
 		var ldef := gd.get_level(lvl)
 		var b_chk := LevelSim.create(ldef, lvl * 71).board
 		check(b_chk.has_holes() and not b_chk.find_valid_moves().is_empty(),
@@ -2055,14 +2055,17 @@ func _shaped_boards() -> void:
 		check(won_any, "Autopilot beats shaped level %d (%s) cleanly" % [lvl, str(ldef.get("name", ""))])
 
 	var shaped_endless := 0
-	for elvl in range(12, 16):
+	for elvl in range(32, 36):
 		var edef := gd.get_level(elvl)
 		var esim := LevelSim.create(edef, elvl * 13)
 		if esim.board.has_holes():
 			shaped_endless += 1
 		check(not esim.board.find_valid_moves().is_empty(),
 			"Endless shaped level %d has valid opening moves" % elvl)
-	check(shaped_endless == 4, "Endless levels 12-15 all apply distinct shaped templates")
+	check(shaped_endless == 4, "Endless levels 32-35 all apply shaped templates")
+	var e31 := gd.get_level(31)
+	check(JSON.stringify(e31) == JSON.stringify(gd.get_level(31)) and gd.get_level(32).name != e31.name,
+		"Endless levels are deterministic and cycle through the templates")
 
 
 func _set_row_vals(b: MatchBoard, row: int, vals: Array) -> void:

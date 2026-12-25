@@ -1,0 +1,15 @@
+{
+  "id": 14,
+  "name": "Ladder Drop",
+  "room": "trunk_library",
+  "rows": 7,
+  "cols": 7,
+  "seed": 1421,
+  "moves": 31,
+  "holes": [[0, 2], [0, 3], [0, 4], [6, 2], [6, 3], [6, 4]],
+  "goals": [{"type": "drop_pinecone"}],
+  "dirt": [],
+  "roots": [[3, 4], [1, 5], [5, 5]],
+  "jars": [],
+  "pinecones": [[1, 0], [3, 0], [5, 0]]
+}

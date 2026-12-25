@@ -1,0 +1,15 @@
+{
+  "id": 21,
+  "name": "Preserves Rack",
+  "room": "cellar_pantry",
+  "rows": 7,
+  "cols": 7,
+  "seed": 2128,
+  "moves": 27,
+  "holes": [[0, 0], [6, 0], [2, 3], [4, 3]],
+  "goals": [{"type": "collect_tile", "tile": "blackberry", "target": 20}, {"type": "collect_tile", "tile": "teacup", "target": 20}],
+  "dirt": [],
+  "roots": [[3, 1], [0, 2], [1, 2], [5, 2], [6, 2], [0, 4], [1, 4], [5, 4], [6, 4]],
+  "jars": [],
+  "pinecones": []
+}

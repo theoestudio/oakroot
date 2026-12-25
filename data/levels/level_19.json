@@ -1,0 +1,15 @@
+{
+  "id": 19,
+  "name": "Root Cellar Drop",
+  "room": "cellar_pantry",
+  "rows": 7,
+  "cols": 7,
+  "seed": 1926,
+  "moves": 30,
+  "holes": [[0, 0], [1, 0], [5, 0], [6, 0], [0, 1], [6, 1], [0, 5], [6, 5], [0, 6], [1, 6], [5, 6], [6, 6]],
+  "goals": [{"type": "drop_pinecone"}, {"type": "clear_dirt"}],
+  "dirt": [[1, 4, 1], [2, 4, 2], [3, 4, 1], [4, 4, 2], [5, 4, 1], [2, 5, 1], [4, 5, 1]],
+  "roots": [],
+  "jars": [],
+  "pinecones": [[2, 1], [4, 1]]
+}
