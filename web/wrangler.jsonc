@@ -19,9 +19,8 @@
     "run_worker_first": ["/", "/index.html", "/robots.txt", "/music/*"]
   },
 
-  // "true" until launch: /robots.txt disallows all and pages carry X-Robots-Tag: noindex, nofollow.
-  // Flipping it changes how the game is listed, so only on Nate's word.
-  "vars": { "UNLISTED": "true" },
+  // Listed publicly; flip to "true" to restore X-Robots-Tag: noindex and Disallow: /.
+  "vars": { "UNLISTED": "false" },
 
   // Every /api/ POST: 60 requests a minute per client address (src/index.ts), 429 past it.
   "ratelimits": [{ "name": "API_LIMIT", "namespace_id": "4547", "simple": { "limit": 60, "period": 60 } }],
