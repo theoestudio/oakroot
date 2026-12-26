@@ -1872,3 +1872,16 @@ func relayout() -> void:
 	_suppress_goal_bursts = true
 	refresh()
 	_suppress_goal_bursts = false
+
+	# Re-apply bar/rail bounds after refresh() updates child visibility, labels,
+	# and minimum sizes so shrinking to portrait never stays clamped to stale widths.
+	if rail:
+		_left_rail_panel.position = Look.match3_rail_left.position
+		_left_rail_panel.size = Look.match3_rail_left.size
+		_right_rail_panel.position = Look.match3_rail_right.position
+		_right_rail_panel.size = Look.match3_rail_right.size
+	else:
+		_top_panel.position = Look.match3_hud_rect.position
+		_top_panel.size = Look.match3_hud_rect.size
+		_bottom_panel.position = Look.match3_bottom_rect.position
+		_bottom_panel.size = Look.match3_bottom_rect.size

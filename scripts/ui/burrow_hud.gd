@@ -1490,6 +1490,20 @@ func relayout() -> void:
 
 	refresh()
 
+	# Re-apply bar/rail bounds after refresh() updates child visibility, labels,
+	# and minimum sizes so shrinking to portrait never stays clamped to stale widths.
+	if _top_panel:
+		_top_panel.position = Look.hud_rect.position
+		_top_panel.size = Look.hud_rect.size
+	if _left_rail_panel and _right_rail_panel and rail:
+		_left_rail_panel.position = Look.burrow_rail_left.position
+		_left_rail_panel.size = Look.burrow_rail_left.size
+		_right_rail_panel.position = Look.burrow_rail_right.position
+		_right_rail_panel.size = Look.burrow_rail_right.size
+	if _bottom_panel and not rail:
+		_bottom_panel.position = Look.bottom_rect.position
+		_bottom_panel.size = Look.bottom_rect.size
+
 
 func coin_target() -> Vector2:
 	if _coin_icon and _coin_icon.is_visible_in_tree():
