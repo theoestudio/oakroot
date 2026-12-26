@@ -4,7 +4,7 @@
   "room": "cellar_pantry",
   "rows": 7,
   "cols": 7,
-  "seed": 823,
+  "seed": 824,
   "moves": 28,
   "holes": [[0, 0], [6, 0], [3, 2], [2, 3], [3, 3], [4, 3], [3, 4], [0, 6], [6, 6]],
   "goals": [{"type": "break_jars"}, {"type": "drop_pinecone"}, {"type": "collect_tile", "tile": "acorn", "target": 12}],

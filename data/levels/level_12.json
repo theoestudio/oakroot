@@ -5,7 +5,7 @@
   "rows": 7,
   "cols": 7,
   "seed": 1219,
-  "moves": 25,
+  "moves": 26,
   "holes": [[0, 2], [0, 3], [0, 4], [6, 2], [6, 3], [6, 4]],
   "goals": [{"type": "collect_tile", "tile": "button", "target": 18}, {"type": "collect_tile", "tile": "acorn", "target": 18}],
   "dirt": [],

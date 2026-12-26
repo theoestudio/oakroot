@@ -50,7 +50,7 @@ func pick_move(sim: LevelSim) -> Array:
 		var a: Vector2i = mv[0]
 		var b: Vector2i = mv[1]
 		var trial := LevelSim.from_dict(snap)
-		var pre_pc_rows := _pinecone_row_sum(trial.board)
+		var pre_pc_dist := _pinecone_exit_dist(trial.board)
 		var res := trial.swap(a, b)
 		if not res.ok:
 			continue
@@ -71,11 +71,12 @@ func pick_move(sim: LevelSim) -> Array:
 
 		if need_pinecones:
 			score += float(res.pinecones_dropped) * 400.0
-			var post_pc_rows := _pinecone_row_sum(trial.board)
-			score += float(maxi(post_pc_rows - pre_pc_rows, 0)) * 90.0
-			for p in [a, b]:
-				if pinecone_cols.has(p.x) and p.y > int(pinecone_min_row.get(p.x, -1)):
-					score += 45.0
+			var dist_delta := pre_pc_dist - _pinecone_exit_dist(trial.board)
+			score += float(dist_delta) * 90.0
+			if dist_delta >= 0:
+				for p in [a, b]:
+					if pinecone_cols.has(p.x) and p.y > int(pinecone_min_row.get(p.x, -1)):
+						score += 30.0
 
 		var by_kind: Dictionary = res.get("cleared_by_kind", {})
 		for tk: Variant in need_tiles.keys():
@@ -107,10 +108,20 @@ func pick_move(sim: LevelSim) -> Array:
 	return scored[rng.randi_range(0, scored.size() - 1)].move
 
 
-func _pinecone_row_sum(board: MatchBoard) -> int:
-	var s := 0
+func _pinecone_exit_dist(board: MatchBoard) -> int:
+	var total := 0
 	for r in board.rows:
 		for c in board.cols:
-			if board.tile_at(Vector2i(c, r)) == MatchBoard.TILE_PINECONE:
-				s += r + 1
-	return s
+			if board.tile_at(Vector2i(c, r)) != MatchBoard.TILE_PINECONE:
+				continue
+			var bot := board.bottom_playable_row(c)
+			var steps := 1
+			for y in range(r + 1, bot + 1):
+				var p := Vector2i(c, y)
+				if board.is_hole(p):
+					continue
+				steps += 1
+				if board.has_jar(p) or board.has_roots(p):
+					steps += 2
+			total += steps
+	return total

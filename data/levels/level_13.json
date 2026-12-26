@@ -4,7 +4,7 @@
   "room": "trunk_library",
   "rows": 7,
   "cols": 7,
-  "seed": 1320,
+  "seed": 1321,
   "moves": 20,
   "holes": [[0, 0], [6, 0], [2, 3], [4, 3]],
   "goals": [{"type": "break_jars"}],

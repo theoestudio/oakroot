@@ -346,7 +346,7 @@
     ]
    ],
    "name": "Pinecone Tumble",
-   "moves": 26,
+   "moves": 28,
    "goals": [
     {
      "type": "drop_pinecone"

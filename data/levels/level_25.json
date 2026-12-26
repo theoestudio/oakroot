@@ -4,7 +4,7 @@
   "room": "winter_parlor",
   "rows": 7,
   "cols": 7,
-  "seed": 2532,
+  "seed": 2533,
   "moves": 25,
   "holes": [[0, 0], [1, 0], [2, 0], [4, 0], [5, 0], [6, 0], [0, 1], [6, 1]],
   "goals": [{"type": "collect_tile", "tile": "teacup", "target": 18}, {"type": "clear_dirt"}, {"type": "break_jars"}],
